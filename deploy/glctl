@@ -2,12 +2,13 @@
 # Operate the Gene List Analysis container on the host.
 #
 #   ./glctl init MOD                 create MOD's directory from configs/MOD.toml
-#   ./glctl update MOD [--force]     download the current Alliance release and build if it is new, then restart
+#   ./glctl update MOD [--force]     download the current Alliance release and extra files; build if either
+#                                    changed, then restart
 #   ./glctl build MOD [RELEASE]      build from a downloaded release (default: newest), then restart
 #   ./glctl status MOD               live build and build history
 #   ./glctl rollback MOD [BUILD]     serve the previous (or given) build, restart
 #   ./glctl start|stop|restart|logs  the web app
-#   ./glctl image                    (re)build the Docker image from this checkout
+#   ./glctl image                    (re)build the Docker image from this checkout; a running app switches to it
 #
 # MOD is sgd or wb. Data lives in ${GL_DATA_ROOT:-/srv/gene-list}/MOD.
 set -euo pipefail
@@ -61,6 +62,11 @@ case "$cmd" in
   stop) "${COMPOSE[@]}" stop gene-list ;;
   restart) "${COMPOSE[@]}" restart gene-list ;;
   logs) "${COMPOSE[@]}" logs -f --tail 200 gene-list ;;
-  image) "${COMPOSE[@]}" build gene-list ;;
+  # A new image is used only by a new container: recreate a running one (restart keeps the old image). On a new
+  # install there is no container yet and no data to serve, so start comes after init and update.
+  image)
+    "${COMPOSE[@]}" build gene-list
+    if [ -n "$("${COMPOSE[@]}" ps -q gene-list)" ]; then "${COMPOSE[@]}" up -d gene-list; fi
+    ;;
   *) usage ;;
 esac

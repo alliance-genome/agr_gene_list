@@ -122,13 +122,14 @@ async function init() {
   $('#run-expression').hidden = !cfg.spell;
 }
 
-// Enrichment, the network and the SPELL search run the first time their tab is opened for a list (grids and
-// the network need a visible container to lay out).
-const drawn = { enrichment: false, network: false, expression: false };
+// Each tab's results are made the first time the tab is opened for a list (grids and the network need a
+// visible container to lay out).
+const drawn = { genes: false, enrichment: false, network: false, expression: false };
 
 function showTab(name) {
   for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('active', b.dataset.tab === name);
   for (const t of document.querySelectorAll('.tab')) t.hidden = t.id !== 'tab-' + name;
+  if (name === 'genes' && !drawn.genes) showTable();
   if (name === 'enrichment' && !drawn.enrichment) runEnrichment();
   if (name === 'network') {
     if (!drawn.network) runNetwork();
@@ -201,14 +202,16 @@ function startAnalysis() {
   $('#results').hidden = !genes.length;
   if (!genes.length) return;
   network = null;
-  drawn.enrichment = drawn.network = drawn.expression = false;
+  drawn.genes = drawn.enrichment = drawn.network = drawn.expression = false;
   $('#enrichment').replaceChildren();
   $('#datasets').replaceChildren();
   $('#heatmap').replaceChildren();
   $('#cy').replaceChildren();
   $('#network-info').replaceChildren();
-  showTab('genes');
-  showTable();
+  $('#gene-grid').replaceChildren();
+  // stay on the tab the user is on (they may have switched while the list was looked up)
+  const active = document.querySelector('.tabs button.active');
+  showTab(active ? active.dataset.tab : 'genes');
 }
 
 // ----- starting from a term (GO, phenotype, disease)
@@ -395,6 +398,7 @@ function makeGrid(container, columnDefs, rowData, rowHeight) {
 const WIDE = { description: 3, name: 1.3 };
 
 async function showTable() {
+  drawn.genes = true;
   const box = $('#gene-grid');
   busy(box, 'Loading…');
   let res;
