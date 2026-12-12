@@ -11,6 +11,7 @@
     gene-list serve ROOT [ROOT...]                   serve the instances, one per MOD (/sgd/, /wb/)
 """
 import argparse
+import json
 import os
 import shutil
 import sqlite3
@@ -74,12 +75,20 @@ def cmd_build(args):
     return 0
 
 
+def missing_files(p, cfg, release):
+    """Release files the config names that raw/<release>/ does not have yet (a file newly added to the config)."""
+    path = os.path.join(p['raw'], release, 'manifest.json')
+    have = set(json.load(open(path))['files']) if os.path.exists(path) else set()
+    return sorted({key for key, _, _ in fetch.wanted(cfg)} - have)
+
+
 def cmd_update(args):
     cfg, p = config.load(args.root), config.paths(args.root)
     release = fetch.current_release()
     info = current_info(p)
     _, extras_changed = extras.fetch_extras(p['raw'], cfg) if cfg.get('extra_files') else (None, False)
-    if info and info.get('release') == release and not extras_changed and not args.force:
+    if info and info.get('release') == release and not extras_changed and not args.force \
+            and not missing_files(p, cfg, release):
         print('already built from release %s and the current extra files' % release)
         return 0
     d = fetch.fetch(p['raw'], cfg, release)

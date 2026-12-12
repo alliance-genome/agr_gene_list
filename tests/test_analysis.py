@@ -232,3 +232,24 @@ def test_paralogs(tmp_path):
         {'gene1': 'DRSC:S1', 'gene2': 'DRSC:S9', 'rank': 2, 'identity': 1, 'similarity': 2}]}))
     assert list(readers.read_paralogs(str(path), {'SGD:S1', 'SGD:S2', 'HGNC:5', 'HGNC:7'})) == [
         ('SGD:S1', 'SGD:S2', 1, 40, 60, 'PANTHER|OMA'), ('HGNC:5', 'HGNC:7', 1, 30, 50, '')]
+
+
+def test_update_notices_files_added_to_the_config(instance, monkeypatch, capsys):
+    """update rebuilds when the config names a release file that was not downloaded (PARALOGY added later)."""
+    from gene_list import fetch
+    monkeypatch.setattr(fetch, 'current_release', lambda: '9.9.0')
+    from gene_list import extras
+    monkeypatch.setattr(fetch, 'fetch', lambda *a, **k: (_ for _ in ()).throw(AssertionError('no download')))
+    monkeypatch.setattr(extras, 'fetch_extras', lambda *a, **k: (None, False))
+    p = config.paths(instance)
+    # the toy release has every file the config names except the paralogs; without those, nothing is missing
+    assert cli.missing_files(p, config.load(instance), '9.9.0') == ['PARALOGY']
+    toml = open(instance + '/mod.toml').read().replace('PARALOGY = "SGD"\n', '')
+    open(instance + '/mod.toml', 'w').write(toml)
+    assert cli.missing_files(p, config.load(instance), '9.9.0') == []
+    assert cli.main(['update', instance]) == 0
+    assert 'already built' in capsys.readouterr().out
+    toml = open(instance + '/mod.toml').read().replace('ORTHOLOGY-ALLIANCE = "COMBINED"\n',
+                                                       'ORTHOLOGY-ALLIANCE = "COMBINED"\nNEWFILE = "SGD"\n')
+    open(instance + '/mod.toml', 'w').write(toml)
+    assert cli.missing_files(p, config.load(instance), '9.9.0') == ['NEWFILE']
