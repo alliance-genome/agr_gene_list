@@ -51,3 +51,16 @@ def test_fetch_checks_md5_and_missing_files(tmp_path, monkeypatch, downloads):
     monkeypatch.setattr(fetch, 'release_files', lambda release: {})
     with pytest.raises(RuntimeError, match='no file for BGI/SGD'):
         fetch.fetch(str(tmp_path), CFG, '9.9.0', log=lambda *a: None)
+
+
+def test_current_release_follows_the_website(monkeypatch):
+    answers = {fetch.FMS + '/releaseversion/current': {'releaseVersion': '9.2.0'},
+               fetch.SITE_RELEASE: {'releaseVersion': '9.3.0'}}
+    monkeypatch.setattr(fetch, '_get_json', lambda url: answers[url])
+    snapshots = {'9.3.0': listing()}
+    monkeypatch.setattr(fetch, 'release_files', lambda release: snapshots.get(release, {}))
+    assert fetch.current_release() == '9.3.0'
+    snapshots.clear()                       # the FMS has no 9.3.0 snapshot yet
+    assert fetch.current_release() == '9.2.0'
+    answers[fetch.SITE_RELEASE] = {'releaseVersion': '9.1.0'}
+    assert fetch.current_release() == '9.2.0'

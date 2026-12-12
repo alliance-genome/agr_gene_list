@@ -16,6 +16,7 @@ import urllib.request
 from . import config
 
 FMS = 'https://fms.alliancegenome.org/api'
+SITE_RELEASE = 'https://www.alliancegenome.org/api/releaseInfo'
 TIMEOUT = 300
 RETRIES = (5, 20, 60)      # seconds to wait before each retry; some servers (EBI) refuse connections now and then
 
@@ -40,8 +41,22 @@ def _get_json(url):
     return retry(get)
 
 
+def _version(v):
+    return tuple(int(x) if x.isdigit() else 0 for x in v.split('.'))
+
+
 def current_release():
-    return _get_json(FMS + '/releaseversion/current')['releaseVersion']
+    """The release the Alliance website is serving, when the FMS has its snapshot; else the FMS's current release.
+    The FMS moves its current release on the planned release date, which can be days after the website (9.3.0 was
+    live on the website on 2026-12-10 while the FMS still said 9.2.0 until 12-16)."""
+    fms = _get_json(FMS + '/releaseversion/current')['releaseVersion']
+    try:
+        site = _get_json(SITE_RELEASE)['releaseVersion']
+        if _version(site) > _version(fms) and release_files(site):
+            return site
+    except (urllib.error.URLError, ConnectionError, TimeoutError, KeyError, ValueError, TypeError):
+        pass
+    return fms
 
 
 def release_files(release):
