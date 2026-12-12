@@ -297,6 +297,25 @@ class Instance:
             raise ValueError('at most %d genes at a time (got %d)' % (limit, len(ids)))
         return ids
 
+    # ----- the list's orthologs in another species
+
+    ORTHOLOG_LEVELS = {'best': 'best = 1', 'best_reverse': 'best = 1 AND best_rev = 1', 'all': '1'}
+
+    def orthologs_of(self, gene_ids, species, level='best'):
+        """The genes' orthologs in one species, in list order (then by algorithms matched): best keeps each gene's
+        best-scoring orthologs (Alliance IsBestScore), best_reverse also needs the ortholog's best match to be the
+        gene (IsBestRevScore), all keeps every ortholog the Alliance lists."""
+        order = {g: i for i, g in enumerate(gene_ids)}
+        with self.db() as con:
+            rows = con.execute(
+                'SELECT gene_id, ortholog_id, symbol, matched, out_of, best, best_rev FROM orthologs WHERE species = ? '
+                'AND %s AND gene_id IN (SELECT value FROM json_each(?))' % self.ORTHOLOG_LEVELS[level],
+                (species, json.dumps(list(order)))).fetchall()
+        rows.sort(key=lambda r: (order[r['gene_id']], -r['matched'], r['symbol']))
+        return [{'gene_id': r['gene_id'], 'symbol': self.genes[r['gene_id']]['symbol'], 'ortholog_id': r['ortholog_id'],
+                 'ortholog_symbol': r['symbol'], 'matched': r['matched'], 'out_of': r['out_of'],
+                 'best': bool(r['best']), 'best_reverse': bool(r['best_rev'])} for r in rows]
+
     # ----- starting a list from a term
 
     def search_terms(self, kind, query):

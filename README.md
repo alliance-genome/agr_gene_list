@@ -57,6 +57,9 @@ The development site is https://genelist.dev.yeastgenome.org.
   multi-gene search over the first 200 genes. A heatmap shows up to 1,000 list genes, in clustered or list order,
   with a values download.
 - **Download annotations.** Every annotation of the list genes, by type, as TSV.
+- **Moving between species.** The species name in the header is a pull-down of every species; picking one opens it
+  with the list in the box. *Orthologs of this list in* opens another species with the list's orthologs instead
+  (best matches, best both ways, or all), with the gene-to-ortholog mapping to download.
 
 ## How it works
 
@@ -64,7 +67,9 @@ Nothing is fetched from the Alliance while the app runs. The only exception is t
 MOD's SPELL.
 
 1. `gene-list fetch` downloads the files named in a species' `mod.toml`:
-   - the Alliance release's files, listed by the Alliance file management system (`fms.alliancegenome.org`);
+   - the Alliance release's files, listed by the Alliance file management system (`fms.alliancegenome.org`). The
+     current release is the one the Alliance website serves, once the FMS has its files; the FMS's own current
+     release can lag the website by days;
    - the species' *extra files*: MOD downloads, SPELL's precomputed co-expression and NCBI RefSeq.
 2. `gene-list build` loads them into one SQLite database per species and switches the site to it. Builds take
    seconds to a minute.
@@ -265,6 +270,7 @@ Each species has its API under `/<mod>/api/`, documented at `/api/docs`:
 | `POST enrichment` | enrichment (`genes`, `categories`, `fdr`, `min_count`) |
 | `POST network` | nodes and edges (`kinds`, `min_evidence`, `neighbors`, `term_nodes`) |
 | `POST annotations` | one annotation type as TSV |
+| `POST orthologs` | the list's orthologs in one species (`genes`, `species`, `level`: `best`, `best_reverse`, `all`) |
 | `POST expression`, `POST expression/{dataset}` | the SPELL datasets for a list, and one dataset's values |
 
 Across species: `GET /api/species`, `POST /api/any/resolve` and `POST /api/any/table`.

@@ -12,6 +12,7 @@ const EDGE_COLORS = { physical: '#1f77b4', genetic: '#2ca02c', molecular: '#17be
 const DATASET_FIELDS = ['title', 'first_author', 'year'];
 
 let cfg = null;
+let served = null;         // every species served (../api/species), for the species pull-down and orthologs
 agGrid.ModuleRegistry.registerModules([agGrid.AllCommunityModule]);
 const GRID_THEME = agGrid.themeQuartz.withParams({ fontSize: 14, headerFontSize: 13 });
 let genes = [];            // resolved genes: [{id, symbol, name, url}]
@@ -88,12 +89,11 @@ const fmtP = (p) => (p < 0.001 ? p.toExponential(1) : p.toPrecision(2));
 // ----- start-up
 
 async function init() {
-  const [config, served] = await Promise.all([json('config'),
+  [cfg, served] = await Promise.all([json('config'),
     fetch('../api/species').then((r) => (r.ok ? r.json() : null)).catch(() => null)]);
-  cfg = config;
   document.title = cfg.title;
   allianceTheme({ base: '../', title: cfg.title, logo: cfg.logo, homepage: cfg.homepage, release: cfg.release,
-    crumbs: [{ text: 'Gene List Analysis', href: '../' }, speciesCrumb(served)] });
+    crumbs: [{ text: 'Gene List Analysis', href: '../' }, speciesCrumb()] });
   $('#release').textContent = `Data: Alliance release ${cfg.release} (${cfg.species}).`;
   $('#gene-count').textContent = cfg.gene_count.toLocaleString();
   $('#footer').textContent = `Built ${cfg.built} from Alliance release ${cfg.release}. ` +
@@ -165,7 +165,8 @@ async function analyze() {
   }
   genes = res.genes;
   inputRows = res.rows;
-  box.replaceChildren(...(sourceNote ? [el('p', { class: 'source-note' }, sourceNote)] : []), resolveSummary(res));
+  box.replaceChildren(...(sourceNote ? [el('p', { class: 'source-note' }, sourceNote)] : []), resolveSummary(res),
+    orthologPicker());
   if (!genes.length && !res.ambiguous.length) return;
   startAnalysis();
 }
@@ -863,7 +864,7 @@ function buildDownloads() {
 
 // The species in the header is a pull-down of every species served (and Any species, on the landing page);
 // picking one opens that page with the list in the box, which it runs.
-function speciesCrumb(served) {
+function speciesCrumb() {
   if (!served || served.species.length < 2) return { text: cfg.species };
   const menu = served.species.map((s) => ({ value: s.key, text: `${s.species} (${s.name})` }));
   menu.push({ value: 'any', text: 'Any species' });
@@ -872,13 +873,71 @@ function speciesCrumb(served) {
 
 function switchSpecies(key) {
   const text = $('#genes').value;
-  try {
-    if (text.trim()) {
-      sessionStorage.setItem('gene-list-handoff', JSON.stringify({ mod: key, text,
-        case_sensitive: $('#case-sensitive').checked, keep_duplicates: $('#keep-duplicates').checked }));
-    }
-  } catch (e) { /* storage off: the page opens with an empty box */ }
+  if (text.trim()) {
+    handOff({ mod: key, text, case_sensitive: $('#case-sensitive').checked,
+      keep_duplicates: $('#keep-duplicates').checked });
+  }
   location.href = key === 'any' ? '../' : `../${key}/`;
+}
+
+function handOff(h) {
+  try {
+    sessionStorage.setItem('gene-list-handoff', JSON.stringify(h));
+  } catch (e) { /* storage off: the page opens with an empty box */ }
+}
+
+// ----- the list's orthologs in another species: looked up here, then opened on that species' page
+
+const ORTHOLOG_LEVELS = [
+  ['best', 'Best matches', 'Each gene\'s best-scoring orthologs (Alliance best score)'],
+  ['best_reverse', 'Best both ways', 'Best matches whose own best match is the gene (best score and best reverse '
+    + 'score)'],
+  ['all', 'All orthologs', 'Every ortholog the Alliance lists, from any number of methods'],
+];
+
+function orthologPicker() {
+  const targets = (served ? served.species : []).filter((s) => s.key !== cfg.key &&
+    cfg.ortholog_species.includes(s.species));
+  if (!genes.length || !targets.length) return null;
+  const species = el('select', { 'aria-label': 'Species' },
+    targets.map((s) => el('option', { value: s.key }, `${s.species} (${s.name})`)));
+  const level = el('select', { 'aria-label': 'Which orthologs' },
+    ORTHOLOG_LEVELS.map(([v, label, title]) => el('option', { value: v, title }, label)));
+  const msg = el('span', { class: 'note' });
+  const go = el('button', {}, 'Open →');
+  go.onclick = async () => {
+    const target = targets.find((s) => s.key === species.value);
+    msg.textContent = ' Looking up orthologs…';
+    try {
+      await openOrthologs(target, level.value);
+    } catch (e) {
+      msg.textContent = ' ' + e.message;
+    }
+  };
+  const ortho = el('p', { class: 'ortholog-picker' }, 'Orthologs of this list in ', species, ' ', level, ' ', go, msg);
+  ortho.title = 'From the Alliance orthology (DIOPT-based); the other species\' page opens with the orthologs';
+  return ortho;
+}
+
+async function openOrthologs(target, level) {
+  const list = geneIds();
+  const res = await json('orthologs', { genes: list, species: target.species, level });
+  const ids = [...new Set(res.rows.map((r) => r.ortholog_id))];
+  const found = new Set(res.rows.map((r) => r.gene_id));
+  const symbol = Object.fromEntries(genes.map((g) => [g.id, g.symbol]));
+  const missing = list.filter((g) => !found.has(g));
+  if (!ids.length) throw new Error(`None of the genes has ${level === 'all' ? 'an ortholog' : 'such an ortholog'} `
+    + `in ${target.species}.`);
+  const label = ORTHOLOG_LEVELS.find((l) => l[0] === level)[1].toLowerCase();
+  const note = `${ids.length} ${target.species} orthologs (${label}) of ${found.size} of the ${list.length} `
+    + `${cfg.species} genes` + (missing.length
+    ? `; none for ${missing.slice(0, 20).map((g) => symbol[g]).join(', ')}${missing.length > 20 ? ' …' : ''}`
+    : '') + '.';
+  const mapping = [...res.rows.map((r) => [r.gene_id, r.symbol, r.ortholog_id, r.ortholog_symbol,
+    `${r.matched} of ${r.out_of}`, r.best ? 'Yes' : 'No', r.best_reverse ? 'Yes' : 'No']),
+  ...missing.map((g) => [g, symbol[g], '', '', '', '', ''])];
+  handOff({ mod: target.key, text: ids.join('\n'), note, from: cfg.key, mapping });
+  location.href = `../${target.key}/`;
 }
 
 // A list handed over by the landing page (species picked there, or one species' genes from Any species) or by
@@ -891,6 +950,13 @@ function takeHandoff() {
   } catch (e) { /* storage off */ }
   if (!h || h.mod !== cfg.key || !h.text) return;
   $('#genes').value = h.text;
+  if (h.note) {
+    // a list of orthologs from another species' page, with the gene-to-ortholog mapping to download
+    const b = el('button', { class: 'link small' }, 'Download ortholog mapping (TSV)');
+    b.onclick = () => saveTsv(`${h.from}_to_${cfg.key}_orthologs.tsv`, ['Gene ID', 'Symbol', 'Ortholog ID',
+      'Ortholog symbol', 'Methods', 'Best score', 'Best reverse score'], h.mapping || []);
+    sourceNote = [h.note, ' You can edit the list and analyze it again. ', b];
+  }
   $('#case-sensitive').checked = !!h.case_sensitive;
   $('#keep-duplicates').checked = !!h.keep_duplicates;
   analyze();

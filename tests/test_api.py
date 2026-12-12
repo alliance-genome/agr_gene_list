@@ -143,3 +143,12 @@ def test_any_species_resolve_and_table(two_species):
 def test_case_sensitive_resolve(client):
     assert client.post('/sgd/api/resolve', json={'text': 'atg1 ATG1', 'case_sensitive': True}).json()['unknown'] == \
         ['atg1']
+
+
+def test_orthologs(client):
+    assert client.get('/sgd/api/config').json()['ortholog_species'] == ['Homo sapiens']
+    res = client.post('/sgd/api/orthologs', json={'genes': ['SGD:S1', 'SGD:S5'], 'species': 'Homo sapiens',
+                                                  'level': 'best_reverse'}).json()
+    assert [r['ortholog_id'] for r in res['rows']] == ['HGNC:12558', 'HGNC:1771']
+    assert client.post('/sgd/api/orthologs', json={'genes': ['SGD:S1'], 'species': 'Homo sapiens',
+                                                   'level': 'bogus'}).status_code == 422

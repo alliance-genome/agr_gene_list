@@ -177,7 +177,13 @@ def write_release(d):
         [['SGD:S5', 'CDC28', TAXON, 'S. cerevisiae', 'HGNC:1771', 'CDK1', 'NCBITaxon:9606', 'Homo sapiens', 'x', '9',
           '9', 'Yes', 'Yes'],
          ['HGNC:1771', 'CDK1', 'NCBITaxon:9606', 'Homo sapiens', 'SGD:S5', 'CDC28', TAXON, 'S. cerevisiae', 'x', '9',
-          '9', 'Yes', 'Yes']])
+          '9', 'Yes', 'Yes'],
+         ['SGD:S1', 'ATG1', TAXON, 'S. cerevisiae', 'HGNC:12558', 'ULK1', 'NCBITaxon:9606', 'Homo sapiens', 'x', '6',
+          '9', 'Yes', 'Yes'],
+         ['SGD:S1', 'ATG1', TAXON, 'S. cerevisiae', 'HGNC:13480', 'ULK2', 'NCBITaxon:9606', 'Homo sapiens', 'x', '6',
+          '9', 'Yes', 'No'],
+         ['SGD:S1', 'ATG1', TAXON, 'S. cerevisiae', 'HGNC:19703', 'ULK3', 'NCBITaxon:9606', 'Homo sapiens', 'x', '2',
+          '9', 'No', 'No']])
     tsv(os.path.join(d, 'alleles.tsv.gz'), ['Taxon', 'AlleleId', 'AlleleSymbol', 'VariantId', 'AlleleAssociatedGeneId',
                                             'VariantAffectedGeneId', 'VariantsTypeName', 'MostSevereConsequenceName'],
         [[TAXON, 'SGD:A1', 'cdc28-1', '', 'SGD:S5', '', '', '']])

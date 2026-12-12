@@ -16,7 +16,7 @@ def test_build_loads_every_file(instance):
     con = sqlite3.connect(instance + '/current/gene_list.sqlite')
     count = dict((t, con.execute('SELECT count(*) FROM %s' % t).fetchone()[0]) for t in (
         'genes', 'go', 'phenotype', 'disease', 'expression', 'orthologs', 'alleles', 'interactions'))
-    assert count == {'genes': 8, 'go': 12, 'phenotype': 2, 'disease': 1, 'expression': 1, 'orthologs': 1,
+    assert count == {'genes': 8, 'go': 12, 'phenotype': 2, 'disease': 1, 'expression': 1, 'orthologs': 4,
                      'alleles': 1, 'interactions': 5}
     kinds = dict(con.execute('SELECT kind, count(*) FROM interactions GROUP BY kind'))
     assert kinds == {'physical': 3, 'molecular': 1, 'genetic': 1}     # protein-small molecule is "molecular"
@@ -253,3 +253,15 @@ def test_update_notices_files_added_to_the_config(instance, monkeypatch, capsys)
                                                        'ORTHOLOGY-ALLIANCE = "COMBINED"\nNEWFILE = "SGD"\n')
     open(instance + '/mod.toml', 'w').write(toml)
     assert cli.missing_files(p, config.load(instance), '9.9.0') == ['NEWFILE']
+
+
+def test_orthologs_of_a_list(inst):
+    rows = inst.orthologs_of(['SGD:S1', 'SGD:S5', 'SGD:S2'], 'Homo sapiens', 'best')
+    assert [(r['gene_id'], r['ortholog_symbol']) for r in rows] == [
+        ('SGD:S1', 'ULK1'), ('SGD:S1', 'ULK2'), ('SGD:S5', 'CDK1')]
+    assert rows[0]['symbol'] == 'ATG1' and rows[0]['matched'] == 6 and rows[0]['out_of'] == 9
+    both = inst.orthologs_of(['SGD:S1'], 'Homo sapiens', 'best_reverse')
+    assert [r['ortholog_symbol'] for r in both] == ['ULK1']
+    every = inst.orthologs_of(['SGD:S1'], 'Homo sapiens', 'all')
+    assert [r['ortholog_symbol'] for r in every] == ['ULK1', 'ULK2', 'ULK3']
+    assert inst.orthologs_of(['SGD:S1'], 'Mus musculus', 'all') == []

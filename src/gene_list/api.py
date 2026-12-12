@@ -66,6 +66,11 @@ class ValuesRequest(BaseModel):
     spell_ids: list[int] = Field(..., max_length=HEATMAP_MAX_GENES)
 
 
+class OrthologRequest(GenesRequest):
+    species: str = Field(..., max_length=100)
+    level: str = Field('best', description='best, best_reverse or all')
+
+
 class AnnotationRequest(GenesRequest):
     type: str
 
@@ -120,7 +125,7 @@ def mod_routes(app, inst):
                 'term_kinds': [{'key': k, 'label': v} for k, v in inst.term_kinds.items()],
                 'network_kinds': [{'key': k, 'label': v} for k, v in inst.network_kinds.items()],
                 'network_defaults': inst.network_defaults,
-                'go_evidence': list(GO_EVIDENCE),
+                'go_evidence': list(GO_EVIDENCE), 'ortholog_species': inst.ortholog_species,
                 'gene_count': len(inst.genes)}
 
     @app.post(p + '/api/resolve')
@@ -128,6 +133,13 @@ def mod_routes(app, inst):
         out = inst.resolve(req.text, req.keep_duplicates, req.case_sensitive)
         out['genes'] = [inst.brief(g) for g in out['genes']]
         return out
+
+    @app.post(p + '/api/orthologs')
+    def orthologs(req: OrthologRequest):
+        """The list's orthologs in another species, one row per gene and ortholog."""
+        if req.level not in inst.ORTHOLOG_LEVELS:
+            raise HTTPException(422, 'level must be one of ' + ', '.join(inst.ORTHOLOG_LEVELS))
+        return {'rows': inst.orthologs_of(genes_of(req), req.species, req.level)}
 
     @app.get(p + '/api/terms')
     def terms(kind: str, q: str = Query(..., max_length=200)):
