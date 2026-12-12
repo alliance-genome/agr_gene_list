@@ -211,3 +211,11 @@ def test_homeolog_names_expand(tmp_path):
     assert [(m['input'], m['gene_id'], m['matched_by']) for m in res['matches']] == [
         ('TUB', 'SGD:S6', 'homeolog'), ('TUB', 'SGD:S7', 'homeolog'), ('TUB1', 'SGD:S6', 'symbol')]
     assert res['ambiguous'] == []
+
+
+def test_network_defaults_follow_the_data(inst, monkeypatch):
+    """Interaction kinds are drawn by default only when the species has plenty of them; otherwise shared GO."""
+    assert inst.network_defaults == ['shared_go']                 # the toy release has a handful of interactions
+    monkeypatch.setattr(analysis, 'MIN_DEFAULT_INTERACTIONS', 1)
+    again = analysis.Instance(inst.root, inst.cfg)
+    assert again.network_defaults == ['physical', 'genetic']

@@ -117,6 +117,7 @@ def mod_routes(app, inst):
                 'spell': bool(mod.get('spell_url')), 'spell_url': mod.get('spell_url'), 'max_list': MAX_LIST,
                 'term_kinds': [{'key': k, 'label': v} for k, v in inst.term_kinds.items()],
                 'network_kinds': [{'key': k, 'label': v} for k, v in inst.network_kinds.items()],
+                'network_defaults': inst.network_defaults,
                 'go_evidence': list(GO_EVIDENCE),
                 'gene_count': len(inst.genes)}
 

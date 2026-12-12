@@ -8,7 +8,6 @@ const DEFAULT_COLUMNS = ['id', 'symbol', 'name', 'description', 'biotype', 'go_p
 const EDGE_COLORS = { physical: '#1f77b4', genetic: '#2ca02c', molecular: '#17becf', shared_go: '#ff7f0e',
   shared_phenotype: '#9467bd', shared_disease: '#d62728', regulation: '#8c564b', shared_complex: '#e377c2',
   shared_pathway: '#bcbd22', shared_domain: '#7f7f7f' };
-const EDGE_DEFAULT = ['physical', 'genetic', 'regulation'];
 const DATASET_FIELDS = ['title', 'first_author', 'year'];
 
 let cfg = null;
@@ -504,7 +503,7 @@ function enrichmentTable(r) {
 
 function buildEdgePicker() {
   $('#edge-kinds').append(...cfg.network_kinds.map((k) => el('label', {},
-    el('input', { type: 'checkbox', value: k.key, checked: EDGE_DEFAULT.includes(k.key) }), ' ',
+    el('input', { type: 'checkbox', value: k.key, checked: cfg.network_defaults.includes(k.key) }), ' ',
     el('span', { class: 'swatch', style: `background:${EDGE_COLORS[k.key] || '#999'}` }), ' ', k.label)));
   $('#legend').append(el('span', {}, el('span', { class: 'dot in' }), ' list gene'),
     el('span', {}, el('span', { class: 'dot out' }), ' added gene'));
@@ -525,10 +524,25 @@ async function runNetwork() {
     fail(info, e);
     return;
   }
+  // Nothing connects the genes by the chosen kinds: try shared GO terms, which connect most lists, and say so
+  let fallback = '';
+  if (!res.edges.length && !kinds.includes('shared_go') && res.nodes.length > 1) {
+    const box = $('#edge-kinds').querySelector('input[value=shared_go]');
+    try {
+      const more = await json('network', { genes: geneIds(), kinds: [...kinds, 'shared_go'],
+        min_evidence: +$('#min-evidence').value, neighbors: +$('#neighbors').value });
+      if (more.edges.length) {
+        res = more;
+        box.checked = true;
+        fallback = `No ${kinds.length ? 'connections of the chosen kinds' : 'kinds chosen'}; showing shared GO ` +
+          'terms instead. ';
+      }
+    } catch (e) { /* keep the empty network */ }
+  }
   lastNetwork = res;
   const connected = new Set(res.edges.flatMap((e) => [e.source, e.target]));
   const alone = res.nodes.filter((n) => !connected.has(n.id));
-  info.replaceChildren(`${res.nodes.length} genes, ${res.edges.length} connections` +
+  info.replaceChildren(fallback + `${res.nodes.length} genes, ${res.edges.length} connections` +
     (res.edges_cut ? ' (the weakest connections were left out)' : '') +
     (alone.length ? `; not connected: ${alone.map((n) => n.symbol).join(', ')}` : ''));
   if (typeof cytoscape === 'undefined') {

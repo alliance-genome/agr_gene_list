@@ -150,3 +150,7 @@ def test_readers_for_refseq_variants_and_gff(tmp_path):
     assert list(readers.read_gff_properties(str(wbgff), {'WB:WBGene1'})) == [
         ('WB:WBGene1', 'map_position', '-2.5'), ('WB:WBGene1', 'sequence_name', 'Y1.1'),
         ('WB:WBGene1', 'wormpep', 'CE1')]
+
+
+def test_regulation_is_drawn_by_default(inst):
+    assert inst.network_defaults == ['regulation']                # few interactions, but SGD's regulation data

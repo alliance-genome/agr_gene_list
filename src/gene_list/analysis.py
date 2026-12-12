@@ -36,6 +36,7 @@ GO_EVIDENCE = {
     'author': ('TAS', 'NAS', 'IC', 'ND'),
 }
 MAX_TERM_HITS = 25
+MIN_DEFAULT_INTERACTIONS = 10_000    # interactions of a kind for the network to draw that kind by default
 # map_position: WormBase's interpolated genetic map position, which the GFF has only for genes not mapped directly
 PROP_LABELS = {'sequence_name': 'Sequence name', 'map_position': 'Interpolated map position', 'wormpep': 'WormPep ID'}
 
@@ -157,6 +158,15 @@ class Instance:
             labels['regulation'] = 'Regulation (regulator to target)'
         labels.update({SET_KINDS[k][2][0]: SET_KINDS[k][2][1] for k in self.set_kinds if SET_KINDS[k][2]})
         self.network_kinds = labels
+        # Drawn by default: the interaction kinds the species has plenty of, and regulation; shared GO terms when
+        # none (rat, zebrafish and Xenopus have few interactions in the Alliance files)
+        with self.db() as con:
+            counts = dict(con.execute('SELECT kind, count(*) FROM interactions GROUP BY kind'))
+        self.network_defaults = [k for k in ('physical', 'genetic') if counts.get(k, 0) >= MIN_DEFAULT_INTERACTIONS]
+        if 'regulation' in self.tables:
+            self.network_defaults.append('regulation')
+        if not self.network_defaults:
+            self.network_defaults = ['shared_go']
         self.ANNOTATIONS = dict(Instance.ANNOTATIONS)
         if 'regulation' in self.tables:
             self.ANNOTATIONS['regulation'] = ('Regulation', [
