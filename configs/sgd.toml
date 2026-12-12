@@ -7,7 +7,7 @@ title = "SGD Gene List Analysis"
 species = "Saccharomyces cerevisiae"
 taxon = "NCBITaxon:559292"
 gene_url = "https://www.yeastgenome.org/locus/{local_id}"
-spell_url = "https://spell.dev.yeastgenome.org"
+spell_url = "https://www.alliancegenome.org/spell/sgd"
 example = "ATG1\nATG13\nATG17\nATG29\nATG31\nATG8\nATG5\nATG12\nATG16\nATG7\nATG10\nATG3"
 
 [files]

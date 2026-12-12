@@ -223,7 +223,7 @@ def instance(tmp_path):
     root = str(tmp_path / 'sgd')
     os.makedirs(os.path.join(root, 'raw'))
     with open(CONFIG) as src, open(os.path.join(root, 'mod.toml'), 'w') as dst:
-        dst.write(src.read().replace('https://spell.dev.yeastgenome.org', 'http://spell.test'))
+        dst.write(src.read().replace('https://www.alliancegenome.org/spell/sgd', 'http://spell.test'))
     write_release(os.path.join(root, 'raw', '9.9.0'))
     p = config.paths(root)
     build.build_instance(p, config.load(root), config.latest_release(p['raw']), log=lambda *a: None)
