@@ -88,10 +88,12 @@ const fmtP = (p) => (p < 0.001 ? p.toExponential(1) : p.toPrecision(2));
 // ----- start-up
 
 async function init() {
-  cfg = await json('config');
+  const [config, served] = await Promise.all([json('config'),
+    fetch('../api/species').then((r) => (r.ok ? r.json() : null)).catch(() => null)]);
+  cfg = config;
   document.title = cfg.title;
   allianceTheme({ base: '../', title: cfg.title, logo: cfg.logo, homepage: cfg.homepage, release: cfg.release,
-    crumbs: [{ text: 'Gene List Analysis', href: '../' }, { text: cfg.species }] });
+    crumbs: [{ text: 'Gene List Analysis', href: '../' }, speciesCrumb(served)] });
   $('#release').textContent = `Data: Alliance release ${cfg.release} (${cfg.species}).`;
   $('#gene-count').textContent = cfg.gene_count.toLocaleString();
   $('#footer').textContent = `Built ${cfg.built} from Alliance release ${cfg.release}. ` +
@@ -859,7 +861,28 @@ function buildDownloads() {
   }));
 }
 
-// A list handed over by the landing page (species picked there, or one species' genes from Any species)
+// The species in the header is a pull-down of every species served (and Any species, on the landing page);
+// picking one opens that page with the list in the box, which it runs.
+function speciesCrumb(served) {
+  if (!served || served.species.length < 2) return { text: cfg.species };
+  const menu = served.species.map((s) => ({ value: s.key, text: `${s.species} (${s.name})` }));
+  menu.push({ value: 'any', text: 'Any species' });
+  return { label: 'Species', menu, value: cfg.key, onchange: switchSpecies };
+}
+
+function switchSpecies(key) {
+  const text = $('#genes').value;
+  try {
+    if (text.trim()) {
+      sessionStorage.setItem('gene-list-handoff', JSON.stringify({ mod: key, text,
+        case_sensitive: $('#case-sensitive').checked, keep_duplicates: $('#keep-duplicates').checked }));
+    }
+  } catch (e) { /* storage off: the page opens with an empty box */ }
+  location.href = key === 'any' ? '../' : `../${key}/`;
+}
+
+// A list handed over by the landing page (species picked there, or one species' genes from Any species) or by
+// another species page's species pull-down
 function takeHandoff() {
   let h = null;
   try {

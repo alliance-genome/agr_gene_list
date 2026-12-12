@@ -89,6 +89,21 @@ async function init() {
   $('#table-tsv').onclick = downloadTsv;
 }
 
+// A list handed over by a species page's species pull-down (Any species)
+function takeHandoff() {
+  let h = null;
+  try {
+    h = JSON.parse(sessionStorage.getItem(HANDOFF) || 'null');
+    if (h && h.mod === ANY) sessionStorage.removeItem(HANDOFF);
+  } catch (e) { /* storage off */ }
+  if (!h || h.mod !== ANY || !h.text) return;
+  $('#species').value = ANY;
+  $('#genes').value = h.text;
+  $('#case-sensitive').checked = !!h.case_sensitive;
+  $('#keep-duplicates').checked = !!h.keep_duplicates;
+  analyze();
+}
+
 async function analyze() {
   const text = $('#genes').value;
   const box = $('#resolve');
@@ -198,4 +213,4 @@ async function downloadTsv() {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
-init().catch((e) => $('#resolve').replaceChildren(el('p', { class: 'error' }, e.message)));
+init().then(takeHandoff).catch((e) => $('#resolve').replaceChildren(el('p', { class: 'error' }, e.message)));

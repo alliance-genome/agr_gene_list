@@ -2,6 +2,8 @@
 // Alliance of Genome Resources header and footer, as on the Alliance SPELL and BLAST pages: the blue navigation
 // bar, the masthead (Alliance logo, the MOD's logo, the page title, the data version) and the footer site map.
 // Used by the landing page and every species page; base is the path to the site root ('' or '../').
+// A crumb is a link (href), the current page (text) or, with menu ([{value, text}]) and onchange, a pull-down whose
+// selected value is the crumb's value.
 
 function allianceTheme({ base, title, crumbs, logo, homepage, release }) {
   const nav = document.createElement('nav');
@@ -9,10 +11,18 @@ function allianceTheme({ base, title, crumbs, logo, homepage, release }) {
   nav.setAttribute('aria-label', 'Alliance of Genome Resources');
   nav.innerHTML = `<div class="agr-wrap agr-nav-row">
     <a class="agr-nav-brand" href="https://www.alliancegenome.org">Alliance of Genome Resources</a>
-    ${crumbs.map((c) => '<span class="agr-nav-sep">/</span>' + (c.href
+    ${crumbs.map((c, i) => '<span class="agr-nav-sep">/</span>' + (c.href
     ? `<a class="agr-nav-crumb" href="${c.href}">${c.text}</a>`
-    : `<span class="agr-nav-current">${c.text}</span>`)).join('')}
+    : c.menu ? `<select class="agr-nav-select" data-crumb="${i}" aria-label="${c.label || c.text}"></select>`
+      : `<span class="agr-nav-current">${c.text}</span>`)).join('')}
     <a class="agr-nav-link" href="https://www.alliancegenome.org/contact-us">Contact Us</a></div>`;
+  crumbs.forEach((c, i) => {
+    const select = c.menu && nav.querySelector(`[data-crumb="${i}"]`);
+    if (!select) return;
+    for (const o of c.menu) select.append(new Option(o.text, o.value));
+    select.value = c.value;
+    select.onchange = () => c.onchange(select.value);
+  });
   const masthead = document.createElement('div');
   masthead.id = 'masthead';
   masthead.innerHTML = `<div class="agr-wrap agr-masthead-row">

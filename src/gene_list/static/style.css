@@ -263,6 +263,11 @@ footer { margin: 24px 0 40px; }
 .theme-alliance { min-height: 100vh; display: flex; flex-direction: column; }
 .theme-alliance main { flex: 1 0 auto; width: 100%; }
 .agr-nav-crumb { color: inherit; white-space: nowrap; }
+.agr-nav-select { font: inherit; font-weight: 700; color: #fff; background: transparent; max-width: 100%;
+  border: 1px solid rgba(255, 255, 255, .5); border-radius: 4px; padding: 1px 4px; cursor: pointer; }
+.agr-nav-select:hover { border-color: #fff; }
+.agr-nav-select:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.agr-nav-select option { color: #222; background: #fff; font-weight: 400; }
 .agr-nav-crumb:hover { color: inherit; text-decoration: underline; }
 .theme-alliance main.wrap { padding-top: 4px; }
 .theme-alliance h1, .theme-alliance h3 { font-weight: 700; }
