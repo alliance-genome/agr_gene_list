@@ -55,6 +55,35 @@ def read_bgi(path, taxon):
         }
 
 
+WB_GFF_PROPS = {'interpolated_map_position': 'map_position', 'sequence_name': 'sequence_name'}
+
+
+def read_gff_properties(path, gene_ids):
+    """Gene properties from a MOD GFF that the gene files lack (WormBase: interpolated genetic map position, given
+    only for genes without a mapped position; sequence name; WormPep IDs of the transcripts): (gene id, property,
+    value)."""
+    seen = set()
+    with opener(path) as fh:
+        for line in fh:
+            if line.startswith('#'):
+                continue
+            c = line.rstrip('\n').split('\t')
+            if len(c) < 9:
+                continue
+            a = dict(kv.split('=', 1) for kv in c[8].split(';') if '=' in kv)
+            if c[2] == 'gene':
+                g = a.get('curie') or a.get('gene_id')
+                for attr, prop in WB_GFF_PROPS.items():
+                    if g in gene_ids and a.get(attr) and (g, prop) not in seen:
+                        seen.add((g, prop))
+                        yield g, prop, a[attr]
+            elif a.get('wormpep') and a.get('Parent', '').startswith('Gene:'):
+                g = 'WB:' + a['Parent'][5:]
+                if g in gene_ids and (g, a['wormpep']) not in seen:
+                    seen.add((g, a['wormpep']))
+                    yield g, 'wormpep', a['wormpep']
+
+
 def read_descriptions(path):
     """{gene id: automated description} from GENE-DESCRIPTION-TSV."""
     out = {}

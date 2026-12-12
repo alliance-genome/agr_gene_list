@@ -2,25 +2,60 @@
 domains, PTMs, literature, functional complementation and protein properties).
 
 The config's [extra_files] maps a kind to a URL (relative URLs are joined to its `base`). fetch_extras() keeps
-them in raw/extras/ with manifest.json (ETag and Last-Modified of each file); a file is downloaded again only when
-its ETag changes. These files change
+them in raw/extras/ with manifest.json (ETag, Last-Modified and size of each file); a file is downloaded again only
+when its ETag (or, without one, its date or size) changes. These files change
 weekly, more often than Alliance releases.
 """
+import gzip
 import json
 import os
 import re
+import urllib.error
 import urllib.request
 
-from .fetch import TIMEOUT, download
+from .fetch import TIMEOUT, download, retry
 
 # The extra kinds a build knows how to read; each kind's reader is below
-KINDS = ('regulation', 'complex', 'pathway', 'domain', 'ptm', 'literature', 'complementation', 'protein_properties')
+KINDS = ('regulation', 'complex', 'pathway', 'domain', 'ptm', 'literature', 'complementation', 'protein_properties',
+         'refseq', 'variants')
+WORMBASE_RELEASES = 'https://ftp.ebi.ac.uk/pub/databases/wormbase/releases/'
 
 
 def _head(url):
-    req = urllib.request.Request(url, method='HEAD')
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-        return {'etag': resp.headers.get('ETag'), 'last_modified': resp.headers.get('Last-Modified')}
+    def head():
+        req = urllib.request.Request(url, method='HEAD')
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            return {'etag': resp.headers.get('ETag'), 'last_modified': resp.headers.get('Last-Modified'),
+                    'length': resp.headers.get('Content-Length')}
+    return retry(head)
+
+
+def latest_wormbase_release(path):
+    """The newest WormBase release (WS298, ...) on the EBI mirror that has `path` (with {WS} in it)."""
+    def listing():
+        with urllib.request.urlopen(WORMBASE_RELEASES, timeout=TIMEOUT) as resp:
+            return resp.read().decode()
+    releases = sorted({int(m) for m in re.findall(r'href="WS(\d+)/"', retry(listing))}, reverse=True)
+    for n in releases[:3]:             # the newest folder can still be filling up
+        url = WORMBASE_RELEASES + path.replace('{WS}', 'WS%d' % n)
+        try:
+            _head(url)
+            return url
+        except urllib.error.HTTPError:
+            continue
+    raise RuntimeError('no WormBase release has %s' % path)
+
+
+def _version(head):
+    """What identifies a file's version: its ETag, or (NCBI sends none) its Last-Modified date and size."""
+    return head.get('etag') or (head.get('last_modified') and (head.get('last_modified'), head.get('length')))
+
+
+def _resolve(url):
+    """A URL with {WS} is a path in the newest WormBase release that has it."""
+    if '{WS}' not in url:
+        return url
+    return latest_wormbase_release(url.split('/releases/', 1)[1] if '/releases/' in url else url)
 
 
 def fetch_extras(raw_dir, cfg, log=print):
@@ -39,16 +74,19 @@ def fetch_extras(raw_dir, cfg, log=print):
     old = json.load(open(path)) if os.path.exists(path) else {}
     manifest, changed = {}, False
     for kind, url in sorted(wanted.items()):
-        target = os.path.join(out_dir, kind + '.tab')
+        url = _resolve(url)
+        name = kind + ('.gz' if url.endswith('.gz') else '.tab')
+        target = os.path.join(out_dir, name)
         head = _head(url)
         prev = old.get(kind, {})
-        if os.path.exists(target) and prev.get('url') == url and head['etag'] and prev.get('etag') == head['etag']:
+        if os.path.exists(target) and prev.get('url') == url and _version(head) and \
+                _version(prev) == _version(head):
             log('  have %s' % kind)
         else:
             log('  downloading %s' % url)
             download(url, target)
             changed = True
-        manifest[kind] = {'url': url, 'file': kind + '.tab', **head}
+        manifest[kind] = {'url': url, 'file': name, **head}
     if set(manifest) != set(old):
         changed = True
     with open(path, 'w') as fh:
@@ -61,9 +99,14 @@ def load_manifest(raw_dir):
     return json.load(open(path)) if os.path.exists(path) else {}
 
 
+def _open(path):
+    return gzip.open(path, 'rt', encoding='utf-8', errors='replace') if path.endswith('.gz') else \
+        open(path, encoding='utf-8', errors='replace')
+
+
 def _rows(path, skip_header=None):
     """Tab-separated rows; a first row starting with skip_header is a header and skipped."""
-    with open(path, encoding='utf-8', errors='replace') as fh:
+    with _open(path) as fh:
         for i, line in enumerate(fh):
             if not line.strip():
                 continue
@@ -150,6 +193,63 @@ def read_protein_properties(path, gene):
         if g:
             out.append((g, json.dumps(dict(zip(header[1:], c[1:])))))
     return header[1:], out
+
+
+GFF_TRANSCRIPTS = {'mRNA', 'ncRNA', 'lnc_RNA', 'transcript', 'tRNA', 'rRNA', 'snoRNA', 'snRNA', 'miRNA',
+                   'primary_transcript', 'antisense_RNA', 'telomerase_RNA', 'RNase_P_RNA', 'RNase_MRP_RNA', 'SRP_RNA'}
+
+
+def _gff_attrs(cell):
+    return dict(kv.split('=', 1) for kv in cell.split(';') if '=' in kv)
+
+
+def read_refseq(path, ncbi_gene):
+    """RefSeq transcripts from an NCBI RefSeq genome GFF: (gene id, RefSeq ID with version). ncbi_gene maps NCBI
+    Gene IDs to gene ids."""
+    seen = set()
+    with _open(path) as fh:
+        for line in fh:
+            if line.startswith('#'):
+                continue
+            c = line.rstrip('\n').split('\t')
+            if len(c) < 9 or c[2] not in GFF_TRANSCRIPTS:
+                continue
+            a = _gff_attrs(c[8])
+            tid = a.get('transcript_id', '')
+            ids = re.findall(r'GeneID:(\d+)', a.get('Dbxref', ''))
+            g = ncbi_gene.get(ids[0]) if ids else None
+            if g and re.match(r'[NX][MR]_', tid) and (g, tid) not in seen:
+                seen.add((g, tid))
+                yield g, tid
+
+
+def read_variants(path, gene):
+    """Variants by gene from a WormBase variations VCF (VEP consequences name the genes): (gene id, variant ID,
+    public name, consequence)."""
+    fields = None
+    with _open(path) as fh:
+        for line in fh:
+            if line.startswith('##INFO=<ID=CSQ'):
+                fields = line.split('Format: ')[1].split('"')[0].split('|')
+                gi, ci = fields.index('Gene'), fields.index('Consequence')
+                continue
+            if line.startswith('#') or fields is None:
+                continue
+            c = line.rstrip('\n').split('\t', 8)
+            info = c[7]
+            if 'CSQ=' not in info:
+                continue
+            attrs = dict(kv.split('=', 1) for kv in info.split(';') if '=' in kv)
+            name = attrs.get('PN') or c[2]
+            by_gene = {}
+            for csq in attrs['CSQ'].split(','):
+                parts = csq.split('|')
+                if len(parts) > max(gi, ci) and parts[gi]:
+                    by_gene.setdefault(parts[gi], parts[ci].replace('&', ', '))
+            for wbgene, consequence in by_gene.items():
+                g = gene(wbgene)
+                if g:
+                    yield g, 'WB:' + c[2], name, consequence
 
 
 SET_READERS = {'complex': read_complexes, 'pathway': read_pathways, 'domain': read_domains}

@@ -40,6 +40,7 @@ SPELL.
 | Orthologs | ORTHOLOGY-ALLIANCE / COMBINED |
 | Alleles and variants | VARIANT-ALLELE / taxon |
 | Feature types | ONTOLOGY / SO |
+| WormBase sequence names, WormPep IDs, interpolated map positions | GFF / WB |
 
 A MOD can add its own download files under `[extra_files]` in `mod.toml` (see `gene_list/extras.py`). SGD adds
 these from sgd-archive.yeastgenome.org, updated weekly:
@@ -55,7 +56,11 @@ these from sgd-archive.yeastgenome.org, updated weekly:
 | Functional complementation | literature/functional_complementation.tab | gene table, download |
 | Protein properties | calculated_protein_info/protein_properties.tab | download |
 
-`gene-list update` downloads an extra file again only when its ETag changes, and rebuilds when the Alliance
+Both MODs also add RefSeq transcripts from NCBI's RefSeq annotation of the genome (matched by NCBI Gene ID), and
+WormBase adds every variant with the genes it affects from the WormBase release's `variations.vcf.gz` (`{WS}` in
+the URL is the newest release that has the file).
+
+`gene-list update` downloads an extra file again only when its ETag (or, without one, its date or size) changes, and rebuilds when the Alliance
 release or any extra file changed.
 
 ## Running it

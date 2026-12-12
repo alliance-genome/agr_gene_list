@@ -39,3 +39,5 @@ ptm = "literature/posttranslational_modifications.tab"
 literature = "literature/gene_literature.tab"
 complementation = "literature/functional_complementation.tab"
 protein_properties = "calculated_protein_info/protein_properties.tab"
+# RefSeq transcripts by NCBI Gene ID, from NCBI's RefSeq annotation of the genome
+refseq = "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/146/045/GCF_000146045.2_R64/GCF_000146045.2_R64_genomic.gff.gz"

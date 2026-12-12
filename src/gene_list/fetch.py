@@ -9,15 +9,33 @@ import hashlib
 import json
 import os
 import shutil
+import time
+import urllib.error
 import urllib.request
 
 FMS = 'https://fms.alliancegenome.org/api'
 TIMEOUT = 300
+RETRIES = (5, 20, 60)      # seconds to wait before each retry; some servers (EBI) refuse connections now and then
+
+
+def retry(fn, *args):
+    """fn(*args), retried after network errors (but not HTTP errors such as 404)."""
+    for wait in RETRIES + (None,):
+        try:
+            return fn(*args)
+        except urllib.error.HTTPError:
+            raise
+        except (urllib.error.URLError, ConnectionError, TimeoutError):
+            if wait is None:
+                raise
+            time.sleep(wait)
 
 
 def _get_json(url):
-    with urllib.request.urlopen(url, timeout=TIMEOUT) as resp:
-        return json.load(resp)
+    def get():
+        with urllib.request.urlopen(url, timeout=TIMEOUT) as resp:
+            return json.load(resp)
+    return retry(get)
 
 
 def current_release():
@@ -48,10 +66,12 @@ def md5(path):
 
 
 def download(url, path):
-    tmp = path + '.part'
-    with urllib.request.urlopen(url, timeout=TIMEOUT) as resp, open(tmp, 'wb') as fh:
-        shutil.copyfileobj(resp, fh)
-    os.replace(tmp, path)
+    def get():
+        tmp = path + '.part'
+        with urllib.request.urlopen(url, timeout=TIMEOUT) as resp, open(tmp, 'wb') as fh:
+            shutil.copyfileobj(resp, fh)
+        os.replace(tmp, path)
+    retry(get)
 
 
 def fetch(raw_dir, cfg, release=None, log=print):

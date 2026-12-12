@@ -35,6 +35,8 @@ GO_EVIDENCE = {
     'author': ('TAS', 'NAS', 'IC', 'ND'),
 }
 MAX_TERM_HITS = 25
+# map_position: WormBase's interpolated genetic map position, which the GFF has only for genes not mapped directly
+PROP_LABELS = {'sequence_name': 'Sequence name', 'map_position': 'Interpolated map position', 'wormpep': 'WormPep ID'}
 
 
 def log_comb(n, k):
@@ -134,6 +136,9 @@ class Instance:
             self.tables = {t for t in ('regulation', 'ptm', 'literature', 'complementation', 'protein_properties')
                            if t in present and con.execute('SELECT 1 FROM %s LIMIT 1' % t).fetchone()}
             self.protein_columns = json.loads(self.info.get('protein_property_columns') or '[]')
+            self.props = [r[0] for r in con.execute('SELECT DISTINCT prop FROM gene_props')] \
+                if 'gene_props' in present else []
+            self.has_refseq = bool(con.execute("SELECT 1 FROM genes WHERE refseq <> '' LIMIT 1").fetchone())
         self.set_kinds = [k for k in SET_KINDS if members.get(k)]
         for kind in self.set_kinds:
             self.sets[kind] = TermSets(members[kind], {})
@@ -309,7 +314,11 @@ class Instance:
                 ('species', 'Species', 'Identifiers'), ('biotype', 'Biotype', 'Identifiers'),
                 ('coordinates', 'Chromosome coordinates', 'Identifiers'), ('ncbi', 'NCBI ID', 'Identifiers'),
                 ('ensembl', 'Ensembl ID', 'Identifiers'), ('uniprot', 'UniProtKB ID', 'Identifiers'),
-                ('panther', 'PANTHER ID', 'Identifiers'), ('synonyms', 'Synonyms', 'Identifiers'),
+                ('panther', 'PANTHER ID', 'Identifiers')]
+        if self.has_refseq:
+            cols.append(('refseq', 'RefSeq ID', 'Identifiers'))
+        cols += [(p, PROP_LABELS.get(p, p), 'Identifiers') for p in PROP_LABELS if p in self.props]
+        cols += [('synonyms', 'Synonyms', 'Identifiers'),
                 ('go_process', 'GO biological process', 'Annotations'),
                 ('go_function', 'GO molecular function', 'Annotations'),
                 ('go_component', 'GO cellular component', 'Annotations'), ('phenotype', 'Phenotypes', 'Annotations'),
@@ -351,7 +360,8 @@ class Instance:
                                description=r['synopsis'] or r['description'], auto_description=r['description'],
                                species=self.cfg['mod']['species'],
                                biotype=r['biotype'], ncbi=r['ncbi'], ensembl=r['ensembl'], uniprot=r['uniprot'],
-                               panther=r['panther'], synonyms=r['synonyms'].replace('|', ' | '),
+                               panther=r['panther'], refseq=r['refseq'].replace('|', ' | '),
+                               synonyms=r['synonyms'].replace('|', ' | '),
                                coordinates='%s:%s-%s (%s) %s' % (r['chromosome'], r['start'], r['end'], r['strand'],
                                                                  r['assembly']) if r['start'] else '')
                 multi = defaultdict(lambda: defaultdict(list))
@@ -372,10 +382,15 @@ class Instance:
                 if 'disease' in wanted:
                     for r in con.execute('SELECT gene_id, term_id, association FROM disease WHERE gene_id IN (%s)'
                                          % q, chunk):
-                        label = self.term_name(r['term_id'])
-                        if 'orthology' in r['association']:
-                            label += ' (via orthology)'
-                        add('disease', r['gene_id'], label)
+                        # the association type, as in SimpleMine: implicated, biomarker, ... via orthology
+                        assoc = r['association'].replace('is_', '').replace('_in', '').replace('_', ' ')
+                        add('disease', r['gene_id'], '%s (%s)' % (self.term_name(r['term_id']), assoc))
+                wanted_props = wanted & set(self.props)
+                if wanted_props:
+                    for gid, prop, value in con.execute('SELECT gene_id, prop, value FROM gene_props WHERE gene_id '
+                                                        'IN (%s)' % q, chunk):
+                        if prop in wanted_props:
+                            add(prop, gid, value)
                 if wanted & {'expression_location', 'expression_stage'}:
                     for r in con.execute('SELECT gene_id, location, stage FROM expression WHERE gene_id IN (%s)'
                                          % q, chunk):

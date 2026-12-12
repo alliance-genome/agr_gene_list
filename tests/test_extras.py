@@ -79,3 +79,74 @@ def test_builds_without_extra_tables_still_load(instance):
     con.close()
     inst = analysis.Instance(instance, config.load(instance))
     assert inst.set_kinds == [] and inst.tables == set()
+
+
+def test_fetch_extras_without_etags_uses_date_and_size(tmp_path, monkeypatch):
+    cfg = {'extra_files': {'refseq': 'https://ncbi.example/x.gff.gz'}}
+    head, got = {'etag': None, 'last_modified': 'Mon', 'length': '10'}, []
+    monkeypatch.setattr(extras, '_head', lambda url: dict(head))
+    monkeypatch.setattr(extras, 'download', lambda url, path: (got.append(url), open(path, 'w').write('x')))
+    d, changed = extras.fetch_extras(str(tmp_path), cfg, log=lambda *a: None)
+    assert changed and os.path.exists(os.path.join(d, 'refseq.gz'))
+    assert extras.fetch_extras(str(tmp_path), cfg, log=lambda *a: None)[1] is False and len(got) == 1
+    head['last_modified'] = 'Tue'
+    assert extras.fetch_extras(str(tmp_path), cfg, log=lambda *a: None)[1] and len(got) == 2
+
+
+def test_wormbase_release_placeholder(monkeypatch):
+    class Resp:
+        def __init__(self, body):
+            self.body = body
+
+        def read(self):
+            return self.body.encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            pass
+
+    monkeypatch.setattr(extras.urllib.request, 'urlopen',
+                        lambda url, timeout: Resp('<a href="WS297/">x</a><a href="WS299/">y</a><a href="WS298/">z</a>'))
+
+    def head(url):
+        if 'WS299' in url:              # the newest release is still being filled
+            raise extras.urllib.error.HTTPError(url, 404, 'missing', {}, None)
+        return {'etag': '"1"'}
+
+    monkeypatch.setattr(extras, '_head', head)
+    url = 'https://ftp.ebi.ac.uk/pub/databases/wormbase/releases/{WS}/species/c_elegans/x.{WS}.vcf.gz'
+    assert extras._resolve(url) == extras.WORMBASE_RELEASES + 'WS298/species/c_elegans/x.WS298.vcf.gz'
+
+
+def test_readers_for_refseq_variants_and_gff(tmp_path):
+    from gene_list import readers
+    gff = tmp_path / 'ncbi.gff'
+    gff.write_text('##gff-version 3\n'
+                   'I\tRefSeq\tgene\t1\t9\t.\t+\t.\tID=gene-A;Dbxref=GeneID:111\n'
+                   'I\tRefSeq\tmRNA\t1\t9\t.\t+\t.\tDbxref=GeneID:111,GenBank:NM_1.2;transcript_id=NM_1.2\n'
+                   'I\tRefSeq\ttranscript\t1\t9\t.\t+\t.\tDbxref=GeneID:111;transcript_id=NR_5.1\n'
+                   'I\tRefSeq\tmRNA\t1\t9\t.\t+\t.\tDbxref=GeneID:999;transcript_id=NM_9.1\n'
+                   'I\tRefSeq\tCDS\t1\t9\t.\t+\t.\tDbxref=GeneID:111;protein_id=NP_1.1\n')
+    assert list(extras.read_refseq(str(gff), {'111': 'WB:A'})) == [('WB:A', 'NM_1.2'), ('WB:A', 'NR_5.1')]
+    vcf = tmp_path / 'v.vcf'
+    vcf.write_text('##INFO=<ID=CSQ,Number=.,Type=String,Description="Consequence annotations from EnsEMBL VEP. '
+                   'Format: Transcript|Gene|Consequence|Impact">\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n'
+                   'I\t5\tWBVar1\tC\tT\t.\t.\tSN=VC1;PN=gk1;CSQ=T1|WBGene1|missense_variant&splice_region_variant|M,'
+                   'T2|WBGene1|intron_variant|L,T3|WBGene2|upstream_gene_variant|L\n'
+                   'I\t9\tWBVar2\tC\tT\t.\t.\tSN=VC2\n'
+                   'I\t12\tWBVar3\tC\tT\t.\t.\tCSQ=T1|WBGene1|stop_gained|H\n')
+    gene = {'WBGENE1': 'WB:WBGene1', 'WBGENE2': 'WB:WBGene2'}.get
+    assert list(extras.read_variants(str(vcf), lambda n: gene(n.upper()))) == [
+        ('WB:WBGene1', 'WB:WBVar1', 'gk1', 'missense_variant, splice_region_variant'),
+        ('WB:WBGene2', 'WB:WBVar1', 'gk1', 'upstream_gene_variant'),
+        ('WB:WBGene1', 'WB:WBVar3', 'WBVar3', 'stop_gained')]
+    wbgff = tmp_path / 'wb.gff'
+    wbgff.write_text('I\tWormBase\tgene\t1\t9\t.\t+\t.\tID=Gene:WBGene1;curie=WB:WBGene1;sequence_name=Y1.1;'
+                     'interpolated_map_position=-2.5\n'
+                     'I\tWormBase\tmRNA\t1\t9\t.\t+\t.\tParent=Gene:WBGene1;wormpep=CE1\n'
+                     'I\tWormBase\tmRNA\t1\t9\t.\t+\t.\tParent=Gene:WBGene1;wormpep=CE1\n')
+    assert list(readers.read_gff_properties(str(wbgff), {'WB:WBGene1'})) == [
+        ('WB:WBGene1', 'map_position', '-2.5'), ('WB:WBGene1', 'sequence_name', 'Y1.1'),
+        ('WB:WBGene1', 'wormpep', 'CE1')]

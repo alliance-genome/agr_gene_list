@@ -26,6 +26,7 @@ CREATE TABLE orthologs (gene_id TEXT, ortholog_id TEXT, symbol TEXT, species TEX
 CREATE TABLE alleles (gene_id TEXT, allele_id TEXT, symbol TEXT, variant_type TEXT, consequence TEXT);
 CREATE TABLE build_info (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE gene_sets (kind TEXT, term_id TEXT, gene_id TEXT);
+CREATE TABLE gene_props (gene_id TEXT, prop TEXT, value TEXT);
 CREATE TABLE regulation (regulator TEXT, target TEXT, assay TEXT, regulator_type TEXT, regulation_of TEXT,
     direction TEXT, happens_during TEXT, strain TEXT, reference TEXT);
 CREATE TABLE ptm (gene_id TEXT, residue TEXT, position TEXT, modification TEXT, psimod TEXT, modifier TEXT,
@@ -46,6 +47,7 @@ CREATE INDEX interactions_b ON interactions (gene_b);
 CREATE INDEX orthologs_gene ON orthologs (gene_id);
 CREATE INDEX alleles_gene ON alleles (gene_id);
 CREATE INDEX gene_sets_gene ON gene_sets (gene_id);
+CREATE INDEX gene_props_gene ON gene_props (gene_id);
 CREATE INDEX regulation_regulator ON regulation (regulator);
 CREATE INDEX regulation_target ON regulation (target);
 CREATE INDEX ptm_gene ON ptm (gene_id);
@@ -95,7 +97,7 @@ def build(release_dir, out_path, cfg, extras_dir=None, log=print):
                      g['biotype'], g['chromosome'], g['start'], g['end'], g['strand'], g['assembly'],
                      '|'.join(x.get('ncbi', [])), '|'.join(x.get('uniprot', [])), '|'.join(x.get('ensembl', [])),
                      '|'.join(x.get('panther', [])), '|'.join(x.get('refseq', [])), '|'.join(g['systematic']),
-                     '|'.join(g['synonyms'])))
+                     '|'.join(g['synonyms'] + g['secondary_ids'])))
         add_name(g['id'], g['id'], 'id')
         add_name(local, g['id'], 'id')
         add_name(g['symbol'], g['id'], 'symbol')
@@ -147,6 +149,8 @@ def build(release_dir, out_path, cfg, extras_dir=None, log=print):
         load('expression', 6, readers.read_expression(files['EXPRESSION-ALLIANCE'], gene_ids), 'expression')
     if 'ORTHOLOGY-ALLIANCE' in files:
         load('orthologs', 8, readers.read_orthologs(files['ORTHOLOGY-ALLIANCE'], gene_ids), 'orthologs')
+    if 'GFF' in files:
+        load('gene_props', 3, readers.read_gff_properties(files['GFF'], gene_ids), 'GFF gene properties')
     if 'VARIANT-ALLELE' in files:
         load('alleles', 5, readers.read_alleles(files['VARIANT-ALLELE'], gene_ids), 'alleles')
     for key, kind in (('INTERACTION-MOL', 'molecular'), ('INTERACTION-GEN', 'genetic')):
@@ -172,7 +176,8 @@ def build(release_dir, out_path, cfg, extras_dir=None, log=print):
 def load_extras(con, extras_dir, log=print):
     """Load the MOD's extra files (extras.KINDS) that were downloaded into extras_dir."""
     gene = extras.gene_finder(con)
-    have = {k: os.path.join(extras_dir, k + '.tab') for k in extras.load_manifest(os.path.dirname(extras_dir))}
+    manifest = extras.load_manifest(os.path.dirname(extras_dir))
+    have = {k: os.path.join(extras_dir, e['file']) for k, e in manifest.items()}
     symbol = dict(con.execute('SELECT id, symbol FROM genes'))
 
     def load(table, n, rows, label):
@@ -202,6 +207,23 @@ def load_extras(con, extras_dir, log=print):
     if 'complementation' in have:
         load('complementation', 7, extras.read_complementation(have['complementation'], gene),
              'functional complementation')
+    if 'refseq' in have:
+        ncbi = {}
+        for gid, ids in con.execute("SELECT id, ncbi FROM genes WHERE ncbi <> ''"):
+            for n in ids.split('|'):
+                ncbi.setdefault(n, gid)
+        by_gene = {}
+        for gid, tid in extras.read_refseq(have['refseq'], ncbi):
+            by_gene.setdefault(gid, []).append(tid)
+        con.executemany('UPDATE genes SET refseq = ? WHERE id = ?', [('|'.join(t), g) for g, t in by_gene.items()])
+        con.executemany('INSERT INTO names VALUES (?, ?, ?)', {(n.upper(), g, 'refseq') for g, ts in by_gene.items()
+                                                              for t in ts for n in (t, t.split('.')[0])})
+        log('  RefSeq: %d transcripts of %d genes' % (sum(map(len, by_gene.values())), len(by_gene)))
+    if 'variants' in have:
+        known = set(con.execute('SELECT gene_id, allele_id FROM alleles'))
+        rows = extras.read_variants(have['variants'], gene)
+        load('alleles', 5, ((g, vid, name, '', csq) for g, vid, name, csq in rows if (g, vid) not in known),
+             'variants')
     if 'protein_properties' in have:
         columns, rows = extras.read_protein_properties(have['protein_properties'], gene)
         load('protein_properties', 2, rows, 'protein properties')

@@ -46,7 +46,7 @@ def test_gene_table_columns(inst):
     assert rows['SGD:S1']['phenotype'] == 'decreased resistance to chemicals'
     assert set(rows['SGD:S1']['physical'].split(' | ')) == {'ATG13', 'ATG17'}
     assert rows['SGD:S4']['genetic'] == 'TUB2' and rows['SGD:S4']['molecular'] == 'TUB1'
-    assert rows['SGD:S5']['disease'] == 'cancer (via orthology)'
+    assert rows['SGD:S5']['disease'] == 'cancer (implicated via orthology)'
     assert rows['SGD:S5']['ortholog:Homo sapiens'] == 'CDK1' and rows['SGD:S5']['alleles'] == 'cdc28-1'
     assert rows['SGD:S8']['go_process'] == 'biological_process'     # the NOT annotation is left out
     assert rows['SGD:S1']['coordinates'] == 'chrI:100-150 (+) R64'

@@ -20,9 +20,18 @@ INTERACTION-MOL = "WB"
 INTERACTION-GEN = "WB"
 VARIANT-ALLELE = "NCBITaxon6239"
 ORTHOLOGY-ALLIANCE = "COMBINED"
+# genetic map positions, sequence names and WormPep IDs
+GFF = "WB"
 
 [ontologies]
 go = "GO"
 disease = "DOID"
 feature_type = "SO"
 phenotype = "WBPhenotype"
+
+# Files the Alliance release doesn't have (see gene_list.extras); {WS} is the newest WormBase release that has it
+[extra_files]
+# RefSeq transcripts by NCBI Gene ID, from NCBI's RefSeq annotation of the genome
+refseq = "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/002/985/GCF_000002985.6_WBcel235/GCF_000002985.6_WBcel235_genomic.gff.gz"
+# every variant with its public name and the genes VEP says it affects
+variants = "https://ftp.ebi.ac.uk/pub/databases/wormbase/releases/{WS}/species/c_elegans/PRJNA13758/c_elegans.PRJNA13758.{WS}.variations.vcf.gz"
