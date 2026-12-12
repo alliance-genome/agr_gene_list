@@ -4,8 +4,8 @@
     gene-list fetch ROOT [--release 9.2.0]           download the release's files into raw/<release>/ and the
                                                      MOD's extra files ([extra_files]) into raw/extras/
     gene-list build ROOT [--release 9.2.0]           build from raw/<release>/ (default: newest) and serve it
-    gene-list update ROOT                            fetch the current release and extra files; build if
-                                                     either changed
+    gene-list update ROOT [--force]                  fetch the current release and extra files; build if
+                                                     either changed or the config names files not downloaded yet
     gene-list status ROOT                            the live build and its release
     gene-list rollback ROOT [BUILD]                  serve the previous (or given) build
     gene-list serve ROOT [ROOT...]                   serve the instances, one per MOD (/sgd/, /wb/)

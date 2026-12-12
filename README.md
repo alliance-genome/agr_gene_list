@@ -1,105 +1,300 @@
 # Gene List Analysis
 
-Paste or upload a list of genes, or start from a GO term, phenotype or human disease (with or without more
-specific terms; GO by evidence group; disease with or without associations inferred via orthology), and get, for
-each species (SGD, WormBase, mouse, rat, zebrafish, fly, Xenopus laevis and tropicalis, and human, each at
-/<mod>/):
+Gene List Analysis takes a list of genes and shows their annotations, enriched terms, how they are connected and,
+where a SPELL exists, how they are expressed. It combines SGD's Gene List Analysis with WormBase and Alliance
+SimpleMine, for every species of the [Alliance of Genome Resources](https://www.alliancegenome.org).
 
-- **Genes**: a table with one row per gene and the columns you choose. These cover identifiers, description,
-  biotype, coordinates, NCBI/Ensembl/UniProt/PANTHER IDs, GO annotations, phenotypes, disease, expression,
-  alleles, interactions, and orthologs in every Alliance species. The table can be downloaded for the list or for
-  all genes of the species, like WormBase SimpleMine.
-- **Enrichment**: GO biological process, molecular function and cellular component, phenotype and human disease
-  terms. Each is a hypergeometric test against the genes with any annotation of that kind, with
-  Benjamini-Hochberg FDR and Bonferroni correction. Annotations are propagated to ancestor terms, and terms with
-  the same list genes as a better term are folded into it.
-- **Network**: protein-protein, genetic and other molecular interactions among the list genes, and genes sharing
-  specific GO terms, phenotypes or diseases. It can add the outside genes that connect the most list genes.
-- **Expression**: the SPELL datasets in which the list genes are most co-expressed (SPELL's multi-gene search),
-  with a heatmap of the list genes in each.
-- **Download annotations**: every GO, phenotype, disease, expression, interaction, ortholog and allele annotation
-  of the list genes, as TSV.
+Each species has its own page. A landing page at `/` has a species pull-down like SimpleMine's, plus **Any
+species**, which looks a list up in every species at once.
 
-The landing page (/) has a species pull-down like SimpleMine's: picking a species opens its page with the list,
-and **Any species** looks the list up in every species and shows one table with a Species column, from which one
-species' genes can be opened for enrichment, network and expression. Names can be matched case-sensitively, which
-tells human ATG5 from mouse Atg5.
-
-All data come from the files of an Alliance release, downloaded and built into one SQLite database per MOD.
-Nothing is fetched from the Alliance while the app runs, apart from the expression tab, which asks the MOD's
-SPELL.
-
-## Data
-
-`gene-list fetch` reads the release's file list from the Alliance file management system
-(`fms.alliancegenome.org`) and downloads the files named in the MOD's `mod.toml`:
-
-| Data | Alliance file (type / sub type) |
-|---|---|
-| Genes, names, synonyms, cross-references, coordinates | BGI / MOD |
-| Automated descriptions | GENE-DESCRIPTION-TSV / MOD |
-| GO annotations | GAF / MOD, ONTOLOGY / GO |
-| Phenotypes | PHENOTYPE / MOD, ONTOLOGY / APO or WBPhenotype |
-| Disease | DISEASE-ALLIANCE / MOD, ONTOLOGY / DOID |
-| Expression | EXPRESSION-ALLIANCE / MOD |
-| Interactions | INTERACTION-MOL / MOD, INTERACTION-GEN / MOD |
-| Orthologs | ORTHOLOGY-ALLIANCE / COMBINED |
-| Alleles and variants | VARIANT-ALLELE / taxon |
-| Feature types | ONTOLOGY / SO |
-| Paralogs | PARALOGY / MOD |
-| WormBase sequence names, WormPep IDs, interpolated map positions | GFF / WB |
-
-A MOD can add its own download files under `[extra_files]` in `mod.toml` (see `gene_list/extras.py`). SGD adds
-these from sgd-archive.yeastgenome.org, updated weekly:
-
-| Data | SGD file | Used for |
+| Page | Species | Data beyond the Alliance release |
 |---|---|---|
-| Transcriptional regulation | literature/regulation.tab | regulator enrichment and input, regulation network, gene table, download |
-| Complexes (Complex Portal) | literature/molecularComplexes.tab | enrichment, input, shared-complex network, gene table, download |
-| Pathways (YeastPathways) | literature/biochemical_pathways.tab | enrichment, input, shared-pathway network, gene table, download |
-| Protein domains (InterPro) | calculated_protein_info/domains/domains.tab | enrichment, input, shared-domain network, gene table, download |
-| Post-translational modifications | literature/posttranslational_modifications.tab | gene table, download |
-| Literature Guide | literature/gene_literature.tab | paper counts in the gene table, download |
-| Functional complementation | literature/functional_complementation.tab | gene table, download |
-| Protein properties | calculated_protein_info/protein_properties.tab | download |
-| GO slim | literature/go_slim_mapping.tab | list input, gene table, download |
-| Chemicals in mutant phenotypes | literature/phenotype_data.tab | list input, gene table, download |
-| Co-expression (SPELL's top 100 per gene) | SGD SPELL downloads | list input, co-expression network, gene table, download |
+| `/sgd/` | *Saccharomyces cerevisiae* | SGD download files, SGD SPELL, NCBI RefSeq |
+| `/wb/` | *Caenorhabditis elegans* | WormBase variants, WormBase SPELL, NCBI RefSeq |
+| `/mgi/` | *Mus musculus* | — |
+| `/rgd/` | *Rattus norvegicus* | — |
+| `/zfin/` | *Danio rerio* | — |
+| `/fb/` | *Drosophila melanogaster* | — |
+| `/xbxl/` | *Xenopus laevis* | — |
+| `/xbxt/` | *Xenopus tropicalis* | — |
+| `/human/` | *Homo sapiens* | — |
 
-Both MODs also add RefSeq transcripts from NCBI's RefSeq annotation of the genome (matched by NCBI Gene ID), and
-WormBase adds every variant with the genes it affects from the WormBase release's `variations.vcf.gz` (`{WS}` in
-the URL is the newest release that has the file).
+The development site is https://genelist.dev.yeastgenome.org.
 
-`gene-list update` downloads an extra file again only when its ETag (or, without one, its date or size) changes, and rebuilds when the Alliance
-release or any extra file changed.
+## What a page does
 
-## Running it
+- **Input.** Paste or upload names or IDs: MOD IDs, symbols, systematic names, synonyms, NCBI, UniProt, Ensembl,
+  RefSeq or PANTHER IDs. You can also start from a GO term, phenotype or human disease, with options for more
+  specific terms, GO evidence groups and associations inferred via orthology. SGD adds regulator targets, complex,
+  pathway, protein domain, GO slim term, chemical and paper; SGD and WormBase add a gene's top co-expressed genes in
+  SPELL.
+  - A PANTHER family ID stands for every gene in the family.
+  - On the *X. laevis* page, a name without `.L`/`.S` stands for both homeologs.
+  - Matching can be case-sensitive, which tells human ATG5 from mouse Atg5. Duplicates can be kept.
+- **Genes.** One row per input, with the columns you choose (AG Grid, 10 rows per page, TSV download). The columns
+  cover:
+  - identifiers, descriptions and coordinates;
+  - GO, phenotypes, disease, expression, alleles and variants;
+  - interactions, orthologs in every Alliance species, and paralogs;
+  - MOD-specific data, such as SGD regulation, complexes, PTMs and feature status, or WormBase sequence names.
 
-```sh
-python -m venv .venv && .venv/bin/pip install -e '.[dev]'
-.venv/bin/gene-list init data/sgd --config configs/sgd.toml
-.venv/bin/gene-list fetch data/sgd          # current release; --release 9.2.0 for another
-.venv/bin/gene-list build data/sgd
-.venv/bin/gene-list serve data/sgd data/wb --port 8010
+  The table can also be downloaded for every gene of the species.
+- **Enrichment.** GO biological process, molecular function and cellular component, phenotype and human disease;
+  SGD adds transcriptional regulators, complexes, pathways and protein domains.
+  - **Test:** each term is a hypergeometric test against the genes with any annotation of that kind, with
+    Benjamini-Hochberg FDR and Bonferroni correction. Annotations count for each term's ancestors.
+  - **Folding:** terms with exactly the same list genes as a better term are folded into it.
+  - **Links:** term names link to the term's page.
+- **Network.** Connections among the list genes:
+  - protein-protein, genetic and other molecular interactions, and SGD regulation;
+  - SPELL co-expression, co-cited papers and paralogs;
+  - shared GO terms, phenotypes, diseases, complexes, pathways and domains.
+
+  The defaults suit each species' data: interactions only where the species has plenty, otherwise shared GO. It
+  can add outside genes that connect several list genes, draw shared terms as nodes, and pick out an enrichment
+  term's genes. There are three layouts.
+- **Expression** (SGD and WormBase). The SPELL datasets where the list genes are most co-expressed, from SPELL's
+  multi-gene search over the first 200 genes. A heatmap shows up to 1,000 list genes, in clustered or list order,
+  with a values download.
+- **Download annotations.** Every annotation of the list genes, by type, as TSV.
+
+## How it works
+
+Nothing is fetched from the Alliance while the app runs. The only exception is the Expression tab, which asks the
+MOD's SPELL.
+
+1. `gene-list fetch` downloads the files named in a species' `mod.toml`:
+   - the Alliance release's files, listed by the Alliance file management system (`fms.alliancegenome.org`);
+   - the species' *extra files*: MOD downloads, SPELL's precomputed co-expression and NCBI RefSeq.
+2. `gene-list build` loads them into one SQLite database per species and switches the site to it. Builds take
+   seconds to a minute.
+3. `gene-list serve` serves every species from one FastAPI process. Each species keeps its enrichment term sets in
+   memory, and its build is read-only.
+
+Each species has an *instance directory*:
+
+```
+<root>/                 e.g. /srv/gene-list/sgd
+  mod.toml              the species' settings (a copy of configs/<mod>.toml, made by init)
+  raw/<release>/        the Alliance release's files and manifest.json (URLs, MD5s)
+  raw/extras/           the extra files and manifest.json (URL, ETag, Last-Modified, size)
+  builds/<stamp>/       gene_list.sqlite for one build (the newest three are kept)
+  current               symlink to the build being served
 ```
 
-Then open http://localhost:8010/sgd/. `gene-list update ROOT` fetches the current release and builds it if it is
-new; `status` and `rollback` work like SPELL's.
+## Running it locally
 
-On a server, use Docker (`deploy/`):
+Requires Python 3.12 or newer.
 
 ```sh
-cd deploy
+python3 -m venv .venv
+.venv/bin/pip install -e '.[dev]'
+
+# one species: set up, download (about 1 minute), build (seconds), serve
+.venv/bin/gene-list init data/sgd --config configs/sgd.toml
+.venv/bin/gene-list fetch data/sgd               # the current Alliance release; --release 9.2.0 for another
+.venv/bin/gene-list build data/sgd
+.venv/bin/gene-list serve data/sgd --port 8010   # then open http://localhost:8010/sgd/
+
+# every species
+for m in sgd wb mgi rgd zfin fb xbxl xbxt human; do
+  .venv/bin/gene-list init data/$m --config configs/$m.toml
+  .venv/bin/gene-list update data/$m
+done
+.venv/bin/gene-list serve data/{sgd,wb,mgi,rgd,zfin,fb,xbxl,xbxt,human} --port 8010   # http://localhost:8010/
+```
+
+**Downloads.** All nine species download about 1.5 GB. SGD's extra files are about 450 MB, mostly InterPro domains
+and the Literature Guide; WormBase's variants are 130 MB.
+
+**Memory.** Serving all nine uses about 4 GB.
+
+**AG Grid.** Locally, AG Grid loads from jsDelivr. The Docker image ships its own copy.
+
+## Command line
+
+```
+gene-list init ROOT --config configs/<mod>.toml   create an instance directory
+gene-list fetch ROOT [--release X.Y.Z]           download the release's files and the extra files
+gene-list build ROOT [--release X.Y.Z]           build from raw/<release>/ (default: newest) and serve it
+gene-list update ROOT [--force]                  fetch the current release and extra files; build if the release,
+                                                 an extra file, or the files the config names changed
+gene-list status ROOT                            the live build and the build history
+gene-list rollback ROOT [BUILD]                  serve the previous (or given) build
+gene-list serve ROOT [ROOT...] [--host H] [--port P]
+```
+
+`update` downloads an extra file again only when its ETag, or without one its date and size, has changed.
+
+## Configuration (`configs/<mod>.toml`)
+
+```toml
+[mod]
+key = "sgd"                       # the page's path (/sgd/)
+name = "SGD"
+title = "SGD Gene List Analysis"
+species = "Saccharomyces cerevisiae"
+taxon = "NCBITaxon:559292"
+gene_url = "https://www.yeastgenome.org/locus/{local_id}"   # {id} = SGD:S000000001, {local_id} = S000000001
+spell_url = "https://www.alliancegenome.org/spell/sgd"     # optional: turns on the Expression tab
+example = "ATG1\nATG13\n..."      # the Example button
+# homeolog_suffixes = [".L", ".S"]     # X. laevis: a name without the suffix stands for every homeolog
+# logo / homepage                      # override the masthead logo and MOD home page (api.MOD_BRANDING)
+
+[files]                           # Alliance release files: data type = sub type, as the FMS lists them
+BGI = "SGD"                       # required
+GAF = "SGD"                       # required
+GENE-DESCRIPTION-TSV = "SGD"
+PHENOTYPE = "SGD"
+DISEASE-ALLIANCE = "SGD"
+EXPRESSION-ALLIANCE = "SGD"
+INTERACTION-MOL = "SGD"
+INTERACTION-GEN = "SGD"
+VARIANT-ALLELE = "NCBITaxon559292"
+ORTHOLOGY-ALLIANCE = "COMBINED"
+PARALOGY = "SGD"
+# GFF = "WB"                      # WormBase: sequence names, WormPep IDs, interpolated map positions
+
+[ontologies]                      # ONTOLOGY files by kind; a kind can list several
+go = "GO"                         # required
+disease = "DOID"
+feature_type = "SO"
+phenotype = "APO"                 # fly: ["FBCV", "FBBT"]
+
+[phenotype]                       # optional: which of an annotation's terms is its phenotype term
+terms = ["FBcv:phenotypic_class", "FBbt"]   # "PREFIX" or "PREFIX:namespace", best first
+                                            # default: the first term that is not a qualifier
+
+[extra_files]                     # optional: files the Alliance release does not have (gene_list/extras.py)
+base = "https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/"
+regulation = "literature/regulation.tab"     # relative URLs are joined to base
+refseq = "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/146/045/GCF_000146045.2_R64/GCF_000146045.2_R64_genomic.gff.gz"
+
+[links]                           # optional: term pages by ID prefix ({id}, {local}, {name}), e.g.
+# GO = "https://www.yeastgenome.org/go/{id}"
+```
+
+Extra-file kinds, and what each adds:
+
+| Kind | File | Adds |
+|---|---|---|
+| `regulation` | SGD `literature/regulation.tab` | regulator enrichment and input; directed regulation edges; columns; download |
+| `complex` | SGD `literature/molecularComplexes.tab` | enrichment, input, shared-complex edges, column, download |
+| `pathway` | SGD `literature/biochemical_pathways.tab` | enrichment, input, shared-pathway edges, column, download |
+| `domain` | SGD `calculated_protein_info/domains/domains.tab` (InterPro) | enrichment, input, shared-domain edges, column, download |
+| `goslim` | SGD `literature/go_slim_mapping.tab` | input, column, download |
+| `chemical` | SGD `literature/phenotype_data.tab` (chemicals of mutant phenotypes) | input, column, download |
+| `ptm` | SGD `literature/posttranslational_modifications.tab` | column, download |
+| `literature` | SGD `literature/gene_literature.tab` | paper input, co-cited paper edges, paper counts, download |
+| `complementation` | SGD `literature/functional_complementation.tab` | column, download |
+| `protein_properties` | SGD `calculated_protein_info/protein_properties.tab` | download |
+| `features` | SGD `chromosomal_feature/SGD_features.tab` | feature status (Verified, Uncharacterized, Dubious) column |
+| `coexpression` | SPELL `/api/downloads/coexpression_genes*.tsv.gz` (top 100 per gene) | co-expressed genes input, co-expression edges, column, download |
+| `refseq` | NCBI RefSeq genome annotation GFF | RefSeq IDs (column and input) |
+| `variants` | WormBase `c_elegans.PRJNA13758.{WS}.variations.vcf.gz` | variants with the genes they affect |
+
+`{WS}` in a URL becomes the newest WormBase release on ftp.ebi.ac.uk that has the file.
+
+## Deploying with Docker (`deploy/`)
+
+One container, `gene-list`, serves every species that has a live build in `${GL_DATA_ROOT:-/srv/gene-list}`. It
+listens on `localhost:8010`. `deploy/glctl` wraps the same commands as the command line:
+
+```
+./glctl image                    (re)build the image from this checkout; a running app switches to it
+./glctl init MOD                 create /srv/gene-list/MOD from configs/MOD.toml (in the image)
+./glctl update MOD [--force]     download and build if anything changed, then restart
+./glctl build MOD [RELEASE]      rebuild from downloaded files, then restart
+./glctl status MOD | rollback MOD [BUILD]
+./glctl start | stop | restart | logs
+```
+
+**First install:**
+
+```sh
+git clone https://github.com/alliance-genome/agr_gene_list.git && cd agr_gene_list/deploy
 ./glctl image
-./glctl init sgd && ./glctl init wb
-./glctl update sgd && ./glctl update wb
+for m in sgd wb mgi rgd zfin fb xbxl xbxt human; do ./glctl init $m && ./glctl update $m; done
 ./glctl start
 ```
 
-The app listens on localhost:8010. Set `GL_BIND=0.0.0.0` in `deploy/.env` to serve a load balancer.
+**Deploying new code:** `git pull && ./glctl image`.
 
-## Tests
+**Changing a species' settings:** a species' `mod.toml` under `/srv/gene-list/` is a copy of the repo config.
+1. Edit the copy, or replace it with the new repo version after checking it still matches the old one and keeping
+   a backup.
+2. Run `./glctl update MOD`. Files newly named in `[files]` are downloaded and the species is rebuilt.
+
+**Adding a species:**
+1. Add `configs/<mod>.toml` and commit it.
+2. On the server, run `./glctl image` first, because `init` copies the config from the image.
+3. Run `./glctl init <mod> && ./glctl update <mod>`. The running app picks it up on the restart.
+4. Optionally add the species to `MOD_ORDER`, and its logo and home page to `MOD_BRANDING` in `api.py`.
+
+**Settings in `deploy/.env`:**
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GL_BIND` | `127.0.0.1` | `0.0.0.0` to serve a load balancer; allow the port only from its security group |
+| `GL_PORT` | `8010` | host port |
+| `GL_DATA_ROOT` | `/srv/gene-list` | instance directories |
+| `GL_MODS` | every species with a build | a subset to serve, e.g. `sgd wb` |
+| `GL_MEM`, `GL_CPUS` | `6g`, `2` | container limits; nine species use about 4 GB |
+
+The compose project is named `gene-list`, so it never touches SPELL's containers, whose compose file is also in a
+directory called `deploy`.
+
+**Keeping data current.** Alliance releases come a few times a year. SGD's download files and SPELL's
+co-expression files change weekly. A weekly cron entry such as this would cover both:
+
+```
+0 6 * * 1 cd /home/ubuntu/agr_gene_list/deploy && for m in sgd wb mgi rgd zfin fb xbxl xbxt human; do ./glctl update $m; done
+```
+
+## API
+
+Each species has its API under `/<mod>/api/`, documented at `/api/docs`:
+
+| Endpoint | Purpose |
+|---|---|
+| `GET config` | the page's settings: columns, categories, term kinds, network kinds and defaults |
+| `POST resolve` | identifiers to genes: `{text, case_sensitive, keep_duplicates}` |
+| `GET terms?kind=&q=` | search terms (GO, phenotype, disease, complex, paper, co-expressed gene, …) |
+| `GET term-genes?kind=&term=` | the genes of a term (`descendants`, `evidence`, `orthology`, `top`) |
+| `POST table` | the gene table (`rows` from resolve, `columns`, `with_ids`, `format: json\|tsv`, `all_genes`) |
+| `POST enrichment` | enrichment (`genes`, `categories`, `fdr`, `min_count`) |
+| `POST network` | nodes and edges (`kinds`, `min_evidence`, `neighbors`, `term_nodes`) |
+| `POST annotations` | one annotation type as TSV |
+| `POST expression`, `POST expression/{dataset}` | the SPELL datasets for a list, and one dataset's values |
+
+Across species: `GET /api/species`, `POST /api/any/resolve` and `POST /api/any/table`.
+
+## Development
+
+```
+src/gene_list/
+  fetch.py      Alliance release files (FMS); retries on network errors
+  extras.py     extra files (MOD downloads, SPELL, NCBI, WormBase) and their readers
+  readers.py    readers for the Alliance files
+  build.py      the SQLite build, switching and pruning builds
+  analysis.py   per-species queries: identifiers, gene table, downloads, term search, enrichment, network
+  api.py        the FastAPI app: per-species routes, Any species, landing page
+  cli.py        gene-list command
+  static/       index.html + app.js (species page), landing.html + landing.js, branding.js, style.css, img/
+configs/        one config per species
+deploy/         docker-compose.yml, glctl
+tests/          pytest with a toy release written in the Alliance formats (tests/conftest.py)
+```
 
 ```sh
-.venv/bin/python -m pytest
+.venv/bin/python -m pytest          # 43 tests, under a second, no network
+.venv/bin/pyflakes src tests
 ```
+
+- **Code style:** PEP 8 with lines up to 120 characters.
+- **Packaging:** files under `static/` must be listed as package data in `pyproject.toml` (`static/*`,
+  `static/img/*`, `static/vendor/*`), or the Docker image will not have them.
+
+## License
+
+MIT; see [LICENSE](LICENSE).
