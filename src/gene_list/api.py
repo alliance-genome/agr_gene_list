@@ -240,6 +240,10 @@ def mod_routes(app, inst):
         return Response(status_code=308, headers={'Location': p + '/'})
 
 
+# The landing page lists the MODs in this order (others after them, by name)
+MOD_ORDER = ['sgd', 'wb', 'mgi', 'rgd', 'zfin', 'fb', 'xbxl', 'xbxt', 'human']
+
+
 def create_app(roots):
     app = FastAPI(title='Gene List Analysis', docs_url='/api/docs', openapi_url='/api/openapi.json')
     instances = []
@@ -247,6 +251,8 @@ def create_app(roots):
         inst = Instance(root, config.load(root))
         instances.append(inst)
         mod_routes(app, inst)
+    instances.sort(key=lambda i: (MOD_ORDER.index(i.key) if i.key in MOD_ORDER else len(MOD_ORDER),
+                                  i.cfg['mod']['title']))
 
     @app.get('/health/{mod}', include_in_schema=False)
     def health(mod: str):

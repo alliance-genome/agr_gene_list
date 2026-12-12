@@ -10,7 +10,7 @@
 #   ./glctl start|stop|restart|logs  the web app
 #   ./glctl image                    (re)build the Docker image from this checkout; a running app switches to it
 #
-# MOD is sgd or wb. Data lives in ${GL_DATA_ROOT:-/srv/gene-list}/MOD.
+# MOD is a config in ../configs (sgd, wb, mgi, rgd, human, ...). Data lives in ${GL_DATA_ROOT:-/srv/gene-list}/MOD.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -21,10 +21,10 @@ COMPOSE=(docker compose)
 usage() { sed -n '2,13p' "$SELF" | sed 's/^# \{0,1\}//'; exit 1; }
 
 check_mod() {
-  case "$1" in
-    sgd|wb) ;;
-    *) echo "unknown MOD '$1' (use sgd or wb)" >&2; exit 1 ;;
-  esac
+  if [ ! -f "../configs/$1.toml" ]; then
+    echo "unknown MOD '$1' (use one of: $(cd ../configs && ls *.toml | sed 's/\.toml$//' | tr '\n' ' '))" >&2
+    exit 1
+  fi
 }
 
 # Run gene-list in a one-off container (no web app; GL_ONEOFF tells the health check).

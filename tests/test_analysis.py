@@ -142,3 +142,13 @@ def test_gene_table_ids_and_automated_description(inst):
     ids = inst.gene_table(['SGD:S1', 'SGD:S5'], ['physical', 'ortholog:Homo sapiens'], with_ids=True)
     assert set(ids[0]['physical'].split(' | ')) == {'SGD:S2:ATG13', 'SGD:S3:ATG17'}
     assert ids[1]['ortholog:Homo sapiens'] == 'HGNC:1771:CDK1'
+
+
+def test_read_gaf_keeps_prefixed_gene_ids(tmp_path):
+    """MGI and the human GAF give column 2 with its prefix (MGI:101757, HGNC:100; the human file says RGD in
+    column 1); SGD, FlyBase and others give it bare."""
+    from gene_list import readers
+    gaf = tmp_path / 'g.gaf'
+    row = '%s\t%s\tX\tenables\tGO:1\tPMID:1\tIDA\t\tF\tn\t\tprotein\ttaxon:1\t2020\tX\t\t\n'
+    gaf.write_text('!gaf\n' + row % ('RGD', 'HGNC:100') + row % ('MGI', 'MGI:101757') + row % ('SGD', 'S1'))
+    assert [r[0] for r in readers.read_gaf(str(gaf))] == ['HGNC:100', 'MGI:101757', 'SGD:S1']

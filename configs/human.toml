@@ -1,0 +1,26 @@
+# Gene List Analysis for human, from the Alliance release files only (there is no human expression file).
+[mod]
+key = "human"
+name = "Human"
+title = "Human Gene List Analysis"
+species = "Homo sapiens"
+taxon = "NCBITaxon:9606"
+gene_url = "https://www.alliancegenome.org/gene/{id}"
+example = "ATG5\nATG7\nATG12\nATG16L1\nBECN1\nULK1\nMAP1LC3B\nSQSTM1\nATG3\nATG10\nATG13\nRB1CC1"
+
+[files]
+BGI = "HUMAN"
+GENE-DESCRIPTION-TSV = "HUMAN"
+GAF = "HUMAN"
+PHENOTYPE = "HUMAN"
+DISEASE-ALLIANCE = "HUMAN"
+INTERACTION-MOL = "HUMAN"
+INTERACTION-GEN = "HUMAN"
+VARIANT-ALLELE = "NCBITaxon9606"
+ORTHOLOGY-ALLIANCE = "COMBINED"
+
+[ontologies]
+go = "GO"
+disease = "DOID"
+feature_type = "SO"
+phenotype = "HP"

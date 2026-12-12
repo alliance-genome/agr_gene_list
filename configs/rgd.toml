@@ -1,0 +1,27 @@
+# Gene List Analysis for rat (RGD), from the Alliance release files only.
+[mod]
+key = "rgd"
+name = "RGD"
+title = "Rat Gene List Analysis (RGD)"
+species = "Rattus norvegicus"
+taxon = "NCBITaxon:10116"
+gene_url = "https://rgd.mcw.edu/rgdweb/report/gene/main.html?id={local_id}"
+example = "Atg5\nAtg7\nAtg12\nAtg16l1\nBecn1\nUlk1\nMap1lc3b\nSqstm1\nAtg3\nAtg10\nAtg13\nRb1cc1"
+
+[files]
+BGI = "RGD"
+GENE-DESCRIPTION-TSV = "RGD"
+GAF = "RGD"
+PHENOTYPE = "RGD"
+DISEASE-ALLIANCE = "RGD"
+EXPRESSION-ALLIANCE = "RGD"
+INTERACTION-MOL = "RGD"
+INTERACTION-GEN = "RGD"
+VARIANT-ALLELE = "NCBITaxon10116"
+ORTHOLOGY-ALLIANCE = "COMBINED"
+
+[ontologies]
+go = "GO"
+disease = "DOID"
+feature_type = "SO"
+phenotype = "MP"

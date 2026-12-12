@@ -121,6 +121,7 @@ async function init() {
   $('#network-tsv').onclick = networkTsv;
   $('#run-expression').onclick = runExpression;
   $('#run-expression').hidden = !cfg.spell;
+  $('.tabs [data-tab=expression]').hidden = !cfg.spell;      // only MODs with a SPELL have expression
 }
 
 // Each tab's results are made the first time the tab is opened for a list (grids and the network need a

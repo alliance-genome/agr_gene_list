@@ -136,7 +136,7 @@ def read_obo(path, namespaces=None):
 GO_ASPECT = {'P': 'biological_process', 'F': 'molecular_function', 'C': 'cellular_component'}
 
 
-def read_gaf(path, provider):
+def read_gaf(path):
     """GO annotations: (gene id, GO id, aspect, qualifier, evidence, reference, with, source). NOT annotations
     are kept (qualifier says so); enrichment skips them."""
     with opener(path) as fh:
@@ -146,7 +146,8 @@ def read_gaf(path, provider):
             f = line.rstrip('\n').split('\t')
             if len(f) < 15:
                 continue
-            gid = f[1] if ':' in f[1] and f[1].split(':')[0] == provider else '%s:%s' % (f[0], f[1])
+            # column 2 is the gene's ID with its prefix (MGI:101757, HGNC:100) or without (S000000001, FBgn0000008)
+            gid = f[1] if ':' in f[1] else '%s:%s' % (f[0], f[1])
             yield gid, f[4], f[8], f[3], f[6], f[5], f[7], f[14]
 
 

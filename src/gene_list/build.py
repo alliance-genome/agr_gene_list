@@ -66,7 +66,6 @@ def build(release_dir, out_path, cfg, extras_dir=None, log=print):
         manifest = json.load(fh)
     files = {k: os.path.join(release_dir, v['file']) for k, v in manifest['files'].items()}
     mod = cfg['mod']
-    provider = cfg['files']['BGI']
     if os.path.exists(out_path):
         os.remove(out_path)
     con = sqlite3.connect(out_path)
@@ -135,7 +134,7 @@ def build(release_dir, out_path, cfg, extras_dir=None, log=print):
         con.executemany('INSERT INTO %s VALUES (%s)' % (table, ','.join('?' * n)), rows)
         log('  %s: %d rows (%.0fs)' % (label, len(rows), time.time() - t))
 
-    load('go', 8, (r for r in readers.read_gaf(files['GAF'], provider) if r[0] in gene_ids), 'GO annotations')
+    load('go', 8, (r for r in readers.read_gaf(files['GAF']) if r[0] in gene_ids), 'GO annotations')
     if 'PHENOTYPE' in files:
         # SGD's APO statements pair a qualifier (decreased) with an observable (resistance to chemicals);
         # the observable is the term enrichment and networks use, the statement keeps the whole phenotype
