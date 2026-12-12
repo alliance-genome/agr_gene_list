@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Operate the Gene List Analysis container on the host.
+#
+#   ./glctl init MOD                 create MOD's directory from configs/MOD.toml
+#   ./glctl update MOD [--force]     download the current Alliance release and build if it is new, then restart
+#   ./glctl build MOD [RELEASE]      build from a downloaded release (default: newest), then restart
+#   ./glctl status MOD               live build and build history
+#   ./glctl rollback MOD [BUILD]     serve the previous (or given) build, restart
+#   ./glctl start|stop|restart|logs  the web app
+#   ./glctl image                    (re)build the Docker image from this checkout
+#
+# MOD is sgd or wb. Data lives in ${GL_DATA_ROOT:-/srv/gene-list}/MOD.
+set -euo pipefail
+
+cd "$(dirname "$0")"
+SELF="$(pwd)/$(basename "$0")"
+DATA_ROOT=${GL_DATA_ROOT:-/srv/gene-list}
+COMPOSE=(docker compose)
+
+usage() { sed -n '2,13p' "$SELF" | sed 's/^# \{0,1\}//'; exit 1; }
+
+check_mod() {
+  case "$1" in
+    sgd|wb) ;;
+    *) echo "unknown MOD '$1' (use sgd or wb)" >&2; exit 1 ;;
+  esac
+}
+
+# Run gene-list in a one-off container (no web app; GL_ONEOFF tells the health check).
+gl_run() {
+  "${COMPOSE[@]}" run --rm --no-deps -T -e GL_ONEOFF=1 gene-list gene-list "$@" < /dev/null
+}
+
+cmd=${1:-}; shift || true
+case "$cmd" in
+  init)
+    mod=${1:?MOD}; check_mod "$mod"
+    mkdir -p "$DATA_ROOT/$mod"
+    gl_run init "/srv/gene-list/$mod" --config "/app/configs/$mod.toml"
+    ;;
+  update)
+    mod=${1:?MOD}; check_mod "$mod"; shift
+    gl_run update "/srv/gene-list/$mod" "$@"
+    "${COMPOSE[@]}" restart gene-list
+    ;;
+  build)
+    mod=${1:?MOD}; check_mod "$mod"
+    gl_run build "/srv/gene-list/$mod" ${2:+--release "$2"}
+    "${COMPOSE[@]}" restart gene-list
+    ;;
+  status)
+    mod=${1:?MOD}; check_mod "$mod"
+    gl_run status "/srv/gene-list/$mod"
+    ;;
+  rollback)
+    mod=${1:?MOD}; check_mod "$mod"
+    gl_run rollback "/srv/gene-list/$mod" ${2:+"$2"}
+    "${COMPOSE[@]}" restart gene-list
+    ;;
+  start) "${COMPOSE[@]}" up -d gene-list ;;
+  stop) "${COMPOSE[@]}" stop gene-list ;;
+  restart) "${COMPOSE[@]}" restart gene-list ;;
+  logs) "${COMPOSE[@]}" logs -f --tail 200 gene-list ;;
+  image) "${COMPOSE[@]}" build gene-list ;;
+  *) usage ;;
+esac

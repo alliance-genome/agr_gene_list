@@ -1,0 +1,181 @@
+"""Build gene_list.sqlite from one downloaded release (raw/<release>/ with manifest.json)."""
+import json
+import os
+import shutil
+import sqlite3
+import time
+
+from . import readers
+
+SCHEMA = """
+CREATE TABLE genes (id TEXT PRIMARY KEY, local_id TEXT, symbol TEXT, name TEXT, synopsis TEXT, description TEXT,
+    biotype TEXT, chromosome TEXT, start INTEGER, end INTEGER, strand TEXT, assembly TEXT, ncbi TEXT, uniprot TEXT,
+    ensembl TEXT, panther TEXT, refseq TEXT, systematic TEXT, synonyms TEXT);
+CREATE TABLE names (name TEXT, gene_id TEXT, kind TEXT);
+CREATE TABLE terms (id TEXT PRIMARY KEY, name TEXT, ontology TEXT, namespace TEXT);
+CREATE TABLE term_parents (term_id TEXT, parent_id TEXT);
+CREATE TABLE go (gene_id TEXT, term_id TEXT, aspect TEXT, qualifier TEXT, evidence TEXT, reference TEXT,
+    with_from TEXT, source TEXT);
+CREATE TABLE phenotype (gene_id TEXT, term_id TEXT, statement TEXT, reference TEXT);
+CREATE TABLE disease (gene_id TEXT, term_id TEXT, association TEXT, evidence TEXT, ortholog TEXT, reference TEXT);
+CREATE TABLE expression (gene_id TEXT, location TEXT, stage TEXT, assay TEXT, term_id TEXT, reference TEXT);
+CREATE TABLE interactions (gene_a TEXT, gene_b TEXT, kind TEXT, method TEXT, type TEXT, reference TEXT, source TEXT,
+    interaction_id TEXT);
+CREATE TABLE orthologs (gene_id TEXT, ortholog_id TEXT, symbol TEXT, species TEXT, matched INTEGER, out_of INTEGER,
+    best INTEGER, best_rev INTEGER);
+CREATE TABLE alleles (gene_id TEXT, allele_id TEXT, symbol TEXT, variant_type TEXT, consequence TEXT);
+CREATE TABLE build_info (key TEXT PRIMARY KEY, value TEXT);
+"""
+INDEXES = """
+CREATE INDEX names_name ON names (name);
+CREATE INDEX go_gene ON go (gene_id);
+CREATE INDEX phenotype_gene ON phenotype (gene_id);
+CREATE INDEX disease_gene ON disease (gene_id);
+CREATE INDEX expression_gene ON expression (gene_id);
+CREATE INDEX interactions_a ON interactions (gene_a);
+CREATE INDEX interactions_b ON interactions (gene_b);
+CREATE INDEX orthologs_gene ON orthologs (gene_id);
+CREATE INDEX alleles_gene ON alleles (gene_id);
+"""
+
+
+def _ontology_kind(cfg):
+    """{ontology file key: kind ('go', 'disease', 'phenotype')}."""
+    return {'ONTOLOGY-' + name: kind for kind, name in cfg['ontologies'].items()}
+
+
+def build(release_dir, out_path, cfg, log=print):
+    with open(os.path.join(release_dir, 'manifest.json')) as fh:
+        manifest = json.load(fh)
+    files = {k: os.path.join(release_dir, v['file']) for k, v in manifest['files'].items()}
+    mod = cfg['mod']
+    provider = cfg['files']['BGI']
+    if os.path.exists(out_path):
+        os.remove(out_path)
+    con = sqlite3.connect(out_path)
+    con.executescript(SCHEMA)
+    t0 = time.time()
+
+    genes = list(readers.read_bgi(files['BGI'], mod['taxon']))
+    descriptions = readers.read_descriptions(files['GENE-DESCRIPTION-TSV']) \
+        if 'GENE-DESCRIPTION-TSV' in files else {}
+    gene_ids = {g['id'] for g in genes}
+    if 'ONTOLOGY-SO' in files:          # feature types by name (protein coding gene, ncRNA gene, ...)
+        so = readers.read_obo(files['ONTOLOGY-SO'])
+        for g in genes:
+            if g['biotype'] in so:
+                g['biotype'] = so[g['biotype']]['name'].replace('_', ' ')
+    names, id_map = [], {}
+
+    def add_name(name, gid, kind):
+        if name:
+            names.append((name.upper(), gid, kind))
+            id_map.setdefault(name.upper(), gid)
+
+    rows = []
+    for g in genes:
+        local = g['id'].split(':', 1)[1]
+        x = g['xrefs']
+        rows.append((g['id'], local, g['symbol'], g['name'], g['synopsis'], descriptions.get(g['id'], ''),
+                     g['biotype'], g['chromosome'], g['start'], g['end'], g['strand'], g['assembly'],
+                     '|'.join(x.get('ncbi', [])), '|'.join(x.get('uniprot', [])), '|'.join(x.get('ensembl', [])),
+                     '|'.join(x.get('panther', [])), '|'.join(x.get('refseq', [])), '|'.join(g['systematic']),
+                     '|'.join(g['synonyms'])))
+        add_name(g['id'], g['id'], 'id')
+        add_name(local, g['id'], 'id')
+        add_name(g['symbol'], g['id'], 'symbol')
+        for s in g['systematic']:
+            add_name(s, g['id'], 'systematic')
+        for s in g['secondary_ids']:
+            add_name(s, g['id'], 'secondary')
+            add_name(s.split(':', 1)[-1], g['id'], 'secondary')
+        for s in g['synonyms']:
+            add_name(s, g['id'], 'synonym')
+        for kind in ('ncbi', 'uniprot', 'ensembl', 'refseq'):
+            for v in x.get(kind, []):
+                add_name(v, g['id'], kind)
+    # symbols and systematic names win over synonyms when the interaction files are mapped
+    for n, gid, kind in names:
+        if kind in ('id', 'symbol', 'systematic'):
+            id_map[n] = gid
+    con.executemany('INSERT INTO genes VALUES (%s)' % ','.join('?' * 19), rows)
+    con.executemany('INSERT INTO names VALUES (?, ?, ?)', set(names))
+    log('  %d genes, %d names (%.0fs)' % (len(rows), len(set(names)), time.time() - t0))
+
+    for key, kind in _ontology_kind(cfg).items():
+        if key not in files or kind == 'feature_type':
+            continue
+        terms = readers.read_obo(files[key])
+        con.executemany('INSERT OR IGNORE INTO terms VALUES (?, ?, ?, ?)',
+                        [(t, v['name'], kind, v['namespace']) for t, v in terms.items()])
+        con.executemany('INSERT INTO term_parents VALUES (?, ?)',
+                        [(t, p) for t, v in terms.items() for p in v['parents']])
+        log('  %s: %d terms' % (key, len(terms)))
+
+    def load(table, n, rows, label):
+        t = time.time()
+        rows = list(rows)
+        con.executemany('INSERT INTO %s VALUES (%s)' % (table, ','.join('?' * n)), rows)
+        log('  %s: %d rows (%.0fs)' % (label, len(rows), time.time() - t))
+
+    load('go', 8, (r for r in readers.read_gaf(files['GAF'], provider) if r[0] in gene_ids), 'GO annotations')
+    if 'PHENOTYPE' in files:
+        # SGD's APO statements pair a qualifier (decreased) with an observable (resistance to chemicals);
+        # the observable is the term enrichment and networks use, the statement keeps the whole phenotype
+        qualifiers = {r[0] for r in con.execute("SELECT id FROM terms WHERE namespace = 'qualifier'")}
+        load('phenotype', 4, ((g, next((t for t in ts if t not in qualifiers), ts[0] if ts else ''), st, ref)
+                              for g, ts, st, ref in readers.read_phenotypes(files['PHENOTYPE'], gene_ids)),
+             'phenotypes')
+    if 'DISEASE-ALLIANCE' in files:
+        load('disease', 6, readers.read_disease(files['DISEASE-ALLIANCE'], gene_ids), 'disease')
+    if 'EXPRESSION-ALLIANCE' in files:
+        load('expression', 6, readers.read_expression(files['EXPRESSION-ALLIANCE'], gene_ids), 'expression')
+    if 'ORTHOLOGY-ALLIANCE' in files:
+        load('orthologs', 8, readers.read_orthologs(files['ORTHOLOGY-ALLIANCE'], gene_ids), 'orthologs')
+    if 'VARIANT-ALLELE' in files:
+        load('alleles', 5, readers.read_alleles(files['VARIANT-ALLELE'], gene_ids), 'alleles')
+    for key, kind in (('INTERACTION-MOL', 'molecular'), ('INTERACTION-GEN', 'genetic')):
+        if key in files:
+            load('interactions', 8, readers.read_interactions(files[key], kind, id_map, mod['taxon']),
+                 '%s interactions' % kind)
+
+    info = {'release': manifest['release'], 'built': time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime()),
+            'mod': mod['key']}
+    info.update({'file_' + k: v['url'] for k, v in manifest['files'].items()})
+    con.executemany('INSERT INTO build_info VALUES (?, ?)', info.items())
+    con.executescript(INDEXES)
+    con.commit()
+    con.execute('VACUUM')
+    con.close()
+    log('  built %s in %.0fs' % (out_path, time.time() - t0))
+
+
+def list_builds(builds_dir):
+    return sorted(d for d in os.listdir(builds_dir) if not d.endswith('.tmp')) if os.path.isdir(builds_dir) else []
+
+
+def build_instance(p, cfg, release_dir, keep=3, log=print):
+    """Build into builds/<stamp>/, point current at it and keep the newest `keep` builds; return the stamp."""
+    stamp = base = time.strftime('%Y%m%d-%H%M%S', time.gmtime())
+    n = 1
+    while os.path.exists(os.path.join(p['builds'], stamp)):      # two builds in the same second
+        stamp = '%s-%d' % (base, n)
+        n += 1
+    tmp = os.path.join(p['builds'], stamp + '.tmp')
+    os.makedirs(tmp, exist_ok=True)
+    build(release_dir, os.path.join(tmp, 'gene_list.sqlite'), cfg, log=log)
+    final = os.path.join(p['builds'], stamp)
+    os.rename(tmp, final)
+    switch(p, stamp)
+    for old in list_builds(p['builds'])[:-keep]:
+        if os.path.realpath(p['current']) != os.path.realpath(os.path.join(p['builds'], old)):
+            shutil.rmtree(os.path.join(p['builds'], old))
+    return stamp
+
+
+def switch(p, stamp):
+    link = p['current'] + '.new'
+    if os.path.lexists(link):
+        os.remove(link)
+    os.symlink(os.path.join('builds', stamp), link)
+    os.replace(link, p['current'])

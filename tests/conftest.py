@@ -1,0 +1,230 @@
+"""A toy SGD-like instance written in the Alliance file formats: 8 genes, a small GO and phenotype ontology."""
+import gzip
+import json
+import os
+
+import pytest
+
+from gene_list import build, config
+
+TAXON = 'NCBITaxon:559292'
+GENES = [  # id, symbol, systematic, synonyms, ncbi, uniprot
+    ('SGD:S1', 'ATG1', 'YGL180W', ['APG1'], '852696', 'P53104'),
+    ('SGD:S2', 'ATG13', 'YPR185W', ['APG13'], '856316', 'Q06628'),
+    ('SGD:S3', 'ATG17', 'YLR423C', ['APG17'], '851142', 'Q06410'),
+    ('SGD:S4', 'ACT1', 'YFL039C', [], '850504', 'P60010'),
+    ('SGD:S5', 'CDC28', 'YBR160W', ['SRM5'], '852457', 'P00546'),
+    ('SGD:S6', 'TUB1', 'YML085C', ['SHARED'], '855060', 'P09733'),
+    ('SGD:S7', 'TUB2', 'YFL037W', ['SHARED'], '850506', 'P02557'),
+    ('SGD:S8', 'HHF1', 'YBR009C', [], '852298', 'P02309'),
+]
+OBO = """format-version: 1.2
+
+[Term]
+id: GO:0008150
+name: biological_process
+namespace: biological_process
+
+[Term]
+id: GO:0006914
+name: autophagy
+namespace: biological_process
+is_a: GO:0008150
+
+[Term]
+id: GO:0000045
+name: autophagosome assembly
+namespace: biological_process
+is_a: GO:0006914
+
+[Term]
+id: GO:0007010
+name: cytoskeleton organization
+namespace: biological_process
+is_a: GO:0008150
+
+[Term]
+id: GO:0005575
+name: cellular_component
+namespace: cellular_component
+
+[Term]
+id: GO:0005737
+name: cytoplasm
+namespace: cellular_component
+is_a: GO:0005575
+
+[Term]
+id: GO:0003674
+name: molecular_function
+namespace: molecular_function
+
+[Term]
+id: GO:0004672
+name: protein kinase activity
+namespace: molecular_function
+is_a: GO:0003674
+
+[Term]
+id: GO:0000001
+name: old term
+namespace: biological_process
+is_obsolete: true
+"""
+APO = """format-version: 1.2
+
+[Term]
+id: APO:0000001
+name: phenotype
+namespace: observable
+
+[Term]
+id: APO:0000003
+name: decreased
+namespace: qualifier
+
+[Term]
+id: APO:0000087
+name: resistance to chemicals
+namespace: observable
+is_a: APO:0000001
+
+[Term]
+id: APO:0000112
+name: inviable
+namespace: observable
+is_a: APO:0000001
+"""
+DOID = """format-version: 1.2
+
+[Term]
+id: DOID:4
+name: disease
+namespace: disease_ontology
+
+[Term]
+id: DOID:162
+name: cancer
+namespace: disease_ontology
+is_a: DOID:4
+"""
+SO = """[Term]
+id: SO:0001217
+name: protein_coding_gene
+"""
+
+
+def gz(path, text):
+    with gzip.open(path, 'wt') as fh:
+        fh.write(text)
+
+
+def tsv(path, header, rows, comment='#\n# test file\n#\n'):
+    gz(path, comment + '\t'.join(header) + '\n' + ''.join('\t'.join(r) + '\n' for r in rows))
+
+
+def write_release(d):
+    os.makedirs(d, exist_ok=True)
+    bgi = {'metaData': {}, 'data': [{
+        'symbol': sym, 'name': sym.lower() + ' protein', 'soTermId': 'SO:0001217', 'geneSynopsis': 'About ' + sym,
+        'basicGeneticEntity': {
+            'primaryId': gid, 'taxonId': TAXON, 'synonyms': syn, 'secondaryIds': ['SGD:L%s' % gid[-1]],
+            'crossReferences': [{'id': gid, 'pages': ['gene']}, {'id': 'SGD:' + sysn, 'pages': ['gene/spell']},
+                                {'id': 'NCBI_Gene:' + ncbi}, {'id': 'UniProtKB:' + up}],
+            'genomeLocations': [{'assembly': 'R64', 'chromosome': 'chrI', 'startPosition': 100 * i,
+                                 'endPosition': 100 * i + 50, 'strand': '+'}]}}
+        for i, (gid, sym, sysn, syn, ncbi, up) in enumerate(GENES, 1)]}
+    gz(os.path.join(d, 'bgi.json.gz'), json.dumps(bgi))
+    gz(os.path.join(d, 'desc.tsv.gz'), '#\n\nSGD:S1\tATG1\tA kinase.\n')
+    go = [('S1', 'GO:0000045', 'P'), ('S2', 'GO:0000045', 'P'), ('S3', 'GO:0000045', 'P'), ('S4', 'GO:0007010', 'P'),
+          ('S6', 'GO:0007010', 'P'), ('S7', 'GO:0007010', 'P'), ('S5', 'GO:0008150', 'P'), ('S8', 'GO:0008150', 'P'),
+          ('S1', 'GO:0004672', 'F'), ('S5', 'GO:0004672', 'F'), ('S1', 'GO:0005737', 'C'), ('S8', 'GO:0007010', 'P')]
+    gaf = '!gaf-version: 2.2\n' + ''.join(
+        'SGD\t%s\tX\t%s\t%s\tPMID:1\tIDA\t\t%s\tname\t\tprotein\ttaxon:559292\t20200101\tSGD\t\t\n'
+        % (g, 'NOT|involved_in' if (g, t) == ('S8', 'GO:0007010') else 'involved_in', t, a) for g, t, a in go)
+    gz(os.path.join(d, 'gaf.gaf.gz'), gaf)
+    for name, text in (('go.obo.gz', OBO), ('apo.obo.gz', APO), ('doid.obo.gz', DOID), ('so.obo.gz', SO)):
+        gz(os.path.join(d, name), text)
+    pheno = {'metaData': {}, 'data': [
+        {'objectId': 'SGD:S1', 'phenotypeStatement': 'decreased resistance to chemicals',
+         'phenotypeTermIdentifiers': [{'termId': 'APO:0000003', 'termOrder': 1}, {'termId': 'APO:0000087',
+                                                                                  'termOrder': 2}],
+         'evidence': {'publicationId': 'PMID:2'}},
+        {'objectId': 'SGD:S2', 'phenotypeStatement': 'inviable',
+         'phenotypeTermIdentifiers': [{'termId': 'APO:0000112', 'termOrder': 1}],
+         'evidence': {'publicationId': 'PMID:3'}},
+        {'objectId': 'SGD:A99', 'phenotypeStatement': 'inviable',
+         'phenotypeTermIdentifiers': [{'termId': 'APO:0000112', 'termOrder': 1}], 'evidence': {}}]}
+    gz(os.path.join(d, 'pheno.json.gz'), json.dumps(pheno))
+    tsv(os.path.join(d, 'disease.tsv.gz'),
+        ['Taxon', 'SpeciesName', 'DBobjectType', 'DBObjectID', 'DBObjectSymbol', 'AssociationType', 'DOID',
+         'DOtermName', 'WithOrtholog', 'InferredFromID', 'InferredFromSymbol', 'ExperimentalCondition', 'Modifier',
+         'EvidenceCode', 'EvidenceCodeName', 'Reference', 'Date', 'Source'],
+        [[TAXON, 'S. cerevisiae', 'gene', 'SGD:S5', 'CDC28', 'implicated_via_orthology', 'DOID:162', 'cancer',
+          'HGNC:1771', '', '', '', '', 'ECO:1', 'orthology', 'PMID:4', '2020', 'Alliance'],
+         [TAXON, 'S. cerevisiae', 'allele', 'SGD:A1', 'x', 'is_implicated_in', 'DOID:162', 'cancer', '', '', '', '', '',
+          'ECO:1', 'x', 'PMID:4', '2020', 'SGD']])
+    tsv(os.path.join(d, 'expr.tsv.gz'), ['Species', 'SpeciesID', 'GeneID', 'GeneSymbol', 'Location', 'StageTerm',
+                                         'AssayID', 'AssayTermName', 'CellularComponentID', 'AnatomyTermID',
+                                         'Source', 'Reference'],
+        [['S. cerevisiae', TAXON, 'SGD:S4', 'ACT1', 'actin cortical patch', '', 'MMO:1', 'microscopy', 'GO:0030479',
+          '', 'SGD', 'PMID:5']])
+    tsv(os.path.join(d, 'ortho.tsv.gz'), ['Gene1ID', 'Gene1Symbol', 'Gene1SpeciesTaxonID', 'Gene1SpeciesName',
+                                          'Gene2ID', 'Gene2Symbol', 'Gene2SpeciesTaxonID', 'Gene2SpeciesName',
+                                          'Algorithms', 'AlgorithmsMatch', 'OutOfAlgorithms', 'IsBestScore',
+                                          'IsBestRevScore'],
+        [['SGD:S5', 'CDC28', TAXON, 'S. cerevisiae', 'HGNC:1771', 'CDK1', 'NCBITaxon:9606', 'Homo sapiens', 'x', '9',
+          '9', 'Yes', 'Yes'],
+         ['HGNC:1771', 'CDK1', 'NCBITaxon:9606', 'Homo sapiens', 'SGD:S5', 'CDC28', TAXON, 'S. cerevisiae', 'x', '9',
+          '9', 'Yes', 'Yes']])
+    tsv(os.path.join(d, 'alleles.tsv.gz'), ['Taxon', 'AlleleId', 'AlleleSymbol', 'VariantId', 'AlleleAssociatedGeneId',
+                                            'VariantAffectedGeneId', 'VariantsTypeName', 'MostSevereConsequenceName'],
+        [[TAXON, 'SGD:A1', 'cdc28-1', '', 'SGD:S5', '', '', '']])
+
+    def mitab(a, b, method, itype, extra_a='-', taxa=('559292', '559292'), types=('protein', 'protein')):
+        cells = ['-'] * 42
+        cells[0], cells[1], cells[2], cells[3] = a, b, extra_a, '-'
+        cells[6] = 'psi-mi:"MI:0018"(%s)' % method
+        cells[8] = 'pubmed:%d' % (abs(hash(a + b + method)) % 1000)
+        cells[9], cells[10] = 'taxid:%s' % taxa[0], 'taxid:%s' % taxa[1]
+        cells[11] = 'psi-mi:"MI:0915"(%s)' % itype
+        cells[12] = 'psi-mi:"MI:0463"(biogrid)'
+        cells[13] = 'biogrid:1'
+        cells[20], cells[21] = ['psi-mi:"MI:0326"(%s)' % t for t in types]
+        cells[35] = 'false'
+        return '\t'.join(cells) + '\n'
+
+    head = '#ID(s) interactor A\tID(s) interactor B\n'
+    gz(os.path.join(d, 'mol.tsv.gz'), head
+       + mitab('entrez gene/locuslink:852696', 'uniprotkb:Q06628', 'two hybrid', 'physical association')
+       + mitab('entrez gene/locuslink:852696', 'entrez gene/locuslink:856316', 'pull down', 'association')
+       + mitab('uniprotkb:Q06410', 'uniprotkb:P53104', 'two hybrid', 'association')
+       + mitab('uniprotkb:Q06410', 'uniprotkb:P00000', 'two hybrid', 'association')        # unknown partner
+       + mitab('uniprotkb:Q06410', 'uniprotkb:P53104', 'x', 'y', taxa=('559292', '9606'))  # other species
+       + mitab('entrez gene/locuslink:850504', 'entrez gene/locuslink:855060', 'x', 'association',
+               types=('protein', 'small molecule')))
+    gz(os.path.join(d, 'gen.tsv.gz'), head
+       + mitab('entrez gene/locuslink:999', 'entrez gene/locuslink:850506', 'genetic interference', 'suppression',
+               extra_a='entrez gene/locuslink:YFL039C'))
+    files = {'BGI': 'bgi.json.gz', 'GENE-DESCRIPTION-TSV': 'desc.tsv.gz', 'GAF': 'gaf.gaf.gz',
+             'PHENOTYPE': 'pheno.json.gz', 'DISEASE-ALLIANCE': 'disease.tsv.gz', 'EXPRESSION-ALLIANCE': 'expr.tsv.gz',
+             'ORTHOLOGY-ALLIANCE': 'ortho.tsv.gz', 'VARIANT-ALLELE': 'alleles.tsv.gz', 'INTERACTION-MOL': 'mol.tsv.gz',
+             'INTERACTION-GEN': 'gen.tsv.gz', 'ONTOLOGY-GO': 'go.obo.gz', 'ONTOLOGY-APO': 'apo.obo.gz',
+             'ONTOLOGY-DOID': 'doid.obo.gz', 'ONTOLOGY-SO': 'so.obo.gz'}
+    with open(os.path.join(d, 'manifest.json'), 'w') as fh:
+        json.dump({'release': '9.9.0', 'files': {k: {'file': v, 'url': 'test://' + v} for k, v in files.items()}}, fh)
+
+
+CONFIG = os.path.join(os.path.dirname(__file__), '..', 'configs', 'sgd.toml')
+
+
+@pytest.fixture
+def instance(tmp_path):
+    root = str(tmp_path / 'sgd')
+    os.makedirs(os.path.join(root, 'raw'))
+    with open(CONFIG) as src, open(os.path.join(root, 'mod.toml'), 'w') as dst:
+        dst.write(src.read().replace('https://spell.dev.yeastgenome.org', 'http://spell.test'))
+    write_release(os.path.join(root, 'raw', '9.9.0'))
+    p = config.paths(root)
+    build.build_instance(p, config.load(root), config.latest_release(p['raw']), log=lambda *a: None)
+    return root

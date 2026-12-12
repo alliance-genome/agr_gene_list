@@ -1,0 +1,211 @@
+"""Web app: one page and API per MOD, under /<mod>/ (for example /sgd/ and /wb/)."""
+import json
+import os
+import urllib.error
+import urllib.request
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import config
+from .analysis import CATEGORIES, GO_EVIDENCE, MAX_LIST, TERM_KINDS, Instance
+
+STATIC_DIR = os.path.join(os.path.dirname(__file__), 'static')
+SPELL_TIMEOUT = 90
+SPELL_MAX_GENES = 200
+
+
+class ResolveRequest(BaseModel):
+    text: str = Field(..., max_length=2_000_000)
+    keep_duplicates: bool = False
+
+
+class GenesRequest(BaseModel):
+    genes: list[str] = Field(default_factory=list, max_length=100_000)
+
+
+class TableRequest(GenesRequest):
+    all_genes: bool = False
+    columns: list[str] = Field(default_factory=list, max_length=200)
+    format: str = 'json'
+
+
+class EnrichmentRequest(GenesRequest):
+    categories: list[str] = Field(default_factory=lambda: list(CATEGORIES), max_length=20)
+    fdr: float = Field(0.05, gt=0, le=1)
+    min_count: int = Field(2, ge=1, le=50)
+
+
+class AnnotationRequest(GenesRequest):
+    type: str
+
+
+class NetworkRequest(GenesRequest):
+    kinds: list[str] = Field(default_factory=lambda: ['physical', 'genetic'], max_length=10)
+    min_evidence: int = Field(1, ge=1, le=50)
+    neighbors: int = Field(0, ge=0, le=100)
+
+
+def tsv(name, header, rows):
+    clean = (lambda v: '' if v is None else str(v).replace('\t', ' ').replace('\n', ' '))
+    body = '\n'.join('\t'.join(clean(c) for c in r) for r in [header] + rows) + '\n'
+    return Response(body, media_type='text/tab-separated-values',
+                    headers={'Content-Disposition': 'attachment; filename="%s"' % name})
+
+
+def spell_call(base, path, body=None):
+    req = urllib.request.Request(base.rstrip('/') + path, data=json.dumps(body).encode() if body else None,
+                                 headers={'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(req, timeout=SPELL_TIMEOUT) as resp:
+            return json.load(resp)
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode('utf-8', 'replace')[:500]
+        raise HTTPException(502 if e.code >= 500 else e.code, 'SPELL: %s' % detail)
+    except (urllib.error.URLError, TimeoutError) as e:
+        raise HTTPException(502, 'SPELL could not be reached: %s' % e)
+
+
+def mod_routes(app, inst):
+    p = '/%s' % inst.key
+    mod = inst.cfg['mod']
+
+    def genes_of(req, limit=MAX_LIST):
+        try:
+            return inst.check(req.genes, limit)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+
+    @app.get(p + '/api/config')
+    def get_config():
+        return {'key': inst.key, 'name': mod['name'], 'title': mod['title'], 'species': mod['species'],
+                'example': mod.get('example', ''), 'release': inst.info.get('release'),
+                'built': inst.info.get('built'), 'columns': inst.columns(), 'annotation_types': inst.annotation_types(),
+                'categories': [{'key': k, 'label': v} for k, v in CATEGORIES.items()],
+                'spell': bool(mod.get('spell_url')), 'spell_url': mod.get('spell_url'), 'max_list': MAX_LIST,
+                'term_kinds': [{'key': k, 'label': v} for k, v in TERM_KINDS.items()],
+                'go_evidence': list(GO_EVIDENCE),
+                'gene_count': len(inst.genes)}
+
+    @app.post(p + '/api/resolve')
+    def resolve(req: ResolveRequest):
+        out = inst.resolve(req.text, req.keep_duplicates)
+        out['genes'] = [inst.brief(g) for g in out['genes']]
+        return out
+
+    @app.get(p + '/api/terms')
+    def terms(kind: str, q: str = Query(..., max_length=200)):
+        if kind not in TERM_KINDS:
+            raise HTTPException(422, 'unknown kind')
+        return {'terms': inst.search_terms(kind, q)}
+
+    @app.get(p + '/api/term-genes')
+    def term_genes(kind: str, term: str, descendants: bool = True, evidence: str | None = None,
+                   orthology: bool = True):
+        if kind not in TERM_KINDS:
+            raise HTTPException(422, 'unknown kind')
+        groups = None if evidence is None else [g for g in evidence.split(',') if g in GO_EVIDENCE]
+        try:
+            return inst.term_genes(kind, term, descendants, groups, orthology)
+        except ValueError as e:
+            raise HTTPException(404, str(e))
+
+    @app.post(p + '/api/table')
+    def table(req: TableRequest):
+        ids = sorted(inst.genes, key=lambda g: inst.genes[g]['symbol'].upper()) if req.all_genes else \
+            [g for g in req.genes if g in inst.genes]
+        known = {c[0]: c[1] for c in inst.columns()}
+        cols = [c for c in (req.columns or ['id', 'symbol', 'name', 'description']) if c in known]
+        if 'id' not in cols:
+            cols.insert(0, 'id')
+        if req.format == 'json' and len(ids) > MAX_LIST:
+            raise HTTPException(422, 'too many genes to show; download the table instead')
+        rows = inst.gene_table(ids, cols)
+        if req.format == 'tsv':
+            return tsv('%s_gene_table.tsv' % inst.key, [known[c] for c in cols], [[r[c] for c in cols] for r in rows])
+        return {'columns': [{'key': c, 'label': known[c]} for c in cols], 'rows': rows,
+                'urls': {g: inst.gene_url(g) for g in ids}}
+
+    @app.post(p + '/api/annotations')
+    def annotations(req: AnnotationRequest):
+        if req.type not in inst.ANNOTATIONS:
+            raise HTTPException(422, 'unknown annotation type')
+        label, header, rows = inst.annotations(req.type, genes_of(req))
+        return tsv('%s_%s.tsv' % (inst.key, req.type), header, rows)
+
+    @app.post(p + '/api/enrichment')
+    def enrichment(req: EnrichmentRequest):
+        ids = genes_of(req)
+        out = []
+        for c in req.categories:
+            if c not in CATEGORIES:
+                raise HTTPException(422, 'unknown category %s' % c)
+            res = inst.enrich(ids, c, fdr_cutoff=req.fdr, min_count=req.min_count)
+            for t in res['terms']:
+                t['genes'] = [{'id': g, 'symbol': inst.genes[g]['symbol']} for g in t['genes']]
+            out.append(res)
+        return {'results': out}
+
+    @app.post(p + '/api/network')
+    def network(req: NetworkRequest):
+        return inst.network(genes_of(req, 1000), req.kinds, req.min_evidence, req.neighbors)
+
+    @app.post(p + '/api/expression')
+    def expression(req: GenesRequest):
+        """Ask SPELL which datasets the list genes are most co-expressed in (its multi-gene search)."""
+        if not mod.get('spell_url'):
+            raise HTTPException(404, 'no SPELL for this MOD')
+        ids = genes_of(req)[:SPELL_MAX_GENES]
+        if len(ids) < 2:
+            raise HTTPException(422, 'expression needs at least 2 genes')
+        res = spell_call(mod['spell_url'], '/api/search', {'genes': ids, 'limit': 1, 'datasets': 25})
+        by_local = {inst.genes[g]['local_id']: g for g in ids}
+        query = [{'spell_id': q['id'], 'gene_id': by_local.get(q.get('mod_id')), 'symbol': q.get('standard') or
+                  q.get('systematic')} for q in res.get('query', [])]
+        datasets = [{k: d.get(k) for k in ('id', 'title', 'first_author', 'year', 'geo_id', 'pubmed_id', 'num_conds',
+                                           'assay', 'value_type', 'tags', 'weight')} for d in res.get('datasets', [])]
+        return {'query': query, 'datasets': datasets, 'truncated': len(genes_of(req)) > SPELL_MAX_GENES,
+                'spell_url': mod['spell_url']}
+
+    @app.get(p + '/api/expression/{dataset_id}')
+    def expression_values(dataset_id: int, genes: str):
+        if not mod.get('spell_url'):
+            raise HTTPException(404, 'no SPELL for this MOD')
+        ids = ','.join(str(int(g)) for g in genes.split(',') if g.strip().isdigit())
+        return spell_call(mod['spell_url'], '/api/datasets/%d/expression?genes=%s' % (dataset_id, ids))
+
+    @app.get(p + '/', include_in_schema=False)
+    def page():
+        return FileResponse(os.path.join(STATIC_DIR, 'index.html'), headers={'Cache-Control': 'no-cache'})
+
+    @app.get(p, include_in_schema=False)
+    def page_redirect():
+        return Response(status_code=308, headers={'Location': p + '/'})
+
+
+def create_app(roots):
+    app = FastAPI(title='Gene List Analysis', docs_url='/api/docs', openapi_url='/api/openapi.json')
+    instances = []
+    for root in roots:
+        inst = Instance(root, config.load(root))
+        instances.append(inst)
+        mod_routes(app, inst)
+
+    @app.get('/health/{mod}', include_in_schema=False)
+    def health(mod: str):
+        if not any(i.key == mod for i in instances):
+            raise HTTPException(404, 'unknown MOD')
+        return {'ok': True}
+
+    @app.get('/', include_in_schema=False)
+    def landing():
+        items = ''.join('<li><a href="%s/">%s</a> (Alliance release %s)</li>'
+                        % (i.key, i.cfg['mod']['title'], i.info.get('release')) for i in instances)
+        return HTMLResponse('<!doctype html><meta charset="utf-8"><title>Gene List Analysis</title>'
+                            '<body style="font-family:sans-serif;margin:2rem"><h1>Gene List Analysis</h1>'
+                            '<ul>%s</ul></body>' % items)
+
+    app.mount('/static', StaticFiles(directory=STATIC_DIR), name='static')
+    return app

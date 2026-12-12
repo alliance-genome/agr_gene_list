@@ -1,0 +1,658 @@
+'use strict';
+// Gene List Analysis page. The page is served at /<mod>/ and talks to ./api/.
+
+const $ = (sel) => document.querySelector(sel);
+const DEFAULT_COLUMNS = ['id', 'symbol', 'name', 'description', 'biotype', 'go_process', 'phenotype', 'disease',
+  'ortholog:Homo sapiens'];
+const EDGE_KINDS = [
+  { key: 'physical', label: 'Protein-protein interactions', color: '#1f77b4', on: true },
+  { key: 'genetic', label: 'Genetic interactions', color: '#2ca02c', on: true },
+  { key: 'molecular', label: 'Other molecular interactions', color: '#17becf' },
+  { key: 'shared_go', label: 'Shared GO terms', color: '#ff7f0e' },
+  { key: 'shared_phenotype', label: 'Shared phenotypes', color: '#9467bd' },
+  { key: 'shared_disease', label: 'Shared diseases', color: '#d62728' },
+];
+const DATASET_FIELDS = ['title', 'first_author', 'year'];
+
+let cfg = null;
+agGrid.ModuleRegistry.registerModules([agGrid.AllCommunityModule]);
+const GRID_THEME = agGrid.themeQuartz.withParams({ fontSize: 14, headerFontSize: 13 });
+let genes = [];            // resolved genes: [{id, symbol, name, url}]
+let network = null;
+let spellQuery = [];
+let source = 'paste';
+let sourceNote = null;     // where the list came from when it was made from a term
+let chosenTerm = null;
+const EVIDENCE_LABELS = { experimental: 'Experimental', phylogenetic: 'Phylogenetic', computational: 'Computational',
+  author: 'Author or curator statement' };
+
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'class') node.className = v;
+    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else if (v !== null && v !== undefined && v !== false) node.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat()) {
+    if (c !== null && c !== undefined && c !== false) node.append(c instanceof Node ? c : String(c));
+  }
+  return node;
+}
+
+async function api(path, body) {
+  const opts = body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  };
+  const resp = await fetch('api/' + path, opts);
+  if (!resp.ok) {
+    let msg = resp.statusText;
+    try {
+      const j = await resp.json();
+      msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail);
+    } catch (e) { /* not JSON */ }
+    throw new Error(msg);
+  }
+  return resp;
+}
+
+const json = async (path, body) => (await api(path, body)).json();
+
+async function download(path, body, filename) {
+  const blob = await (await api(path, body)).blob();
+  saveBlob(blob, filename);
+}
+
+function saveBlob(blob, filename) {
+  const a = el('a', { href: URL.createObjectURL(blob), download: filename });
+  document.body.append(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+function saveTsv(filename, header, rows) {
+  const clean = (v) => (v === null || v === undefined ? '' : String(v).replace(/[\t\n]/g, ' '));
+  const text = [header, ...rows].map((r) => r.map(clean).join('\t')).join('\n') + '\n';
+  saveBlob(new Blob([text], { type: 'text/tab-separated-values' }), filename);
+}
+
+function busy(target, text) {
+  target.replaceChildren(el('p', { class: 'busy' }, text || 'Working…'));
+}
+
+function fail(target, err) {
+  target.replaceChildren(el('p', { class: 'error' }, err.message || String(err)));
+}
+
+const geneIds = () => genes.map((g) => g.id);
+const geneLink = (g) => el('a', { href: g.url, target: 'gene' }, g.symbol);
+const fmtP = (p) => (p < 0.001 ? p.toExponential(1) : p.toPrecision(2));
+
+// ----- start-up
+
+async function init() {
+  cfg = await json('config');
+  document.title = cfg.title;
+  $('#title').textContent = cfg.title;
+  $('#heading').textContent = cfg.title;
+  $('#release').textContent = `Data: Alliance release ${cfg.release} (${cfg.species}).`;
+  $('#gene-count').textContent = cfg.gene_count.toLocaleString();
+  $('#footer').textContent = `Built ${cfg.built} from Alliance release ${cfg.release}. ` +
+    'Gene List Analysis combines SGD\'s Gene List Analysis and WormBase SimpleMine.';
+  $('#mods').append(el('a', { href: '../' }, 'All MODs'));
+  buildSourceTabs();
+  buildColumnPicker();
+  buildCategoryPicker();
+  buildEdgePicker();
+  buildDownloads();
+  $('#example').onclick = () => { $('#genes').value = cfg.example; sourceNote = null; };
+  $('#genes').addEventListener('input', () => { sourceNote = null; });
+  $('#clear').onclick = () => { $('#genes').value = ''; $('#resolve').replaceChildren(); $('#results').hidden = true; };
+  $('#file').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (f) $('#genes').value = await f.text();
+  };
+  $('#analyze').onclick = analyze;
+  $('#all-genes').onclick = () => download('table', { all_genes: true, columns: chosenColumns(), format: 'tsv' },
+    `${cfg.key}_all_genes.tsv`).catch((e) => alert(e.message));
+  for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => showTab(b.dataset.tab);
+  $('#show-table').onclick = showTable;
+  $('#table-tsv').onclick = () => download('table', { genes: geneIds(), columns: chosenColumns(), format: 'tsv' },
+    `${cfg.key}_gene_table.tsv`).catch((e) => alert(e.message));
+  $('#run-enrichment').onclick = runEnrichment;
+  $('#run-network').onclick = runNetwork;
+  $('#network-tsv').onclick = networkTsv;
+  $('#run-expression').onclick = runExpression;
+  $('#run-expression').hidden = !cfg.spell;
+}
+
+// Enrichment, the network and the SPELL search run the first time their tab is opened for a list (grids and
+// the network need a visible container to lay out).
+const drawn = { enrichment: false, network: false, expression: false };
+
+function showTab(name) {
+  for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('active', b.dataset.tab === name);
+  for (const t of document.querySelectorAll('.tab')) t.hidden = t.id !== 'tab-' + name;
+  if (name === 'enrichment' && !drawn.enrichment) runEnrichment();
+  if (name === 'network') {
+    if (!drawn.network) runNetwork();
+    else if (network) network.resize();
+  }
+  if (name === 'expression' && cfg.spell && !drawn.expression) runExpression();
+}
+
+// ----- resolving the list
+
+async function analyze() {
+  const box = $('#resolve');
+  if (!$('#genes').value.trim()) {
+    box.replaceChildren(el('p', { class: 'warn' }, 'Paste or upload some genes first.'));
+    return;
+  }
+  busy(box, 'Looking up the genes…');
+  let res;
+  try {
+    res = await json('resolve', { text: $('#genes').value });
+  } catch (e) {
+    fail(box, e);
+    return;
+  }
+  genes = res.genes;
+  box.replaceChildren(...(sourceNote ? [el('p', { class: 'source-note' }, sourceNote)] : []), resolveSummary(res));
+  if (!genes.length && !res.ambiguous.length) return;
+  startAnalysis();
+}
+
+function resolveSummary(res) {
+  const out = el('div', { class: 'resolve' });
+  const mapping = el('button', { class: 'link small' }, 'Download mapping (TSV)');
+  mapping.onclick = () => {
+    const byId = Object.fromEntries(res.genes.map((g) => [g.id, g]));
+    saveTsv(`${cfg.key}_gene_mapping.tsv`, ['Input', 'Status', 'Matched as', 'Gene ID', 'Symbol'], [
+      ...res.matches.map((m) => [m.input, 'matched', m.matched_by, m.gene_id, (byId[m.gene_id] || {}).symbol]),
+      ...res.ambiguous.map((a) => [a.input, 'ambiguous', '', a.candidates.map((c) => c.id).join(','),
+        a.candidates.map((c) => c.symbol).join(',')]),
+      ...res.unknown.map((u) => [u, 'not found', '', '', '']),
+    ]);
+  };
+  out.append(el('p', {}, el('b', {}, `${genes.length} genes`), ' recognised',
+    res.unknown.length ? `, ${res.unknown.length} not found` : '',
+    res.ambiguous.length ? `, ${res.ambiguous.length} match more than one gene` : '', '. ', mapping));
+  if (res.unknown.length) {
+    out.append(el('p', { class: 'warn' }, 'Not found: ', res.unknown.slice(0, 100).join(', '),
+      res.unknown.length > 100 ? ' …' : ''));
+  }
+  if (res.ambiguous.length) {
+    const list = el('div', { class: 'ambiguous' }, el('p', {}, 'Pick the gene you meant (or leave it out):'));
+    for (const a of res.ambiguous) {
+      const sel = el('select', { 'data-input': a.input }, el('option', { value: '' }, '— leave out —'),
+        a.candidates.map((c) => el('option', { value: c.id }, `${c.symbol} (${c.id}) ${c.name || ''}`)));
+      sel.onchange = () => {
+        const c = a.candidates.find((x) => x.id === sel.value);
+        genes = genes.filter((g) => !a.candidates.some((x) => x.id === g.id));
+        if (c) genes.push(c);
+        out.querySelector('b').textContent = `${genes.length} genes`;
+        startAnalysis();
+      };
+      list.append(el('label', {}, a.input, ' ', sel));
+    }
+    out.append(list);
+  }
+  return out;
+}
+
+function startAnalysis() {
+  $('#results').hidden = !genes.length;
+  if (!genes.length) return;
+  network = null;
+  drawn.enrichment = drawn.network = drawn.expression = false;
+  $('#enrichment').replaceChildren();
+  $('#datasets').replaceChildren();
+  $('#heatmap').replaceChildren();
+  $('#cy').replaceChildren();
+  $('#network-info').replaceChildren();
+  showTab('genes');
+  showTable();
+}
+
+// ----- starting from a term (GO, phenotype, disease)
+
+function buildSourceTabs() {
+  const tabs = $('#source-tabs');
+  for (const k of cfg.term_kinds) tabs.append(el('button', { 'data-source': k.key }, k.label));
+  for (const b of tabs.querySelectorAll('button')) b.onclick = () => showSource(b.dataset.source);
+  $('#term-evidence').append(el('span', { class: 'note' }, 'GO evidence:'), ...cfg.go_evidence.map((g) =>
+    el('label', {}, el('input', { type: 'checkbox', value: g, checked: true }), ' ', EVIDENCE_LABELS[g] || g)));
+  let timer = null;
+  $('#term-q').addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(searchTerms, 200);
+  });
+  $('#term-q').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      const first = $('#term-hits').querySelector('li');
+      if (first) first.click();
+    }
+  });
+  for (const id of ['#term-descendants', '#term-ortho']) $(id).onchange = countTermGenes;
+  $('#term-evidence').onchange = countTermGenes;
+  $('#term-genes').onclick = analyzeTerm;
+}
+
+function showSource(name) {
+  source = name;
+  for (const b of $('#source-tabs').querySelectorAll('button')) b.classList.toggle('active', b.dataset.source === name);
+  $('#source-paste').hidden = name !== 'paste';
+  $('#source-term').hidden = name === 'paste';
+  if (name === 'paste') return;
+  const kind = cfg.term_kinds.find((k) => k.key === name);
+  $('#term-label').textContent = {
+    go: 'GO term (name or ID, e.g. autophagy or GO:0006914)',
+    phenotype: 'Phenotype (name or ID)',
+    disease: 'Human disease (name or DOID, e.g. Parkinson\'s disease)',
+  }[name] || kind.label;
+  $('#term-evidence').hidden = name !== 'go';
+  $('#term-orthology').hidden = name !== 'disease';
+  $('#term-q').value = '';
+  $('#term-hits').hidden = true;
+  chooseTerm(null);
+  $('#term-q').focus();
+}
+
+async function searchTerms() {
+  const q = $('#term-q').value.trim();
+  const hits = $('#term-hits');
+  if (q.length < 2) {
+    hits.hidden = true;
+    return;
+  }
+  let res;
+  try {
+    res = await json(`terms?kind=${source}&q=${encodeURIComponent(q)}`);
+  } catch (e) {
+    return;
+  }
+  if (q !== $('#term-q').value.trim()) return;           // a newer search is on its way
+  hits.replaceChildren(...(res.terms.length ? res.terms.map((t) => {
+    const li = el('li', {}, el('span', { class: 'term' }, t.name), el('span', { class: 'id' }, ` ${t.id}`),
+      el('span', { class: 'note' }, ` ${t.namespace ? t.namespace + ' · ' : ''}${t.genes} genes`));
+    li.onclick = () => {
+      hits.hidden = true;
+      $('#term-q').value = t.name;
+      chooseTerm(t);
+    };
+    return li;
+  }) : [el('li', { class: 'note' }, 'No annotated terms match.')]));
+  hits.hidden = false;
+}
+
+function termParams() {
+  const p = new URLSearchParams({ kind: source, term: chosenTerm.id,
+    descendants: $('#term-descendants').checked });
+  if (source === 'go') {
+    p.set('evidence', [...$('#term-evidence').querySelectorAll('input:checked')].map((i) => i.value).join(','));
+  }
+  if (source === 'disease') p.set('orthology', $('#term-ortho').checked);
+  return p;
+}
+
+function chooseTerm(t) {
+  chosenTerm = t;
+  $('#term-chosen').textContent = t ? `${t.name} (${t.id})` : '';
+  $('#term-genes').disabled = !t;
+  $('#term-count').textContent = '';
+  if (t) countTermGenes();
+}
+
+let termResult = null;
+
+async function countTermGenes() {
+  if (!chosenTerm) return;
+  const count = $('#term-count');
+  count.textContent = 'Counting…';
+  try {
+    termResult = await json('term-genes?' + termParams());
+  } catch (e) {
+    count.textContent = e.message;
+    return;
+  }
+  const n = termResult.genes.length;
+  count.textContent = `${n} genes` + (n > cfg.max_list ? ` (only the first ${cfg.max_list} can be analysed)` : '');
+  $('#term-genes').disabled = !n;
+}
+
+async function analyzeTerm() {
+  if (!termResult || termResult.term.id !== chosenTerm.id) await countTermGenes();
+  if (!termResult || !termResult.genes.length) return;
+  const kind = source;
+  const kindLabel = cfg.term_kinds.find((k) => k.key === kind).label;
+  const list = termResult.genes.slice(0, cfg.max_list);
+  $('#genes').value = list.map((g) => g.symbol).join('\n');
+  const parts = [];
+  if (termResult.descendants) parts.push('including more specific terms');
+  if (source === 'go') {
+    const ev = [...$('#term-evidence').querySelectorAll('input')];
+    if (ev.some((i) => !i.checked)) {
+      parts.push('evidence: ' + ev.filter((i) => i.checked).map((i) => EVIDENCE_LABELS[i.value]).join(', '));
+    }
+  }
+  if (source === 'disease' && !$('#term-ortho').checked) parts.push('without associations via orthology');
+  showSource('paste');
+  const total = termResult.genes.length;
+  const label = kind === 'go' ? 'GO term' : kindLabel.toLowerCase();
+  sourceNote = (total > list.length ? `The first ${list.length} of ${total}` : `${total}`) +
+    ` genes annotated to the ${label} ${termResult.term.name} ` +
+    `(${termResult.term.id})` + (parts.length ? `, ${parts.join('; ')}` : '') + '. You can edit the list and ' +
+    'analyze it again.';
+  analyze();
+}
+
+// ----- gene table
+
+function buildColumnPicker() {
+  const groups = {};
+  for (const [key, label, group] of cfg.columns) (groups[group] = groups[group] || []).push([key, label]);
+  const box = $('#columns');
+  for (const [group, cols] of Object.entries(groups)) {
+    box.append(el('fieldset', {}, el('legend', {}, group), cols.map(([key, label]) =>
+      el('label', {}, el('input', { type: 'checkbox', value: key, checked: DEFAULT_COLUMNS.includes(key) }),
+        ' ', label))));
+  }
+  $('#cols-all').onclick = () => box.querySelectorAll('input').forEach((i) => { i.checked = true; });
+  $('#cols-default').onclick = () => box.querySelectorAll('input').forEach((i) => {
+    i.checked = DEFAULT_COLUMNS.includes(i.value);
+  });
+}
+
+const chosenColumns = () => [...$('#columns').querySelectorAll('input:checked')].map((i) => i.value);
+
+let geneGrid = null;
+
+// AG Grid with 10 rows per page. Rows have a fixed height; long cells are cut after a few lines and show
+// their whole text on hover (the TSV download has everything).
+function makeGrid(container, columnDefs, rowData, rowHeight) {
+  container.replaceChildren();
+  return agGrid.createGrid(container, {
+    theme: GRID_THEME,
+    columnDefs,
+    rowData,
+    rowHeight,
+    defaultColDef: { sortable: true, resizable: true, filter: true, minWidth: 110, flex: 1 },
+    tooltipShowDelay: 300,
+    pagination: true,
+    paginationPageSize: 10,
+    paginationPageSizeSelector: [10, 25, 50, 100],
+    domLayout: 'autoHeight',
+    suppressCellFocus: true,
+    enableCellTextSelection: true,
+  });
+}
+
+const WIDE = { description: 3, name: 1.3 };
+
+async function showTable() {
+  const box = $('#gene-grid');
+  busy(box, 'Loading…');
+  let res;
+  try {
+    res = await json('table', { genes: geneIds(), columns: chosenColumns() });
+  } catch (e) {
+    fail(box, e);
+    return;
+  }
+  const link = (p) => el('a', { href: res.urls[p.data.id], target: 'gene' }, p.value);
+  const columnDefs = res.columns.map((c) => ({
+    colId: c.key,
+    headerName: c.label,
+    valueGetter: (p) => p.data[c.key],
+    cellRenderer: c.key === 'id' || c.key === 'symbol' ? link : (p) => clamp(p.value, 4),
+    tooltipValueGetter: (p) => (p.value && p.value.length > 60 ? p.value : null),
+    flex: WIDE[c.key] || 1,
+    minWidth: c.key === 'description' ? 300 : c.key === 'id' ? 205 : 130,
+  }));
+  if (geneGrid) geneGrid.destroy();
+  geneGrid = makeGrid(box, columnDefs, res.rows, 96);
+}
+
+// Cell text cut after `lines` lines (CSS line clamp); the grid shows the whole text as a tooltip.
+const clamp = (text, lines) => el('div', { class: 'clamp', style: `-webkit-line-clamp:${lines}` }, text || '');
+
+// ----- enrichment
+
+function buildCategoryPicker() {
+  $('#categories').append(...cfg.categories.map((c) => el('label', {},
+    el('input', { type: 'checkbox', value: c.key, checked: true }), ' ', c.label)));
+}
+
+async function runEnrichment() {
+  drawn.enrichment = true;
+  const box = $('#enrichment');
+  const categories = [...$('#categories').querySelectorAll('input:checked')].map((i) => i.value);
+  busy(box, 'Testing terms…');
+  let res;
+  try {
+    res = await json('enrichment', { genes: geneIds(), categories, fdr: +$('#fdr').value,
+      min_count: +$('#min-count').value });
+  } catch (e) {
+    fail(box, e);
+    return;
+  }
+  box.replaceChildren(...res.results.map(enrichmentTable));
+}
+
+function enrichmentTable(r) {
+  const title = el('h3', {}, r.label, el('span', { class: 'count' },
+    ` ${r.terms.length} terms · ${r.annotated} of ${r.list_size} list genes annotated · ` +
+    `${r.background} genes in the background · ${r.tested} terms tested`));
+  if (!r.terms.length) {
+    return el('section', { class: 'enrich' }, title, el('p', { class: 'note' }, 'No enriched terms.'));
+  }
+  const tsvButton = el('button', { class: 'link small' }, 'Download TSV');
+  tsvButton.onclick = () => saveTsv(`${cfg.key}_${r.category}_enrichment.tsv`,
+    ['Term ID', 'Term', 'List genes', 'List genes annotated', 'Term genes', 'Background', 'Fold', 'P', 'Bonferroni',
+      'FDR', 'Genes', 'Same genes'],
+    r.terms.map((t) => [t.id, t.name, t.count, t.list_annotated, t.term_genes, t.background, t.fold, t.p,
+      t.p_bonferroni, t.fdr, t.genes.map((g) => g.symbol).join(','), t.also.map((a) => a.name).join('; ')]));
+  const box = el('div', { class: 'enrich-grid' });
+  const section = el('section', { class: 'enrich' }, title, tsvButton, box);
+  const num = { flex: 0, filter: 'agNumberColumnFilter', cellClass: 'ag-right-aligned-cell',
+    headerClass: 'ag-right-aligned-header' };
+  makeGrid(box, [
+    { headerName: 'Term', field: 'name', flex: 3, minWidth: 280,
+      tooltipValueGetter: (p) => (p.data.also.length ? 'Same genes: ' + p.data.also.map((a) => a.name).join('; ')
+        : null),
+      cellRenderer: (p) => el('div', { class: 'clamp', style: '-webkit-line-clamp:3' },
+        el('span', { class: 'term' }, p.data.name), el('span', { class: 'id' }, ' ' + p.data.id),
+        p.data.also.length ? el('div', { class: 'also' }, `same genes: ${p.data.also.length} more terms`) : '') },
+    { ...num, headerName: 'List', field: 'count', width: 95,
+      valueFormatter: (p) => `${p.value}/${p.data.list_annotated}` },
+    { ...num, headerName: 'Genome', field: 'term_genes', width: 120,
+      valueFormatter: (p) => `${p.value}/${p.data.background}` },
+    { ...num, headerName: 'Fold', field: 'fold', width: 95 },
+    { ...num, headerName: 'FDR', field: 'fdr', width: 100, sort: 'asc', valueFormatter: (p) => fmtP(p.value) },
+    { ...num, headerName: 'Bonferroni', field: 'p_bonferroni', width: 125, valueFormatter: (p) => fmtP(p.value) },
+    { headerName: 'Genes', colId: 'genes', flex: 2, minWidth: 220,
+      valueGetter: (p) => p.data.genes.map((g) => g.symbol).join(', '),
+      tooltipValueGetter: (p) => p.value, cellRenderer: (p) => clamp(p.value, 3) },
+  ], r.terms, 72);
+  return section;
+}
+
+// ----- network
+
+function buildEdgePicker() {
+  $('#edge-kinds').append(...EDGE_KINDS.map((k) => el('label', {},
+    el('input', { type: 'checkbox', value: k.key, checked: !!k.on }), ' ',
+    el('span', { class: 'swatch', style: `background:${k.color}` }), ' ', k.label)));
+  $('#legend').append(el('span', {}, el('span', { class: 'dot in' }), ' list gene'),
+    el('span', {}, el('span', { class: 'dot out' }), ' added gene'));
+}
+
+let lastNetwork = null;
+
+async function runNetwork() {
+  drawn.network = true;
+  const info = $('#network-info');
+  const kinds = [...$('#edge-kinds').querySelectorAll('input:checked')].map((i) => i.value);
+  busy(info, 'Collecting connections…');
+  let res;
+  try {
+    res = await json('network', { genes: geneIds(), kinds, min_evidence: +$('#min-evidence').value,
+      neighbors: +$('#neighbors').value });
+  } catch (e) {
+    fail(info, e);
+    return;
+  }
+  lastNetwork = res;
+  const connected = new Set(res.edges.flatMap((e) => [e.source, e.target]));
+  const alone = res.nodes.filter((n) => !connected.has(n.id));
+  info.replaceChildren(`${res.nodes.length} genes, ${res.edges.length} connections` +
+    (res.edges_cut ? ' (the weakest connections were left out)' : '') +
+    (alone.length ? `; not connected: ${alone.map((n) => n.symbol).join(', ')}` : ''));
+  if (typeof cytoscape === 'undefined') {
+    fail(info, new Error('The network viewer could not be loaded.'));
+    return;
+  }
+  const color = Object.fromEntries(EDGE_KINDS.map((k) => [k.key, k.color]));
+  const elements = [
+    ...res.nodes.filter((n) => connected.has(n.id)).map((n) => ({ data: { id: n.id, label: n.symbol, url: n.url,
+      inList: n.in_list } })),
+    ...res.edges.map((e, i) => ({ data: { id: 'e' + i, source: e.source, target: e.target, kind: e.kind,
+      color: color[e.kind], width: Math.min(8, 1 + Math.log2(1 + (e.references || e.records))),
+      tip: edgeTip(e) } })),
+  ];
+  network = cytoscape({
+    container: $('#cy'),
+    elements,
+    style: [
+      { selector: 'node', style: { label: 'data(label)', 'font-size': 10, 'text-valign': 'center', color: '#111',
+        'background-color': '#9ecae1', width: 34, height: 34, 'border-width': 1, 'border-color': '#3182bd' } },
+      { selector: 'node[!inList]',
+        style: { 'background-color': '#eee', 'border-color': '#999', shape: 'round-rectangle' } },
+      { selector: 'edge', style: { 'line-color': 'data(color)', width: 'data(width)', opacity: 0.7,
+        'curve-style': 'bezier' } },
+      { selector: '.faded', style: { opacity: 0.12 } },
+    ],
+    layout: { name: 'cose', animate: false, nodeRepulsion: 9000, idealEdgeLength: 90 },
+  });
+  network.on('tap', 'node', (evt) => {
+    const n = evt.target;
+    network.elements().addClass('faded');
+    n.closedNeighborhood().removeClass('faded');
+  });
+  network.on('tap', (evt) => { if (evt.target === network) network.elements().removeClass('faded'); });
+  network.on('dbltap', 'node', (evt) => window.open(evt.target.data('url'), 'gene'));
+  network.on('mouseover', 'edge', (evt) => { info.title = evt.target.data('tip'); });
+}
+
+function edgeTip(e) {
+  if (e.terms) return `${e.records} shared: ${e.terms.join('; ')}`;
+  return `${e.kind}: ${e.records} records, ${e.references} references; ${e.methods.join(', ')}`;
+}
+
+function networkTsv() {
+  if (!lastNetwork) return;
+  const sym = Object.fromEntries(lastNetwork.nodes.map((n) => [n.id, n.symbol]));
+  saveTsv(`${cfg.key}_network.tsv`, ['Gene A', 'Symbol A', 'Gene B', 'Symbol B', 'Kind', 'Records', 'References',
+    'Methods or terms'], lastNetwork.edges.map((e) => [e.source, sym[e.source], e.target, sym[e.target], e.kind,
+    e.records, e.references, (e.terms || e.methods || []).join('; ')]));
+}
+
+// ----- expression (SPELL)
+
+async function runExpression() {
+  drawn.expression = true;
+  const list = $('#datasets');
+  busy(list, 'Searching SPELL…');
+  $('#heatmap').replaceChildren();
+  let res;
+  try {
+    res = await json('expression', { genes: geneIds() });
+  } catch (e) {
+    fail(list, e);
+    return;
+  }
+  spellQuery = res.query;
+  list.replaceChildren(...res.datasets.map((d) => {
+    const item = el('li', {}, el('button', { class: 'link dataset' }, d.title),
+      el('div', { class: 'note' }, DATASET_FIELDS.slice(1).map((f) => d[f]).filter(Boolean).join(' '),
+        ` · ${d.num_conds} conditions · ${d.assay || ''} · weight ${d.weight.toFixed(1)}%`));
+    item.querySelector('button').onclick = () => showHeatmap(d, item);
+    return item;
+  }));
+  if (res.truncated) list.prepend(el('p', { class: 'note' }, 'SPELL searched the first 200 genes.'));
+  // Open the best dataset that measures at least half of the list genes (the top ones may measure only a few)
+  const items = [...list.querySelectorAll('li')];
+  for (const [i, item] of items.slice(0, 5).entries()) {
+    const measured = await showHeatmap(res.datasets[i], item);
+    if (measured >= spellQuery.length / 2) return;
+  }
+  if (items.length) await showHeatmap(res.datasets[0], items[0]);
+}
+
+async function showHeatmap(d, item) {
+  if (item) {
+    item.parentElement.querySelectorAll('li').forEach((li) => li.classList.remove('active'));
+    item.classList.add('active');
+  }
+  const box = $('#heatmap');
+  busy(box, 'Loading expression values…');
+  let res;
+  try {
+    res = await json(`expression/${d.id}?genes=${spellQuery.map((q) => q.spell_id).join(',')}`);
+  } catch (e) {
+    fail(box, e);
+    return 0;
+  }
+  const symbol = Object.fromEntries(spellQuery.map((q) => [q.spell_id, q.symbol]));
+  const rows = res.rows.filter((r) => r.values);
+  const all = rows.flatMap((r) => r.values).filter((v) => v !== null).map(Math.abs).sort((a, b) => a - b);
+  const scale = all.length ? all[Math.floor(all.length * 0.95)] || 1 : 1;
+  const cellW = Math.max(4, Math.min(18, Math.floor(900 / Math.max(1, res.conditions.length))));
+  const canvas = el('canvas', { width: res.conditions.length * cellW, height: rows.length * 14 });
+  const ctx = canvas.getContext('2d');
+  rows.forEach((r, i) => r.values.forEach((v, j) => {
+    ctx.fillStyle = heatColor(v, scale);
+    ctx.fillRect(j * cellW, i * 14, cellW, 14);
+  }));
+  canvas.onmousemove = (e) => {
+    const j = Math.floor(e.offsetX / cellW);
+    const i = Math.floor(e.offsetY / 14);
+    if (rows[i] && res.conditions[j] !== undefined) {
+      const v = rows[i].values[j];
+      canvas.title = `${symbol[rows[i].gene_id]} · ${res.conditions[j]}: ${v === null ? 'missing' : v}`;
+    }
+  };
+  const names = el('div', { class: 'heat-names' }, rows.map((r) => el('div', {}, symbol[r.gene_id])));
+  const missing = res.rows.length - rows.length;
+  box.replaceChildren(
+    el('h3', {}, d.title),
+    el('p', { class: 'note' }, `${rows.length} genes × ${res.conditions.length} conditions` +
+      (missing ? ` (${missing} genes not measured)` : '') + '. ',
+    el('a', { href: `${cfg.spell_url}/#/dataset/${d.id}`, target: 'spell' }, 'Open in SPELL')),
+    el('div', { class: 'heat' }, names, el('div', { class: 'heat-canvas' }, canvas)),
+    el('div', { class: 'heat-legend' }, el('span', { style: `background:${heatColor(-scale, scale)}` }),
+      ` −${scale.toFixed(1)} `, el('span', { style: `background:${heatColor(0, scale)}` }), ' 0 ',
+      el('span', { style: `background:${heatColor(scale, scale)}` }), ` +${scale.toFixed(1)}`));
+  return rows.length;
+}
+
+// SPELL-style colours: blue below the gene's mean, yellow above, grey for missing values.
+function heatColor(v, scale) {
+  if (v === null || Number.isNaN(v)) return '#bbb';
+  const x = Math.max(-1, Math.min(1, v / scale));
+  if (x >= 0) return `rgb(${Math.round(255 * x)},${Math.round(230 * x)},0)`;
+  return `rgb(0,${Math.round(90 * -x)},${Math.round(255 * -x)})`;
+}
+
+// ----- annotation downloads
+
+function buildDownloads() {
+  $('#downloads').append(...cfg.annotation_types.map((t) => {
+    const b = el('button', {}, t.label);
+    b.onclick = () => download('annotations', { genes: geneIds(), type: t.key }, `${cfg.key}_${t.key}.tsv`)
+      .catch((e) => alert(e.message));
+    return el('div', {}, b, el('span', { class: 'note' }, ' ' + t.columns.join(', ')));
+  }));
+}
+
+init().catch((e) => fail($('#resolve'), e));

@@ -1,0 +1,122 @@
+"""Build, identifier resolution, the gene table, annotation downloads, enrichment and networks on the toy release."""
+import math
+import sqlite3
+
+import pytest
+
+from gene_list import analysis, cli, config
+
+
+@pytest.fixture
+def inst(instance):
+    return analysis.Instance(instance, config.load(instance))
+
+
+def test_build_loads_every_file(instance):
+    con = sqlite3.connect(instance + '/current/gene_list.sqlite')
+    count = dict((t, con.execute('SELECT count(*) FROM %s' % t).fetchone()[0]) for t in (
+        'genes', 'go', 'phenotype', 'disease', 'expression', 'orthologs', 'alleles', 'interactions'))
+    assert count == {'genes': 8, 'go': 12, 'phenotype': 2, 'disease': 1, 'expression': 1, 'orthologs': 1,
+                     'alleles': 1, 'interactions': 5}
+    kinds = dict(con.execute('SELECT kind, count(*) FROM interactions GROUP BY kind'))
+    assert kinds == {'physical': 3, 'molecular': 1, 'genetic': 1}     # protein-small molecule is "molecular"
+    # the observable, not the qualifier, is the phenotype term; the statement keeps both
+    assert con.execute("SELECT term_id, statement FROM phenotype WHERE gene_id = 'SGD:S1'").fetchone() == \
+        ('APO:0000087', 'decreased resistance to chemicals')
+    assert con.execute("SELECT biotype, description FROM genes WHERE id = 'SGD:S1'").fetchone() == \
+        ('protein coding gene', 'A kinase.')
+    assert con.execute("SELECT count(*) FROM terms WHERE id = 'GO:0000001'").fetchone()[0] == 0   # obsolete
+
+
+def test_resolve_by_every_kind_of_identifier(inst):
+    res = inst.resolve('atg1, YPR185W;SGD:S3 S4 852457 P09733 APG1 L8 nothing shared ATG1')
+    assert [m['matched_by'] for m in res['matches']] == ['symbol', 'systematic', 'id', 'id', 'ncbi', 'uniprot',
+                                                         'synonym', 'secondary', 'symbol']
+    assert res['genes'] == ['SGD:S1', 'SGD:S2', 'SGD:S3', 'SGD:S4', 'SGD:S5', 'SGD:S6', 'SGD:S8']
+    assert res['unknown'] == ['nothing']
+    assert [c['symbol'] for c in res['ambiguous'][0]['candidates']] == ['TUB1', 'TUB2']
+    assert inst.resolve('ATG1 ATG1', keep_duplicates=True)['genes'] == ['SGD:S1', 'SGD:S1']
+
+
+def test_gene_table_columns(inst):
+    cols = ['id', 'symbol', 'go_process', 'phenotype', 'disease', 'physical', 'genetic', 'molecular',
+            'expression_location', 'alleles', 'ortholog:Homo sapiens', 'coordinates']
+    rows = {r['id']: r for r in inst.gene_table(['SGD:S1', 'SGD:S4', 'SGD:S5', 'SGD:S8'], cols)}
+    assert rows['SGD:S1']['go_process'] == 'autophagosome assembly'
+    assert rows['SGD:S1']['phenotype'] == 'decreased resistance to chemicals'
+    assert set(rows['SGD:S1']['physical'].split(' | ')) == {'ATG13', 'ATG17'}
+    assert rows['SGD:S4']['genetic'] == 'TUB2' and rows['SGD:S4']['molecular'] == 'TUB1'
+    assert rows['SGD:S5']['disease'] == 'cancer (via orthology)'
+    assert rows['SGD:S5']['ortholog:Homo sapiens'] == 'CDK1' and rows['SGD:S5']['alleles'] == 'cdc28-1'
+    assert rows['SGD:S8']['go_process'] == 'biological_process'     # the NOT annotation is left out
+    assert rows['SGD:S1']['coordinates'] == 'chrI:100-150 (+) R64'
+    assert 'ortholog:Homo sapiens' in [c[0] for c in inst.columns()]
+
+
+def test_annotation_downloads(inst):
+    _, header, rows = inst.annotations('go', ['SGD:S8'])
+    assert header[:6] == ['Gene ID', 'Symbol', 'Aspect', 'Qualifier', 'GO ID', 'GO term']
+    assert sorted(r[3] for r in rows) == ['NOT|involved_in', 'involved_in']
+    _, header, rows = inst.annotations('interaction', ['SGD:S1'])
+    assert len(header) == len(rows[0]) and {r[3] for r in rows} == {'ATG13', 'ATG17'}
+    for kind in inst.ANNOTATIONS:
+        _, header, rows = inst.annotations(kind, list(inst.genes))
+        assert rows and all(len(r) == len(header) for r in rows), kind
+
+
+def test_enrichment_matches_the_hypergeometric_test(inst):
+    res = inst.enrich(['SGD:S1', 'SGD:S2', 'SGD:S3'], 'go_process', fdr_cutoff=1)
+    assert (res['annotated'], res['background']) == (3, 8)          # every gene has a P annotation, if only the root
+    top = res['terms'][0]
+    assert top['id'] == 'GO:0000045' and top['count'] == 3 and top['term_genes'] == 3
+    p = math.comb(3, 3) * math.comb(5, 0) / math.comb(8, 3)
+    assert top['p'] == pytest.approx(p)
+    assert [a['id'] for a in top['also']] == ['GO:0006914']          # same genes as its parent
+    assert all(t['id'] != 'GO:0008150' for t in res['terms'])         # the root is not tested
+    assert analysis.hypergeom_sf(2, 20, 5, 4) == pytest.approx(
+        sum(math.comb(5, k) * math.comb(15, 4 - k) for k in range(2, 5)) / math.comb(20, 4))
+
+
+def test_enrichment_cutoffs(inst):
+    assert inst.enrich(['SGD:S1', 'SGD:S2', 'SGD:S3'], 'go_process', fdr_cutoff=1e-9)['terms'] == []
+    assert inst.enrich(['SGD:S1'], 'go_process', fdr_cutoff=1)['terms'] == []          # min 2 list genes
+    assert inst.enrich(['SGD:S1'], 'go_process', fdr_cutoff=1, min_count=1)['terms']
+
+
+def test_network(inst):
+    net = inst.network(['SGD:S1', 'SGD:S2', 'SGD:S3'], ['physical'])
+    pairs = {(e['source'], e['target']): e for e in net['edges']}
+    assert set(pairs) == {('SGD:S1', 'SGD:S2'), ('SGD:S1', 'SGD:S3')}
+    assert pairs[('SGD:S1', 'SGD:S2')]['records'] == 2
+    net = inst.network(['SGD:S4', 'SGD:S6'], ['shared_go'])
+    assert [(e['source'], e['target'], e['terms']) for e in net['edges']] == \
+        [('SGD:S4', 'SGD:S6', ['cytoskeleton organization', 'biological_process'])]
+    net = inst.network(['SGD:S2', 'SGD:S3'], ['physical'], neighbors=5)
+    assert [n['id'] for n in net['nodes'] if not n['in_list']] == ['SGD:S1']       # links both list genes
+
+
+def test_cli_status_and_rollback(instance, capsys):
+    assert cli.main(['status', instance]) == 0
+    assert 'release 9.9.0' in capsys.readouterr().out
+    assert cli.main(['rollback', instance]) == 1                 # only one build
+    assert cli.main(['build', instance]) == 0
+    assert cli.main(['rollback', instance]) == 0
+
+
+def test_search_terms_and_term_genes(inst):
+    hits = inst.search_terms('go', 'autophag')
+    assert [h['id'] for h in hits] == ['GO:0006914', 'GO:0000045']      # prefix matches, shorter name first
+    assert hits[0]['genes'] == 3 and hits[0]['namespace'] == 'biological process'
+    assert inst.search_terms('go', 'GO:0000045')[0]['name'] == 'autophagosome assembly'
+    assert inst.search_terms('go', 'cytoskeleton organ')[0]['genes'] == 3       # S8's NOT annotation is left out
+    assert inst.search_terms('go', 'old term') == [] and inst.search_terms('go', ' ') == []
+    genes = lambda r: [g['symbol'] for g in r['genes']]
+    assert genes(inst.term_genes('go', 'GO:0006914')) == ['ATG1', 'ATG13', 'ATG17']
+    assert genes(inst.term_genes('go', 'GO:0006914', descendants=False)) == []
+    assert genes(inst.term_genes('go', 'GO:0000045', evidence=['computational'])) == []
+    assert genes(inst.term_genes('go', 'GO:0000045', evidence=['experimental'])) == ['ATG1', 'ATG13', 'ATG17']
+    assert genes(inst.term_genes('phenotype', 'APO:0000001')) == ['ATG1', 'ATG13']     # observable, not qualifier
+    assert genes(inst.term_genes('disease', 'DOID:4')) == ['CDC28']
+    assert genes(inst.term_genes('disease', 'DOID:4', orthology=False)) == []
+    with pytest.raises(ValueError):
+        inst.term_genes('go', 'GO:9999999')

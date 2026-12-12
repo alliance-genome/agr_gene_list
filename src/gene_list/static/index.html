@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gene List Analysis</title>
+<link rel="stylesheet" href="../static/style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js" defer></script>
+<script src="../static/vendor/ag-grid-community.min.js"
+        onerror="document.write('<script src=&quot;https://cdn.jsdelivr.net/npm/ag-grid-community@36.3.0/dist/ag-grid-community.min.js&quot;><\/script>')"></script>
+<script src="../static/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./"><span id="title">Gene List Analysis</span></a>
+    <nav id="mods"></nav>
+  </div>
+</header>
+<main class="wrap">
+  <section class="card" id="input">
+    <h1 id="heading">Gene List Analysis</h1>
+    <p class="lead">Paste or upload a list of genes to see their annotations, enriched terms, how they are
+      connected and how they are expressed. <span id="release"></span></p>
+    <div class="input-grid">
+      <div>
+        <div class="source-tabs" id="source-tabs"><button data-source="paste" class="active">Paste genes</button></div>
+        <div id="source-paste">
+          <label for="genes">Genes, one per line (names, MOD IDs, NCBI, UniProt or Ensembl IDs)</label>
+          <textarea id="genes" rows="9" spellcheck="false"></textarea>
+          <div class="row">
+            <button id="analyze" class="primary">Analyze</button>
+            <button id="example" class="link">Example</button>
+            <button id="clear" class="link">Clear</button>
+            <label class="file">Upload a file <input type="file" id="file" accept=".txt,.tsv,.csv,text/plain"></label>
+          </div>
+        </div>
+        <div id="source-term" hidden>
+          <label for="term-q" id="term-label">Find a term</label>
+          <div class="term-search">
+            <input id="term-q" type="search" autocomplete="off" spellcheck="false">
+            <ul id="term-hits" class="term-hits" hidden></ul>
+          </div>
+          <div id="term-chosen" class="note"></div>
+          <div class="row">
+            <label><input type="checkbox" id="term-descendants" checked> Include genes annotated to more specific
+              terms</label>
+          </div>
+          <div class="row" id="term-evidence" hidden></div>
+          <div class="row" id="term-orthology" hidden>
+            <label><input type="checkbox" id="term-ortho" checked> Include associations inferred via orthology</label>
+          </div>
+          <div class="row"><button id="term-genes" class="primary" disabled>Analyze these genes</button>
+            <span id="term-count" class="note"></span></div>
+        </div>
+      </div>
+      <div class="side">
+        <h3>Whole genome</h3>
+        <p>Download the gene table for <b>all <span id="gene-count"></span> genes</b> of this species, with the
+          columns chosen under <i>Genes</i>.</p>
+        <button id="all-genes">Download all genes</button>
+      </div>
+    </div>
+    <div id="resolve"></div>
+  </section>
+
+  <section id="results" hidden>
+    <div class="tabs" role="tablist">
+      <button data-tab="genes" class="active">Genes</button>
+      <button data-tab="enrichment">Enrichment</button>
+      <button data-tab="network">Network</button>
+      <button data-tab="expression">Expression</button>
+      <button data-tab="downloads">Download annotations</button>
+    </div>
+
+    <div class="card tab" id="tab-genes">
+      <details id="column-picker">
+        <summary>Choose columns</summary>
+        <div id="columns"></div>
+        <div class="row"><button id="cols-all" class="link">All</button><button id="cols-default" class="link">
+          Default</button></div>
+      </details>
+      <div class="row"><button id="show-table">Update table</button><button id="table-tsv">Download TSV</button></div>
+      <div id="gene-grid"></div>
+    </div>
+
+    <div class="card tab" id="tab-enrichment" hidden>
+      <div class="row" id="categories"></div>
+      <div class="row">
+        <label>FDR below <select id="fdr"><option>0.01</option><option selected>0.05</option><option>0.1</option>
+        </select></label>
+        <label>at least <select id="min-count"><option>1</option><option selected>2</option><option>3</option>
+          <option>5</option></select> list genes per term</label>
+        <button id="run-enrichment">Run</button>
+      </div>
+      <p class="note">Each term is tested with the hypergeometric distribution against the genes that have any
+        annotation of that kind (Benjamini-Hochberg FDR; Bonferroni shown too). Annotations count for each term's
+        ancestors. Terms with exactly the same list genes as a better term are folded into it.</p>
+      <div id="enrichment"></div>
+    </div>
+
+    <div class="card tab" id="tab-network" hidden>
+      <div class="row" id="edge-kinds"></div>
+      <div class="row">
+        <label>at least <select id="min-evidence"><option selected>1</option><option>2</option><option>3</option>
+          <option>5</option></select> references per interaction</label>
+        <label>add <select id="neighbors"><option selected>0</option><option>5</option><option>10</option>
+          <option>25</option></select> genes that connect most list genes</label>
+        <button id="run-network">Draw</button>
+        <button id="network-tsv">Download edges</button>
+      </div>
+      <div id="network-info" class="note"></div>
+      <div id="cy"></div>
+      <div id="legend"></div>
+    </div>
+
+    <div class="card tab" id="tab-expression" hidden>
+      <p class="note">SPELL searches its datasets for the ones in which the list genes are most co-expressed.
+        Pick a dataset to see the list genes' expression in it (values centred on each gene's mean).</p>
+      <div class="row"><button id="run-expression">Find datasets in SPELL</button></div>
+      <div class="expression-grid">
+        <ol id="datasets"></ol>
+        <div id="heatmap"></div>
+      </div>
+    </div>
+
+    <div class="card tab" id="tab-downloads" hidden>
+      <p>Every annotation of the list genes, one row per annotation, as a tab-separated file.</p>
+      <div id="downloads" class="download-list"></div>
+    </div>
+  </section>
+  <footer class="note" id="footer"></footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,85 @@
+"""Download a MOD's input files from an Alliance release.
+
+The Alliance file management system (FMS) lists each release's files by data type and sub type.
+fetch() downloads the ones named in the config's [files] and [ontologies] into raw/<release>/ and
+writes manifest.json there; files whose MD5 already matches are not downloaded again.
+"""
+import gzip
+import hashlib
+import json
+import os
+import shutil
+import urllib.request
+
+FMS = 'https://fms.alliancegenome.org/api'
+TIMEOUT = 300
+
+
+def _get_json(url):
+    with urllib.request.urlopen(url, timeout=TIMEOUT) as resp:
+        return json.load(resp)
+
+
+def current_release():
+    return _get_json(FMS + '/releaseversion/current')['releaseVersion']
+
+
+def release_files(release):
+    """Return {(data type, sub type): file entry} for a release's snapshot."""
+    snap = _get_json('%s/snapshot/release/%s' % (FMS, release))
+    files = snap.get('snapShot', snap)['dataFiles']
+    return {(f['dataType']['name'], f['dataSubType']['name']): f for f in files}
+
+
+def wanted(cfg):
+    """[(key, data type, sub type)] for the config: [files] by type, ontologies as ONTOLOGY/<name>."""
+    out = [(t, t, sub) for t, sub in cfg['files'].items()]
+    out += [('ONTOLOGY-' + name, 'ONTOLOGY', name) for name in sorted(set(cfg['ontologies'].values()))]
+    return out
+
+
+def md5(path):
+    """MD5 of the file's content; the Alliance lists the MD5 of a .gz file's uncompressed content."""
+    h = hashlib.md5()
+    with (gzip.open if path.endswith('.gz') else open)(path, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def download(url, path):
+    tmp = path + '.part'
+    with urllib.request.urlopen(url, timeout=TIMEOUT) as resp, open(tmp, 'wb') as fh:
+        shutil.copyfileobj(resp, fh)
+    os.replace(tmp, path)
+
+
+def fetch(raw_dir, cfg, release=None, log=print):
+    """Download the release's files into raw_dir/<release>/; return that directory."""
+    release = release or current_release()
+    listing = release_files(release)
+    out_dir = os.path.join(raw_dir, release)
+    os.makedirs(out_dir, exist_ok=True)
+    manifest = {'release': release, 'files': {}}
+    missing = []
+    for key, dtype, sub in wanted(cfg):
+        entry = listing.get((dtype, sub))
+        if entry is None:
+            missing.append('%s/%s' % (dtype, sub))
+            continue
+        url = entry['s3Url']
+        path = os.path.join(out_dir, os.path.basename(url))
+        if os.path.exists(path) and md5(path) == entry.get('md5Sum'):
+            log('  have %s' % os.path.basename(path))
+        else:
+            log('  downloading %s' % url)
+            download(url, path)
+            if entry.get('md5Sum') and md5(path) != entry['md5Sum']:
+                raise RuntimeError('MD5 mismatch for %s' % url)
+        manifest['files'][key] = {'file': os.path.basename(path), 'url': url, 'md5': entry.get('md5Sum'),
+                                  'uploaded': entry.get('uploadDate')}
+    if missing:
+        raise RuntimeError('release %s has no file for %s' % (release, ', '.join(missing)))
+    with open(os.path.join(out_dir, 'manifest.json'), 'w') as fh:
+        json.dump(manifest, fh, indent=1)
+    return out_dir

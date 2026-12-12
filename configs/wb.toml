@@ -1,0 +1,28 @@
+# Gene List Analysis for WormBase (C. elegans). Files come from the Alliance release (fetch).
+[mod]
+key = "wb"
+name = "WormBase"
+title = "WormBase Gene List Analysis"
+species = "Caenorhabditis elegans"
+taxon = "NCBITaxon:6239"
+gene_url = "https://wormbase.org/species/c_elegans/gene/{local_id}"
+spell_url = "https://spell-wb.dev.yeastgenome.org"
+example = "daf-2\ndaf-16\nage-1\npdk-1\nakt-1\nakt-2\nsgk-1\ndaf-18\nskn-1\nhsf-1"
+
+[files]
+BGI = "WB"
+GENE-DESCRIPTION-TSV = "WB"
+GAF = "WB"
+PHENOTYPE = "WB"
+DISEASE-ALLIANCE = "WB"
+EXPRESSION-ALLIANCE = "WB"
+INTERACTION-MOL = "WB"
+INTERACTION-GEN = "WB"
+VARIANT-ALLELE = "NCBITaxon6239"
+ORTHOLOGY-ALLIANCE = "COMBINED"
+
+[ontologies]
+go = "GO"
+disease = "DOID"
+feature_type = "SO"
+phenotype = "WBPhenotype"
