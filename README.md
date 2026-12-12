@@ -129,7 +129,8 @@ gene-list rollback ROOT [BUILD]                  serve the previous (or given) b
 gene-list serve ROOT [ROOT...] [--host H] [--port P]
 ```
 
-`update` downloads an extra file again only when its ETag, or without one its date and size, has changed.
+`update` downloads an extra file again only when its ETag, or without one its date and size, has changed. If an
+extra file's server can't be reached, it keeps the copy from the last update (with a warning) rather than failing.
 
 ## Configuration (`configs/<mod>.toml`)
 
@@ -208,7 +209,7 @@ listens on `localhost:8010`. `deploy/glctl` wraps the same commands as the comma
 ```
 ./glctl image                    (re)build the image from this checkout; a running app switches to it
 ./glctl init MOD                 create /srv/gene-list/MOD from configs/MOD.toml (in the image)
-./glctl update MOD [--force]     download and build if anything changed, then restart
+./glctl update MOD... [--force]  download and build what changed, then restart once (MOD... or all)
 ./glctl build MOD [RELEASE]      rebuild from downloaded files, then restart
 ./glctl status MOD | rollback MOD [BUILD]
 ./glctl start | stop | restart | logs
@@ -219,11 +220,15 @@ listens on `localhost:8010`. `deploy/glctl` wraps the same commands as the comma
 ```sh
 git clone https://github.com/alliance-genome/agr_gene_list.git && cd agr_gene_list/deploy
 ./glctl image
-for m in sgd wb mgi rgd zfin fb xbxl xbxt human; do ./glctl init $m && ./glctl update $m; done
+for m in sgd wb mgi rgd zfin fb xbxl xbxt human; do ./glctl init $m; done
+./glctl update all
 ./glctl start
 ```
 
 **Deploying new code:** `git pull && ./glctl image`.
+
+**Updating data:** `./glctl update all` (or a few species) updates each species in turn and restarts the app once at
+the end, if anything was built. The restart reloads every species, so the site answers 502 for about a minute.
 
 **Changing a species' settings:** a species' `mod.toml` under `/srv/gene-list/` is a copy of the repo config.
 1. Edit the copy, or replace it with the new repo version after checking it still matches the old one and keeping
@@ -253,7 +258,7 @@ directory called `deploy`.
 co-expression files change weekly. A weekly cron entry such as this would cover both:
 
 ```
-0 6 * * 1 cd /home/ubuntu/agr_gene_list/deploy && for m in sgd wb mgi rgd zfin fb xbxl xbxt human; do ./glctl update $m; done
+0 6 * * 1 cd /home/ubuntu/agr_gene_list/deploy && ./glctl update all >> $HOME/gene-list-update.log 2>&1
 ```
 
 ## API

@@ -81,18 +81,28 @@ def fetch_extras(raw_dir, cfg, log=print):
     old = json.load(open(path)) if os.path.exists(path) else {}
     manifest, changed = {}, False
     for kind, url in sorted(wanted.items()):
-        url = _resolve(url)
-        name = kind + ('.gz' if url.endswith('.gz') else '.tab')
-        target = os.path.join(out_dir, name)
-        head = _head(url)
         prev = old.get(kind, {})
-        if os.path.exists(target) and prev.get('url') == url and _version(head) and \
-                _version(prev) == _version(head):
-            log('  have %s' % kind)
-        else:
-            log('  downloading %s' % url)
-            download(url, target)
-            changed = True
+        try:
+            url = _resolve(url)
+            name = kind + ('.gz' if url.endswith('.gz') else '.tab')
+            target = os.path.join(out_dir, name)
+            head = _head(url)
+            if os.path.exists(target) and prev.get('url') == url and _version(head) and \
+                    _version(prev) == _version(head):
+                log('  have %s' % kind)
+            else:
+                log('  downloading %s' % url)
+                download(url, target)
+                changed = True
+        except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
+            # A server that is down (EBI's FTP refuses connections now and then) shouldn't hold up a new release:
+            # keep the copy downloaded last time, if there is one.
+            if not prev or not os.path.exists(os.path.join(out_dir, prev['file'])):
+                raise
+            log('  WARNING: could not get %s from %s (%s); keeping the copy from %s' % (
+                kind, url, e, prev.get('last_modified') or 'the last update'))
+            manifest[kind] = prev
+            continue
         manifest[kind] = {'url': url, 'file': name, **head}
     if set(manifest) != set(old):
         changed = True

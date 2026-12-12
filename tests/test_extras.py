@@ -2,6 +2,7 @@
 properties): download, build, and what they add to the analysis."""
 import json
 import os
+import urllib.error
 
 import pytest
 
@@ -95,6 +96,30 @@ def test_fetch_extras_without_etags_uses_date_and_size(tmp_path, monkeypatch):
     assert extras.fetch_extras(str(tmp_path), cfg, log=lambda *a: None)[1] is False and len(got) == 1
     head['last_modified'] = 'Tue'
     assert extras.fetch_extras(str(tmp_path), cfg, log=lambda *a: None)[1] and len(got) == 2
+
+
+def test_fetch_extras_keeps_the_last_copy_when_a_server_is_down(tmp_path, monkeypatch):
+    cfg = {'extra_files': {'variants': 'https://ebi.example/v.vcf.gz', 'refseq': 'https://ncbi.example/r.gff.gz'}}
+    down, got = set(), []
+
+    def head(url):
+        if url in down:
+            raise urllib.error.URLError(ConnectionRefusedError(111, 'Connection refused'))
+        return {'etag': '"%d"' % len(got), 'last_modified': 'Mon'}
+
+    monkeypatch.setattr(extras, '_head', head)
+    monkeypatch.setattr(extras, 'download', lambda url, path: (got.append(url), open(path, 'w').write('x')))
+    d, _ = extras.fetch_extras(str(tmp_path), cfg, log=lambda *a: None)
+    before = json.load(open(os.path.join(d, 'manifest.json')))
+    down.add('https://ebi.example/v.vcf.gz')
+    logged = []
+    d, changed = extras.fetch_extras(str(tmp_path), cfg, log=logged.append)
+    assert changed and got[-1] == 'https://ncbi.example/r.gff.gz'          # refseq's ETag moved on
+    assert json.load(open(os.path.join(d, 'manifest.json')))['variants'] == before['variants']
+    assert any('WARNING: could not get variants' in line for line in logged)
+    # no copy to fall back on: the update fails
+    with pytest.raises(urllib.error.URLError):
+        extras.fetch_extras(str(tmp_path / 'new'), cfg, log=lambda *a: None)
 
 
 def test_wormbase_release_placeholder(monkeypatch):

@@ -2,8 +2,8 @@
 # Operate the Gene List Analysis container on the host.
 #
 #   ./glctl init MOD                 create MOD's directory from configs/MOD.toml
-#   ./glctl update MOD [--force]     download the current Alliance release and extra files; build if either
-#                                    changed, then restart
+#   ./glctl update MOD... [--force]  download the current Alliance release and extra files; build what changed,
+#                                    then restart once (MOD can be several, or all for every species set up)
 #   ./glctl build MOD [RELEASE]      build from a downloaded release (default: newest), then restart
 #   ./glctl status MOD               live build and build history
 #   ./glctl rollback MOD [BUILD]     serve the previous (or given) build, restart
@@ -39,10 +39,33 @@ case "$cmd" in
     mkdir -p "$DATA_ROOT/$mod"
     gl_run init "/srv/gene-list/$mod" --config "/app/configs/$mod.toml"
     ;;
+  # Each species is updated in turn and the app restarts once at the end, if anything was built (a restart
+  # reloads every species, about a minute of 502s). A species that fails doesn't stop the others.
   update)
-    mod=${1:?MOD}; check_mod "$mod"; shift
-    gl_run update "/srv/gene-list/$mod" "$@"
-    "${COMPOSE[@]}" restart gene-list
+    force=(); mods=()
+    for a in "$@"; do
+      case "$a" in
+        --force) force=(--force) ;;
+        all) for f in "$DATA_ROOT"/*/mod.toml; do [ -e "$f" ] && mods+=("$(basename "$(dirname "$f")")"); done ;;
+        *) check_mod "$a"; mods+=("$a") ;;
+      esac
+    done
+    [ ${#mods[@]} -gt 0 ] || usage
+    built=(); failed=(); log=$(mktemp)
+    for mod in "${mods[@]}"; do
+      echo "== $mod"
+      if gl_run update "/srv/gene-list/$mod" ${force[@]+"${force[@]}"} 2>&1 | tee "$log"; then
+        if grep -q ' is live' "$log"; then built+=("$mod"); fi
+      else
+        failed+=("$mod")
+      fi
+    done
+    rm -f "$log"
+    if [ ${#built[@]} -gt 0 ] && [ -n "$("${COMPOSE[@]}" ps -q gene-list)" ]; then
+      echo "restarting the app for: ${built[*]}"
+      "${COMPOSE[@]}" restart gene-list
+    fi
+    if [ ${#failed[@]} -gt 0 ]; then echo "update failed for: ${failed[*]}" >&2; exit 1; fi
     ;;
   build)
     mod=${1:?MOD}; check_mod "$mod"
