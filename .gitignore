@@ -8,3 +8,6 @@ data/
 
 # AG Grid, downloaded into the Docker image at build time
 src/gene_list/static/vendor/
+
+# Settings for one server (e.g. GL_BIND); never committed
+deploy/.env

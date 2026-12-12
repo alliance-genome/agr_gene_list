@@ -2,6 +2,7 @@
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from fastapi import FastAPI, HTTPException, Query
@@ -14,7 +15,9 @@ from .analysis import CATEGORIES, GO_EVIDENCE, MAX_LIST, TERM_KINDS, Instance
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), 'static')
 SPELL_TIMEOUT = 90
-SPELL_MAX_GENES = 200
+SPELL_MAX_GENES = 200       # SPELL's limit for one search, gene lookup or expression request
+HEATMAP_MAX_GENES = 1000    # list genes the heatmap shows
+URL_GENES = 100             # genes per SPELL GET request: the Alliance CloudFront refuses URLs over ~2,000 characters
 
 
 class ResolveRequest(BaseModel):
@@ -36,6 +39,10 @@ class EnrichmentRequest(GenesRequest):
     categories: list[str] = Field(default_factory=lambda: list(CATEGORIES), max_length=20)
     fdr: float = Field(0.05, gt=0, le=1)
     min_count: int = Field(2, ge=1, le=50)
+
+
+class ValuesRequest(BaseModel):
+    spell_ids: list[int] = Field(..., max_length=HEATMAP_MAX_GENES)
 
 
 class AnnotationRequest(GenesRequest):
@@ -154,27 +161,55 @@ def mod_routes(app, inst):
 
     @app.post(p + '/api/expression')
     def expression(req: GenesRequest):
-        """Ask SPELL which datasets the list genes are most co-expressed in (its multi-gene search)."""
+        """Ask SPELL which datasets the list genes are most co-expressed in (its multi-gene search, which takes at
+        most SPELL_MAX_GENES genes: the first ones of the list), then look up the SPELL IDs of the other list genes
+        so the heatmap can show up to HEATMAP_MAX_GENES of them."""
         if not mod.get('spell_url'):
             raise HTTPException(404, 'no SPELL for this MOD')
-        ids = genes_of(req)[:SPELL_MAX_GENES]
+        ids = genes_of(req)
         if len(ids) < 2:
             raise HTTPException(422, 'expression needs at least 2 genes')
-        res = spell_call(mod['spell_url'], '/api/search', {'genes': ids, 'limit': 1, 'datasets': 25})
+        searched = ids[:SPELL_MAX_GENES]
+        searched_set = set(searched)
+        res = spell_call(mod['spell_url'], '/api/search', {'genes': searched, 'limit': 1, 'datasets': 25})
+        found = list(res.get('query', []))
+        rest = ids[SPELL_MAX_GENES:HEATMAP_MAX_GENES]
+        for i in range(0, len(rest), URL_GENES):
+            chunk = [inst.genes[g]['local_id'] for g in rest[i:i + URL_GENES]]
+            found += spell_call(mod['spell_url'], '/api/genes/lookup?q=' +
+                                urllib.parse.quote(','.join(chunk)))['genes']
         by_local = {inst.genes[g]['local_id']: g for g in ids}
-        query = [{'spell_id': q['id'], 'gene_id': by_local.get(q.get('mod_id')), 'symbol': q.get('standard') or
-                  q.get('systematic')} for q in res.get('query', [])]
+        query = []
+        for q in found:
+            gid = by_local.get(q.get('mod_id'))
+            query.append({'spell_id': q['id'], 'gene_id': gid, 'symbol': q.get('standard') or q.get('systematic'),
+                          'searched': gid in searched_set})
+        in_spell = {q['gene_id'] for q in query}
+
+        def symbol(g):
+            return inst.genes[g]['symbol']
+
         datasets = [{k: d.get(k) for k in ('id', 'title', 'first_author', 'year', 'geo_id', 'pubmed_id', 'num_conds',
                                            'assay', 'value_type', 'tags', 'weight')} for d in res.get('datasets', [])]
-        return {'query': query, 'datasets': datasets, 'truncated': len(genes_of(req)) > SPELL_MAX_GENES,
-                'spell_url': mod['spell_url']}
+        return {'query': query, 'datasets': datasets, 'list_size': len(ids), 'searched': len(searched),
+                'not_searched': [symbol(g) for g in ids[SPELL_MAX_GENES:]],
+                'not_in_spell': [symbol(g) for g in ids[:HEATMAP_MAX_GENES] if g not in in_spell],
+                'not_shown': len(ids) - min(len(ids), HEATMAP_MAX_GENES), 'spell_url': mod['spell_url']}
 
-    @app.get(p + '/api/expression/{dataset_id}')
-    def expression_values(dataset_id: int, genes: str):
+    @app.post(p + '/api/expression/{dataset_id}')
+    def expression_values(dataset_id: int, req: ValuesRequest):
+        """A dataset's values for the given SPELL gene IDs, asked URL_GENES at a time."""
         if not mod.get('spell_url'):
             raise HTTPException(404, 'no SPELL for this MOD')
-        ids = ','.join(str(int(g)) for g in genes.split(',') if g.strip().isdigit())
-        return spell_call(mod['spell_url'], '/api/datasets/%d/expression?genes=%s' % (dataset_id, ids))
+        out = None
+        for i in range(0, len(req.spell_ids), URL_GENES):
+            chunk = ','.join(str(g) for g in req.spell_ids[i:i + URL_GENES])
+            part = spell_call(mod['spell_url'], '/api/datasets/%d/expression?genes=%s' % (dataset_id, chunk))
+            if out is None:
+                out = part
+            else:
+                out['rows'] += part['rows']
+        return out or {'dataset_id': dataset_id, 'conditions': [], 'rows': []}
 
     @app.get(p + '/', include_in_schema=False)
     def page():

@@ -1,4 +1,6 @@
 """The web API on the toy instance; SPELL is replaced by a stub."""
+import urllib.parse
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -44,23 +46,35 @@ def test_enrichment_and_network(client):
 
 def test_expression_asks_spell(client, monkeypatch):
     calls = []
+    spell_ids = {'S1': 11, 'S2': 12, 'S3': 13, 'S4': 14}
 
     def fake(base, path, body=None):
         calls.append((base, path, body))
         if path == '/api/search':
-            return {'query': [{'id': 11, 'mod_id': 'S1', 'standard': 'ATG1'}, {'id': 12, 'mod_id': 'S2',
-                                                                              'standard': 'ATG13'}],
+            return {'query': [{'id': spell_ids[g.split(':')[1]], 'mod_id': g.split(':')[1], 'standard': g}
+                              for g in body['genes']],
                     'datasets': [{'id': 5, 'title': 'Starvation', 'weight': 3.2}]}
-        return {'dataset_id': 5, 'conditions': ['a'], 'rows': []}
+        if path.startswith('/api/genes/lookup'):
+            names = urllib.parse.unquote(path.split('q=')[1]).split(',')
+            return {'genes': [{'id': spell_ids[n], 'mod_id': n, 'standard': n}
+                              for n in names if n != 'S4']}             # S4 is not in SPELL
+        ids = path.split('genes=')[1].split(',')
+        return {'dataset_id': 5, 'conditions': ['a'], 'rows': [{'gene_id': int(i), 'values': [0.0]} for i in ids]}
 
     monkeypatch.setattr(api, 'spell_call', fake)
-    res = client.post('/sgd/api/expression', json={'genes': ['SGD:S1', 'SGD:S2']}).json()
-    assert res['query'][0] == {'spell_id': 11, 'gene_id': 'SGD:S1', 'symbol': 'ATG1'}
-    assert res['datasets'][0]['title'] == 'Starvation'
+    monkeypatch.setattr(api, 'SPELL_MAX_GENES', 2)
+    monkeypatch.setattr(api, 'URL_GENES', 2)
+    res = client.post('/sgd/api/expression', json={'genes': ['SGD:S1', 'SGD:S2', 'SGD:S3', 'SGD:S4']}).json()
     assert calls[0] == ('http://spell.test', '/api/search', {'genes': ['SGD:S1', 'SGD:S2'], 'limit': 1,
                                                              'datasets': 25})
-    client.get('/sgd/api/expression/5?genes=11,12,x')
-    assert calls[-1][1] == '/api/datasets/5/expression?genes=11,12'
+    assert [(q['gene_id'], q['searched']) for q in res['query']] == \
+        [('SGD:S1', True), ('SGD:S2', True), ('SGD:S3', False)]
+    assert res['not_searched'] == ['ATG17', 'ACT1']
+    assert res['not_in_spell'] == ['ACT1'] and res['datasets'][0]['title'] == 'Starvation'
+    values = client.post('/sgd/api/expression/5', json={'spell_ids': [11, 12, 13]}).json()
+    assert [r['gene_id'] for r in values['rows']] == [11, 12, 13]           # two requests of at most 2 genes
+    assert [c[1] for c in calls[-2:]] == ['/api/datasets/5/expression?genes=11,12',
+                                          '/api/datasets/5/expression?genes=13']
     assert client.post('/sgd/api/expression', json={'genes': ['SGD:S1']}).status_code == 422
 
 

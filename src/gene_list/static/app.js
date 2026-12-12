@@ -562,7 +562,10 @@ function networkTsv() {
 async function runExpression() {
   drawn.expression = true;
   const list = $('#datasets');
-  busy(list, 'Searching SPELL…');
+  const n = genes.length;
+  busy(list, n > 200
+    ? `Searching SPELL with the first 200 of the ${n} genes (SPELL's limit); this can take up to 30 seconds…`
+    : `Searching SPELL with ${n} genes${n > 50 ? '; this can take up to 30 seconds' : ''}…`);
   $('#heatmap').replaceChildren();
   let res;
   try {
@@ -579,7 +582,18 @@ async function runExpression() {
     item.querySelector('button').onclick = () => showHeatmap(d, item);
     return item;
   }));
-  if (res.truncated) list.prepend(el('p', { class: 'note' }, 'SPELL searched the first 200 genes.'));
+  const notes = [];
+  if (res.not_searched.length) {
+    notes.push(el('details', { class: 'note' }, el('summary', {}, `SPELL searched the first ${res.searched} of the ` +
+      `${res.list_size} genes (its limit); the heatmap still shows ` +
+      (res.not_shown ? `the first ${res.list_size - res.not_shown}.` : 'all of them.') + ' Left out of the search:'),
+    res.not_searched.join(', ')));
+  }
+  if (res.not_in_spell.length) {
+    notes.push(el('details', { class: 'note' }, el('summary', {},
+      `${res.not_in_spell.length} genes are not in SPELL:`), res.not_in_spell.join(', ')));
+  }
+  list.prepend(...notes);
   // Open the best dataset that measures at least half of the list genes (the top ones may measure only a few)
   const items = [...list.querySelectorAll('li')];
   for (const [i, item] of items.slice(0, 5).entries()) {
@@ -598,7 +612,7 @@ async function showHeatmap(d, item) {
   busy(box, 'Loading expression values…');
   let res;
   try {
-    res = await json(`expression/${d.id}?genes=${spellQuery.map((q) => q.spell_id).join(',')}`);
+    res = await json(`expression/${d.id}`, { spell_ids: spellQuery.map((q) => q.spell_id) });
   } catch (e) {
     fail(box, e);
     return 0;

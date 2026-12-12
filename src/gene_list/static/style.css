@@ -153,7 +153,7 @@ fieldset label { display: inline-block; min-width: 230px; margin: 2px 0; }
 .heat { display: flex; align-items: flex-start; }
 .heat-names { font-size: 11px; line-height: 14px; padding-right: 6px; text-align: right; white-space: nowrap; }
 .heat-names div { height: 14px; }
-.heat { max-width: 100%; }
+.heat { max-width: 100%; max-height: 760px; overflow-y: auto; }
 .heat-canvas { overflow-x: auto; min-width: 0; }
 .heat-legend { font-size: .82rem; color: var(--muted); margin-top: 6px; }
 .heat-legend span { display: inline-block; width: 14px; height: 10px; vertical-align: middle; }
