@@ -88,3 +88,13 @@ def test_term_search_and_genes(client):
                                                     'evidence': 'experimental,bogus'}).json()
     assert res['term']['name'] == 'autophagosome assembly' and len(res['genes']) == 3
     assert client.get('/sgd/api/term-genes', params={'kind': 'go', 'term': 'GO:1'}).status_code == 404
+
+
+def test_table_follows_the_input_rows(client):
+    res = client.post('/sgd/api/resolve', json={'text': 'ATG1 nope ATG1 ACT1', 'keep_duplicates': True}).json()
+    table = client.post('/sgd/api/table', json={'rows': res['rows'], 'columns': ['symbol']}).json()
+    assert [c['key'] for c in table['columns']] == ['input', 'id', 'symbol']
+    assert [(r['input'], r['id'], r['symbol']) for r in table['rows']] == [
+        ('ATG1', 'SGD:S1', 'ATG1'), ('nope', 'not found', ''), ('ATG1', 'SGD:S1', 'ATG1'), ('ACT1', 'SGD:S4', 'ACT1')]
+    tsv = client.post('/sgd/api/table', json={'rows': res['rows'], 'columns': ['symbol'], 'format': 'tsv'}).text
+    assert tsv.splitlines()[:3] == ['Your input\tGene ID\tGene symbol', 'ATG1\tSGD:S1\tATG1', 'nope\tnot found\t']

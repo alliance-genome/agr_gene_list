@@ -29,10 +29,19 @@ class GenesRequest(BaseModel):
     genes: list[str] = Field(default_factory=list, max_length=100_000)
 
 
+class InputRow(BaseModel):
+    input: str = Field(..., max_length=200)
+    gene_id: str | None = None
+    status: str = Field('matched', max_length=50)
+
+
 class TableRequest(GenesRequest):
     all_genes: bool = False
     columns: list[str] = Field(default_factory=list, max_length=200)
     format: str = 'json'
+    rows: list[InputRow] | None = Field(None, max_length=100_000,
+                                        description="one table row per input (from resolve's rows), with the input")
+    with_ids: bool = False
 
 
 class EnrichmentRequest(GenesRequest):
@@ -122,15 +131,25 @@ def mod_routes(app, inst):
 
     @app.post(p + '/api/table')
     def table(req: TableRequest):
-        ids = sorted(inst.genes, key=lambda g: inst.genes[g]['symbol'].upper()) if req.all_genes else \
-            [g for g in req.genes if g in inst.genes]
+        if req.all_genes:
+            ids = sorted(inst.genes, key=lambda g: inst.genes[g]['symbol'].upper())
+        elif req.rows is not None:
+            ids = list(dict.fromkeys(r.gene_id for r in req.rows if r.gene_id in inst.genes))
+        else:
+            ids = [g for g in req.genes if g in inst.genes]
         known = {c[0]: c[1] for c in inst.columns()}
         cols = [c for c in (req.columns or ['id', 'symbol', 'name', 'description']) if c in known]
         if 'id' not in cols:
             cols.insert(0, 'id')
         if req.format == 'json' and len(ids) > MAX_LIST:
             raise HTTPException(422, 'too many genes to show; download the table instead')
-        rows = inst.gene_table(ids, cols)
+        rows = inst.gene_table(ids, cols, req.with_ids)
+        if req.rows is not None and not req.all_genes:     # one row per input, in input order, with the input
+            by_id = dict(zip(ids, rows))
+            rows = [{'input': r.input, **by_id[r.gene_id]} if r.gene_id in by_id else
+                    {'input': r.input, **{c: '' for c in cols}, 'id': r.status} for r in req.rows]
+            cols = ['input'] + cols
+            known['input'] = 'Your input'
         if req.format == 'tsv':
             return tsv('%s_gene_table.tsv' % inst.key, [known[c] for c in cols], [[r[c] for c in cols] for r in rows])
         return {'columns': [{'key': c, 'label': known[c]} for c in cols], 'rows': rows,

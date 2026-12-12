@@ -11,7 +11,9 @@ MAX_LIST = 5000             # genes analysed at once (the gene table takes the w
 SPLIT = re.compile(r'[\s,;]+')
 # Best kind of match first; a name that matches several genes at its best kind is ambiguous
 NAME_RANK = {'id': 0, 'symbol': 1, 'systematic': 2, 'secondary': 3, 'ncbi': 4, 'uniprot': 4, 'ensembl': 4,
-             'refseq': 4, 'synonym': 5}
+             'refseq': 4, 'synonym': 5, 'panther': 6}
+# A PANTHER family ID stands for every gene in the family (as in SimpleMine), not an ambiguous name
+FAMILY_KINDS = {'panther'}
 GO_ASPECTS = {'go_process': ('P', 'GO biological process'), 'go_function': ('F', 'GO molecular function'),
               'go_component': ('C', 'GO cellular component')}
 CATEGORIES = {**{k: v[1] for k, v in GO_ASPECTS.items()}, 'phenotype': 'Phenotype', 'disease': 'Human disease'}
@@ -180,9 +182,11 @@ class Instance:
 
     def resolve(self, text, keep_duplicates=False):
         """Resolve pasted identifiers. Returns {'genes': [gene id], 'matches': [{input, gene_id, matched_by}],
-        'ambiguous': [{input, candidates}], 'unknown': [input]}."""
+        'ambiguous': [{input, candidates}], 'unknown': [input], 'rows': [{input, gene_id, status}]}; rows follow
+        the input order, one per gene (a PANTHER family gives several), and leave out repeated genes unless
+        keep_duplicates."""
         tokens = [t for t in SPLIT.split(text or '') if t]
-        matches, ambiguous, unknown, genes, seen = [], [], [], [], set()
+        matches, ambiguous, unknown, genes, seen, rows_out = [], [], [], [], set(), []
         with self.db() as con:
             for tok in tokens:
                 rows = con.execute('SELECT gene_id, kind FROM names WHERE name = ?', (tok.upper(),)).fetchall()
@@ -191,18 +195,23 @@ class Instance:
                                        (tok.split(':', 1)[1].upper(),)).fetchall()
                 if not rows:
                     unknown.append(tok)
+                    rows_out.append({'input': tok, 'gene_id': None, 'status': 'not found'})
                     continue
                 best = min(NAME_RANK.get(r['kind'], 9) for r in rows)
-                ids = sorted({r['gene_id'] for r in rows if NAME_RANK.get(r['kind'], 9) == best})
-                if len(ids) > 1:
-                    ambiguous.append({'input': tok, 'candidates': [self.brief(g) for g in ids]})
-                    continue
+                ids = sorted({r['gene_id'] for r in rows if NAME_RANK.get(r['kind'], 9) == best},
+                             key=lambda g: self.genes[g]['symbol'].upper())
                 kind = next(r['kind'] for r in rows if NAME_RANK.get(r['kind'], 9) == best)
-                matches.append({'input': tok, 'gene_id': ids[0], 'matched_by': kind})
-                if keep_duplicates or ids[0] not in seen:
-                    genes.append(ids[0])
-                    seen.add(ids[0])
-        return {'genes': genes, 'matches': matches, 'ambiguous': ambiguous, 'unknown': unknown}
+                if len(ids) > 1 and kind not in FAMILY_KINDS:
+                    ambiguous.append({'input': tok, 'candidates': [self.brief(g) for g in ids]})
+                    rows_out.append({'input': tok, 'gene_id': None, 'status': 'matches %d genes' % len(ids)})
+                    continue
+                for gid in ids:
+                    matches.append({'input': tok, 'gene_id': gid, 'matched_by': kind})
+                    if keep_duplicates or gid not in seen:
+                        genes.append(gid)
+                        seen.add(gid)
+                        rows_out.append({'input': tok, 'gene_id': gid, 'status': 'matched'})
+        return {'genes': genes, 'matches': matches, 'ambiguous': ambiguous, 'unknown': unknown, 'rows': rows_out}
 
     def brief(self, gid):
         g = self.genes[gid]
@@ -296,6 +305,7 @@ class Instance:
         """[(key, label, group)] for the gene table, in display order."""
         cols = [('id', 'Gene ID', 'Identifiers'), ('symbol', 'Gene symbol', 'Identifiers'),
                 ('name', 'Gene name', 'Identifiers'), ('description', 'Description', 'Identifiers'),
+                ('auto_description', 'Automated description (Alliance)', 'Identifiers'),
                 ('species', 'Species', 'Identifiers'), ('biotype', 'Biotype', 'Identifiers'),
                 ('coordinates', 'Chromosome coordinates', 'Identifiers'), ('ncbi', 'NCBI ID', 'Identifiers'),
                 ('ensembl', 'Ensembl ID', 'Identifiers'), ('uniprot', 'UniProtKB ID', 'Identifiers'),
@@ -323,8 +333,13 @@ class Instance:
         cols += [('ortholog:' + s, s + ' orthologs', 'Orthologs') for s in self.ortholog_species]
         return cols
 
-    def gene_table(self, ids, columns):
-        """One row per gene: {column key: text}. Multi-valued cells are joined with ' | '."""
+    def gene_table(self, ids, columns, with_ids=False):
+        """One row per gene: {column key: text}. Multi-valued cells are joined with ' | '; with_ids, genes in
+        interaction, regulation and ortholog cells show as ID:symbol (as in SimpleMine)."""
+        def name(gid, symbol=None):
+            symbol = symbol or self.genes[gid]['symbol']
+            return '%s:%s' % (gid, symbol) if with_ids else symbol
+
         wanted = set(columns)
         rows = {g: {} for g in ids}
         with self.db() as con:
@@ -333,7 +348,8 @@ class Instance:
                 for r in con.execute('SELECT * FROM genes WHERE id IN (%s)' % q, chunk):
                     row = rows[r['id']]
                     row.update(id=r['id'], symbol=r['symbol'], name=r['name'],
-                               description=r['synopsis'] or r['description'], species=self.cfg['mod']['species'],
+                               description=r['synopsis'] or r['description'], auto_description=r['description'],
+                               species=self.cfg['mod']['species'],
                                biotype=r['biotype'], ncbi=r['ncbi'], ensembl=r['ensembl'], uniprot=r['uniprot'],
                                panther=r['panther'], synonyms=r['synonyms'].replace('|', ' | '),
                                coordinates='%s:%s-%s (%s) %s' % (r['chromosome'], r['start'], r['end'], r['strand'],
@@ -373,20 +389,21 @@ class Instance:
                             'SELECT gene_a, gene_b, kind FROM interactions WHERE gene_a IN (%s) UNION '
                             'SELECT gene_b, gene_a, kind FROM interactions WHERE gene_b IN (%s)' % (q, q),
                             chunk + chunk):
-                        add(kind, a, self.genes[b]['symbol'])
+                        add(kind, a, name(b))
                 if any(c.startswith('ortholog:') for c in wanted):
-                    for r in con.execute('SELECT gene_id, symbol, species, best FROM orthologs WHERE gene_id IN (%s) '
+                    for r in con.execute('SELECT gene_id, ortholog_id, symbol, species FROM orthologs WHERE gene_id '
+                                         'IN (%s) '
                                          'ORDER BY matched DESC' % q, chunk):
-                        add('ortholog:' + r['species'], r['gene_id'], r['symbol'])
+                        add('ortholog:' + r['species'], r['gene_id'], name(r['ortholog_id'], r['symbol']))
                 if wanted & {'regulators', 'targets'}:
                     for reg, tgt in con.execute(
                             'SELECT DISTINCT regulator, target FROM regulation WHERE target IN (%s) UNION '
                             'SELECT DISTINCT regulator, target FROM regulation WHERE regulator IN (%s)' % (q, q),
                             chunk + chunk):
                         if tgt in rows:
-                            add('regulators', tgt, self.genes[reg]['symbol'])
+                            add('regulators', tgt, name(reg))
                         if reg in rows:
-                            add('targets', reg, self.genes[tgt]['symbol'])
+                            add('targets', reg, name(tgt))
                 for kind in self.set_kinds:
                     if 'set:' + kind in wanted:
                         for gid, t in con.execute('SELECT gene_id, term_id FROM gene_sets WHERE kind = ? AND '

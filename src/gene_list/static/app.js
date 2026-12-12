@@ -15,6 +15,7 @@ let cfg = null;
 agGrid.ModuleRegistry.registerModules([agGrid.AllCommunityModule]);
 const GRID_THEME = agGrid.themeQuartz.withParams({ fontSize: 14, headerFontSize: 13 });
 let genes = [];            // resolved genes: [{id, symbol, name, url}]
+let inputRows = null;      // one gene table row per input: [{input, gene_id, status}]
 let network = null;
 let spellQuery = [];
 let source = 'paste';
@@ -113,7 +114,7 @@ async function init() {
     `${cfg.key}_all_genes.tsv`).catch((e) => alert(e.message));
   for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => showTab(b.dataset.tab);
   $('#show-table').onclick = showTable;
-  $('#table-tsv').onclick = () => download('table', { genes: geneIds(), columns: chosenColumns(), format: 'tsv' },
+  $('#table-tsv').onclick = () => download('table', { ...tableRequest(), format: 'tsv' },
     `${cfg.key}_gene_table.tsv`).catch((e) => alert(e.message));
   $('#run-enrichment').onclick = runEnrichment;
   $('#run-network').onclick = runNetwork;
@@ -149,12 +150,13 @@ async function analyze() {
   busy(box, 'Looking up the genes…');
   let res;
   try {
-    res = await json('resolve', { text: $('#genes').value });
+    res = await json('resolve', { text: $('#genes').value, keep_duplicates: $('#keep-duplicates').checked });
   } catch (e) {
     fail(box, e);
     return;
   }
   genes = res.genes;
+  inputRows = res.rows;
   box.replaceChildren(...(sourceNote ? [el('p', { class: 'source-note' }, sourceNote)] : []), resolveSummary(res));
   if (!genes.length && !res.ambiguous.length) return;
   startAnalysis();
@@ -188,6 +190,10 @@ function resolveSummary(res) {
         const c = a.candidates.find((x) => x.id === sel.value);
         genes = genes.filter((g) => !a.candidates.some((x) => x.id === g.id));
         if (c) genes.push(c);
+        const row = inputRows.find((r) => r.input === a.input && (!r.gene_id || a.candidates.some((x) =>
+          x.id === r.gene_id)));
+        if (row) Object.assign(row, c ? { gene_id: c.id, status: 'matched' } : { gene_id: null,
+          status: `matches ${a.candidates.length} genes` });
         out.querySelector('b').textContent = `${genes.length} genes`;
         startAnalysis();
       };
@@ -395,7 +401,13 @@ function makeGrid(container, columnDefs, rowData, rowHeight) {
   });
 }
 
-const WIDE = { description: 3, name: 1.3 };
+const WIDE = { description: 3, auto_description: 3, name: 1.3 };
+
+// The gene table follows the input: one row per input (not-found ones too), unless the list came from
+// somewhere else.
+function tableRequest() {
+  return { genes: geneIds(), rows: inputRows, columns: chosenColumns(), with_ids: $('#with-ids').checked };
+}
 
 async function showTable() {
   drawn.genes = true;
@@ -403,12 +415,13 @@ async function showTable() {
   busy(box, 'Loading…');
   let res;
   try {
-    res = await json('table', { genes: geneIds(), columns: chosenColumns() });
+    res = await json('table', tableRequest());
   } catch (e) {
     fail(box, e);
     return;
   }
-  const link = (p) => el('a', { href: res.urls[p.data.id], target: 'gene' }, p.value);
+  const link = (p) => (res.urls[p.data.id] ? el('a', { href: res.urls[p.data.id], target: 'gene' }, p.value)
+    : el('span', { class: 'warn-text' }, p.value));
   const columnDefs = res.columns.map((c) => ({
     colId: c.key,
     headerName: c.label,
@@ -416,7 +429,7 @@ async function showTable() {
     cellRenderer: c.key === 'id' || c.key === 'symbol' ? link : (p) => clamp(p.value, 4),
     tooltipValueGetter: (p) => (p.value && p.value.length > 60 ? p.value : null),
     flex: WIDE[c.key] || 1,
-    minWidth: c.key === 'description' ? 300 : c.key === 'id' ? 205 : 130,
+    minWidth: WIDE[c.key] === 3 ? 300 : c.key === 'id' ? 205 : 130,
   }));
   if (geneGrid) geneGrid.destroy();
   geneGrid = makeGrid(box, columnDefs, res.rows, 96);

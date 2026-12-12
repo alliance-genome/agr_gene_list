@@ -120,3 +120,25 @@ def test_search_terms_and_term_genes(inst):
     assert genes(inst.term_genes('disease', 'DOID:4', orthology=False)) == []
     with pytest.raises(ValueError):
         inst.term_genes('go', 'GO:9999999')
+
+
+def test_resolve_rows_panther_families_and_duplicates(inst):
+    res = inst.resolve('TUB1 PTHR11588 nothing SHARED ATG1 tub1')
+    # a PANTHER family stands for all its genes; a synonym shared by two genes is ambiguous
+    assert [(m['input'], m['gene_id'], m['matched_by']) for m in res['matches']] == [
+        ('TUB1', 'SGD:S6', 'symbol'), ('PTHR11588', 'SGD:S6', 'panther'), ('PTHR11588', 'SGD:S7', 'panther'),
+        ('ATG1', 'SGD:S1', 'symbol'), ('tub1', 'SGD:S6', 'symbol')]
+    assert res['genes'] == ['SGD:S6', 'SGD:S7', 'SGD:S1']
+    assert [(r['input'], r['gene_id'], r['status']) for r in res['rows']] == [
+        ('TUB1', 'SGD:S6', 'matched'), ('PTHR11588', 'SGD:S7', 'matched'), ('nothing', None, 'not found'),
+        ('SHARED', None, 'matches 2 genes'), ('ATG1', 'SGD:S1', 'matched')]
+    dup = inst.resolve('TUB1 PTHR11588 tub1', keep_duplicates=True)
+    assert [r['gene_id'] for r in dup['rows']] == ['SGD:S6', 'SGD:S6', 'SGD:S7', 'SGD:S6']
+
+
+def test_gene_table_ids_and_automated_description(inst):
+    plain = inst.gene_table(['SGD:S1', 'SGD:S5'], ['physical', 'ortholog:Homo sapiens', 'auto_description'])
+    assert plain[0]['physical'].split(' | ')[0] in ('ATG13', 'ATG17') and plain[0]['auto_description'] == 'A kinase.'
+    ids = inst.gene_table(['SGD:S1', 'SGD:S5'], ['physical', 'ortholog:Homo sapiens'], with_ids=True)
+    assert set(ids[0]['physical'].split(' | ')) == {'SGD:S2:ATG13', 'SGD:S3:ATG17'}
+    assert ids[1]['ortholog:Homo sapiens'] == 'HGNC:1771:CDK1'

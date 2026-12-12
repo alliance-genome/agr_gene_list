@@ -106,7 +106,7 @@ def build(release_dir, out_path, cfg, extras_dir=None, log=print):
             add_name(s.split(':', 1)[-1], g['id'], 'secondary')
         for s in g['synonyms']:
             add_name(s, g['id'], 'synonym')
-        for kind in ('ncbi', 'uniprot', 'ensembl', 'refseq'):
+        for kind in ('ncbi', 'uniprot', 'ensembl', 'refseq', 'panther'):
             for v in x.get(kind, []):
                 add_name(v, g['id'], kind)
     # symbols and systematic names win over synonyms when the interaction files are mapped

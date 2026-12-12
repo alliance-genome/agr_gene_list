@@ -130,7 +130,8 @@ def write_release(d):
         'basicGeneticEntity': {
             'primaryId': gid, 'taxonId': TAXON, 'synonyms': syn, 'secondaryIds': ['SGD:L%s' % gid[-1]],
             'crossReferences': [{'id': gid, 'pages': ['gene']}, {'id': 'SGD:' + sysn, 'pages': ['gene/spell']},
-                                {'id': 'NCBI_Gene:' + ncbi}, {'id': 'UniProtKB:' + up}],
+                                {'id': 'NCBI_Gene:' + ncbi}, {'id': 'UniProtKB:' + up}]
+            + ([{'id': 'PANTHER:PTHR11588'}] if sym.startswith('TUB') else []),
             'genomeLocations': [{'assembly': 'R64', 'chromosome': 'chrI', 'startPosition': 100 * i,
                                  'endPosition': 100 * i + 50, 'strand': '+'}]}}
         for i, (gid, sym, sysn, syn, ncbi, up) in enumerate(GENES, 1)]}

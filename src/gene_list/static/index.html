@@ -33,6 +33,7 @@
             <button id="example" class="link">Example</button>
             <button id="clear" class="link">Clear</button>
             <label class="file">Upload a file <input type="file" id="file" accept=".txt,.tsv,.csv,text/plain"></label>
+            <label class="note"><input type="checkbox" id="keep-duplicates"> Keep duplicate genes</label>
           </div>
         </div>
         <div id="source-term" hidden>
@@ -80,7 +81,9 @@
         <div class="row"><button id="cols-all" class="link">All</button><button id="cols-default" class="link">
           Default</button></div>
       </details>
-      <div class="row"><button id="show-table">Update table</button><button id="table-tsv">Download TSV</button></div>
+      <div class="row"><button id="show-table">Update table</button><button id="table-tsv">Download TSV</button>
+        <label class="note"><input type="checkbox" id="with-ids"> Show IDs with the gene symbols in interaction,
+          regulation and ortholog columns</label></div>
       <div id="gene-grid"></div>
     </div>
 

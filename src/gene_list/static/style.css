@@ -190,3 +190,4 @@ footer { margin: 24px 0 40px; }
 .term-hits li { padding: 6px 12px; cursor: pointer; }
 .term-hits li:hover { background: var(--accent-soft); }
 .source-note { background: var(--accent-soft); padding: 6px 10px; border-radius: 6px; }
+.warn-text { color: var(--warn-text); font-style: italic; }
