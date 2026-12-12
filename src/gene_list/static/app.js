@@ -96,7 +96,7 @@ async function init() {
   $('#gene-count').textContent = cfg.gene_count.toLocaleString();
   $('#footer').textContent = `Built ${cfg.built} from Alliance release ${cfg.release}. ` +
     'Gene List Analysis combines SGD\'s Gene List Analysis and WormBase SimpleMine.';
-  $('#mods').append(el('a', { href: '../' }, 'All MODs'));
+  $('#mods').append(el('a', { href: '../' }, 'All species'));
   buildSourceTabs();
   buildColumnPicker();
   buildCategoryPicker();
@@ -151,7 +151,8 @@ async function analyze() {
   busy(box, 'Looking up the genes…');
   let res;
   try {
-    res = await json('resolve', { text: $('#genes').value, keep_duplicates: $('#keep-duplicates').checked });
+    res = await json('resolve', { text: $('#genes').value, keep_duplicates: $('#keep-duplicates').checked,
+      case_sensitive: $('#case-sensitive').checked });
   } catch (e) {
     fail(box, e);
     return;
@@ -693,4 +694,18 @@ function buildDownloads() {
   }));
 }
 
-init().catch((e) => fail($('#resolve'), e));
+// A list handed over by the landing page (species picked there, or one species' genes from Any species)
+function takeHandoff() {
+  let h = null;
+  try {
+    h = JSON.parse(sessionStorage.getItem('gene-list-handoff') || 'null');
+    if (h && h.mod === cfg.key) sessionStorage.removeItem('gene-list-handoff');
+  } catch (e) { /* storage off */ }
+  if (!h || h.mod !== cfg.key || !h.text) return;
+  $('#genes').value = h.text;
+  $('#case-sensitive').checked = !!h.case_sensitive;
+  $('#keep-duplicates').checked = !!h.keep_duplicates;
+  analyze();
+}
+
+init().then(takeHandoff).catch((e) => fail($('#resolve'), e));

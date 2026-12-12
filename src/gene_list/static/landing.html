@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gene List Analysis</title>
+<link rel="stylesheet" href="static/style.css">
+<script src="static/vendor/ag-grid-community.min.js"
+        onerror="document.write('<script src=&quot;https://cdn.jsdelivr.net/npm/ag-grid-community@36.3.0/dist/ag-grid-community.min.js&quot;><\/script>')"></script>
+<script src="static/landing.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./">Gene List Analysis</a>
+  </div>
+</header>
+<main class="wrap">
+  <section class="card">
+    <h1>Gene List Analysis</h1>
+    <p class="lead">Paste or upload a list of genes to see their annotations, enriched terms, how they are connected
+      and, for SGD and WormBase, how they are expressed. <span id="release"></span></p>
+    <div class="input-grid">
+      <div>
+        <label for="species">Species</label>
+        <select id="species" class="species-select" size="7"></select>
+        <label for="genes">Genes, one per line (names, MOD IDs, NCBI, UniProt, Ensembl, RefSeq or PANTHER IDs)</label>
+        <textarea id="genes" rows="9" spellcheck="false"></textarea>
+        <div class="row">
+          <button id="analyze" class="primary">Analyze</button>
+          <button id="example" class="link">Example</button>
+          <button id="clear" class="link">Clear</button>
+          <label class="file">Upload a file <input type="file" id="file" accept=".txt,.tsv,.csv,text/plain"></label>
+          <label class="note"><input type="checkbox" id="case-sensitive"> Case sensitive</label>
+          <label class="note"><input type="checkbox" id="keep-duplicates"> Keep duplicate genes</label>
+        </div>
+        <div id="resolve"></div>
+      </div>
+      <div class="side">
+        <h3>Species</h3>
+        <ul id="species-links" class="species-links"></ul>
+        <p class="note"><b>Any species</b> looks the genes up in every species and shows them in one table. To
+          find enriched terms, connections and expression, open one species' genes from there.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="results" class="card" hidden>
+    <div id="by-species" class="by-species"></div>
+    <details id="column-picker">
+      <summary>Choose columns</summary>
+      <div id="columns"></div>
+    </details>
+    <div class="row"><button id="show-table">Update table</button><button id="table-tsv">Download TSV</button>
+      <label class="note"><input type="checkbox" id="with-ids"> Show IDs with the gene symbols in interaction,
+        regulation and ortholog columns</label></div>
+    <div id="gene-grid"></div>
+  </section>
+  <footer class="note">Gene List Analysis combines SGD's Gene List Analysis and WormBase SimpleMine, with data from
+    the Alliance of Genome Resources.</footer>
+</main>
+</body>
+</html>

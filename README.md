@@ -2,7 +2,7 @@
 
 Paste or upload a list of genes, or start from a GO term, phenotype or human disease (with or without more
 specific terms; GO by evidence group; disease with or without associations inferred via orthology), and get, for
-each MOD (SGD and WormBase so far):
+each species (SGD, WormBase, mouse, rat and human so far, each at /<mod>/):
 
 - **Genes**: a table with one row per gene and the columns you choose. These cover identifiers, description,
   biotype, coordinates, NCBI/Ensembl/UniProt/PANTHER IDs, GO annotations, phenotypes, disease, expression,
@@ -18,6 +18,11 @@ each MOD (SGD and WormBase so far):
   with a heatmap of the list genes in each.
 - **Download annotations**: every GO, phenotype, disease, expression, interaction, ortholog and allele annotation
   of the list genes, as TSV.
+
+The landing page (/) has a species pull-down like SimpleMine's: picking a species opens its page with the list,
+and **Any species** looks the list up in every species and shows one table with a Species column, from which one
+species' genes can be opened for enrichment, network and expression. Names can be matched case-sensitively, which
+tells human ATG5 from mouse Atg5.
 
 All data come from the files of an Alliance release, downloaded and built into one SQLite database per MOD.
 Nothing is fetched from the Alliance while the app runs, apart from the expression tab, which asks the MOD's

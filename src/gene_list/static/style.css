@@ -191,3 +191,19 @@ footer { margin: 24px 0 40px; }
 .term-hits li:hover { background: var(--accent-soft); }
 .source-note { background: var(--accent-soft); padding: 6px 10px; border-radius: 6px; }
 .warn-text { color: var(--warn-text); font-style: italic; }
+.species-select {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  margin: 4px 0 12px;
+  font: inherit;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+}
+.species-links { padding-left: 1.1rem; margin: 0 0 12px; }
+.species-links li { margin: 4px 0; }
+.by-species { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.by-species h3 { width: 100%; margin: 0 0 4px; }

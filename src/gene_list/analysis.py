@@ -96,7 +96,7 @@ class Instance:
         with self.db() as con:
             self.info = dict(con.execute('SELECT key, value FROM build_info'))
             self.genes = {r['id']: dict(r) for r in con.execute(
-                'SELECT id, local_id, symbol, name, systematic, biotype FROM genes')}
+                'SELECT id, local_id, symbol, name, systematic, biotype, synonyms FROM genes')}
             self.terms = {r['id']: (r['name'], r['ontology'], r['namespace'])
                           for r in con.execute('SELECT * FROM terms')}
             parents, self.children = defaultdict(list), defaultdict(list)
@@ -185,11 +185,20 @@ class Instance:
 
     # ----- identifiers
 
-    def resolve(self, text, keep_duplicates=False):
+    def _same_case(self, gid, kind, token):
+        """Whether token matches the gene's name in case too (IDs match in any case)."""
+        g = self.genes[gid]
+        if kind == 'symbol':
+            return g['symbol'] == token
+        if kind in ('systematic', 'synonym'):
+            return token in (g['systematic'] or '').split('|') + (g['synonyms'] or '').split('|')
+        return True
+
+    def resolve(self, text, keep_duplicates=False, case_sensitive=False):
         """Resolve pasted identifiers. Returns {'genes': [gene id], 'matches': [{input, gene_id, matched_by}],
         'ambiguous': [{input, candidates}], 'unknown': [input], 'rows': [{input, gene_id, status}]}; rows follow
         the input order, one per gene (a PANTHER family gives several), and leave out repeated genes unless
-        keep_duplicates."""
+        keep_duplicates. With case_sensitive, names must match in case too (Atg5 is not ATG5)."""
         tokens = [t for t in SPLIT.split(text or '') if t]
         matches, ambiguous, unknown, genes, seen, rows_out = [], [], [], [], set(), []
         with self.db() as con:
@@ -198,6 +207,8 @@ class Instance:
                 if not rows and ':' in tok:
                     rows = con.execute('SELECT gene_id, kind FROM names WHERE name = ?',
                                        (tok.split(':', 1)[1].upper(),)).fetchall()
+                if case_sensitive:
+                    rows = [r for r in rows if self._same_case(r['gene_id'], r['kind'], tok)]
                 if not rows:
                     unknown.append(tok)
                     rows_out.append({'input': tok, 'gene_id': None, 'status': 'not found'})

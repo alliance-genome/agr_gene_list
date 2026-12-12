@@ -17,7 +17,7 @@ def test_config_and_pages(client):
     assert cfg['release'] == '9.9.0' and cfg['gene_count'] == 8 and cfg['spell']
     assert client.get('/sgd/').status_code == 200
     assert client.get('/sgd', follow_redirects=False).headers['location'] == '/sgd/'
-    assert 'SGD Gene List Analysis' in client.get('/').text
+    assert '<title>Gene List Analysis</title>' in client.get('/').text
     assert client.get('/health/sgd').json() == {'ok': True} and client.get('/health/xx').status_code == 404
 
 
@@ -98,3 +98,48 @@ def test_table_follows_the_input_rows(client):
         ('ATG1', 'SGD:S1', 'ATG1'), ('nope', 'not found', ''), ('ATG1', 'SGD:S1', 'ATG1'), ('ACT1', 'SGD:S4', 'ACT1')]
     tsv = client.post('/sgd/api/table', json={'rows': res['rows'], 'columns': ['symbol'], 'format': 'tsv'}).text
     assert tsv.splitlines()[:3] == ['Your input\tGene ID\tGene symbol', 'ATG1\tSGD:S1\tATG1', 'nope\tnot found\t']
+
+
+@pytest.fixture
+def two_species(instance, tmp_path):
+    """The toy SGD instance and a copy of it as a second species ('other', with its own name and species)."""
+    import shutil
+    other = str(tmp_path / 'other')
+    shutil.copytree(instance, other, symlinks=True)
+    toml = open(other + '/mod.toml').read().replace('key = "sgd"', 'key = "other"').replace(
+        'name = "SGD"', 'name = "Other"').replace('species = "Saccharomyces cerevisiae"', 'species = "Other species"')
+    open(other + '/mod.toml', 'w').write(toml)
+    return TestClient(api.create_app([other, instance]))
+
+
+def test_landing_and_species_list(two_species):
+    assert two_species.get('/').status_code == 200
+    info = two_species.get('/api/species').json()
+    assert [s['key'] for s in info['species']] == ['sgd', 'other']       # MOD_ORDER first, others after
+    assert info['species'][0]['genes'] == 8 and 'ATG1' in info['species'][0]['example']
+    assert ('id', 'Gene ID', 'Identifiers') in [tuple(c) for c in info['columns']]
+
+
+def test_any_species_resolve_and_table(two_species):
+    res = two_species.post('/api/any/resolve', json={'text': 'ATG1 nope SHARED Atg1'}).json()
+    assert [(r['input'], r['mod'], r['status']) for r in res['rows']] == [
+        ('ATG1', 'sgd', 'matched'), ('ATG1', 'other', 'matched'), ('nope', None, 'not found'),
+        ('SHARED', None, 'matches 2 genes in SGD; matches 2 genes in Other')]
+    assert res['counts'] == {'sgd': 1, 'other': 1} and res['unknown'] == ['nope', 'SHARED']     # Atg1 = ATG1
+    cs = two_species.post('/api/any/resolve', json={'text': 'ATG1 Atg1', 'case_sensitive': True}).json()
+    assert [r['input'] for r in cs['rows'] if r['mod']] == ['ATG1', 'ATG1']        # Atg1 is not ATG1
+    table = two_species.post('/api/any/table', json={'rows': res['rows'], 'columns': ['symbol']}).json()
+    assert [c['key'] for c in table['columns']] == ['input', 'id', 'species', 'symbol']
+    assert [(r['species'], r['id']) for r in table['rows']] == [
+        ('Saccharomyces cerevisiae', 'SGD:S1'), ('Other species', 'SGD:S1'), ('', 'not found'),
+        ('', 'matches 2 genes in SGD; matches 2 genes in Other')]
+    assert table['urls']['sgd|SGD:S1'] == 'https://www.yeastgenome.org/locus/S1'
+    tsv = two_species.post('/api/any/table', json={'rows': res['rows'], 'columns': ['symbol'],
+                                                     'format': 'tsv'}).text.splitlines()
+    assert tsv[0] == 'Your input\tGene ID\tSpecies\tGene symbol'
+    assert tsv[1] == 'ATG1\tSGD:S1\tSaccharomyces cerevisiae\tATG1'
+
+
+def test_case_sensitive_resolve(client):
+    assert client.post('/sgd/api/resolve', json={'text': 'atg1 ATG1', 'case_sensitive': True}).json()['unknown'] == \
+        ['atg1']

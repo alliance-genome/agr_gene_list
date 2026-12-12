@@ -6,12 +6,12 @@ import urllib.parse
 import urllib.request
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import config
-from .analysis import GO_EVIDENCE, MAX_LIST, Instance
+from .analysis import GO_EVIDENCE, MAX_LIST, SPLIT, Instance
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), 'static')
 SPELL_TIMEOUT = 90
@@ -23,6 +23,7 @@ URL_GENES = 100             # genes per SPELL GET request: the Alliance CloudFro
 class ResolveRequest(BaseModel):
     text: str = Field(..., max_length=2_000_000)
     keep_duplicates: bool = False
+    case_sensitive: bool = False
 
 
 class GenesRequest(BaseModel):
@@ -33,6 +34,17 @@ class InputRow(BaseModel):
     input: str = Field(..., max_length=200)
     gene_id: str | None = None
     status: str = Field('matched', max_length=50)
+
+
+class AnyInputRow(InputRow):
+    mod: str | None = None
+
+
+class AnyTableRequest(BaseModel):
+    rows: list[AnyInputRow] = Field(..., max_length=100_000)
+    columns: list[str] = Field(default_factory=list, max_length=200)
+    format: str = 'json'
+    with_ids: bool = False
 
 
 class TableRequest(GenesRequest):
@@ -108,7 +120,7 @@ def mod_routes(app, inst):
 
     @app.post(p + '/api/resolve')
     def resolve(req: ResolveRequest):
-        out = inst.resolve(req.text, req.keep_duplicates)
+        out = inst.resolve(req.text, req.keep_duplicates, req.case_sensitive)
         out['genes'] = [inst.brief(g) for g in out['genes']]
         return out
 
@@ -260,13 +272,85 @@ def create_app(roots):
             raise HTTPException(404, 'unknown MOD')
         return {'ok': True}
 
+    by_key = {i.key: i for i in instances}
+
+    def any_columns():
+        """Gene table columns across all species: each key once, in the order the species list them."""
+        out = {}
+        for inst in instances:
+            for key, label, group in inst.columns():
+                out.setdefault(key, (key, label, group))
+        return list(out.values())
+
+    @app.get('/api/species')
+    def species():
+        """The species served, for the landing page's pull-down, with the gene table columns for Any species."""
+        return {'species': [{'key': i.key, 'name': i.cfg['mod']['name'], 'title': i.cfg['mod']['title'],
+                             'species': i.cfg['mod']['species'], 'release': i.info.get('release'),
+                             'genes': len(i.genes), 'example': i.cfg['mod'].get('example', '')} for i in instances],
+                'columns': any_columns(), 'max_list': MAX_LIST}
+
+    @app.post('/api/any/resolve')
+    def any_resolve(req: ResolveRequest):
+        """Look the identifiers up in every species. rows: one per input and species that has it (in input order,
+        then species order), plus one 'not found' row for inputs no species has."""
+        per = {i.key: i.resolve(req.text, req.keep_duplicates, req.case_sensitive) for i in instances}
+        order = {}
+        for tok in (t for t in SPLIT.split(req.text) if t):
+            order.setdefault(tok, len(order))
+        rows, notes = [], {}
+        # inputs matched in some species (a repeated gene is merged away unless keep_duplicates; it was found)
+        found = {m['input'] for v in per.values() for m in v['matches']}
+        for n, inst in enumerate(instances):
+            for r in per[inst.key]['rows']:
+                if r['gene_id']:
+                    rows.append((order[r['input']], n, {**r, 'mod': inst.key}))
+                elif r['status'] != 'not found':          # ambiguous in this species
+                    notes.setdefault(r['input'], []).append('%s in %s' % (r['status'], inst.cfg['mod']['name']))
+        for tok in order:
+            if tok not in found:
+                status = '; '.join(notes.get(tok, [])) or 'not found'
+                rows.append((order[tok], len(instances), {'input': tok, 'gene_id': None, 'status': status,
+                                                          'mod': None}))
+        rows.sort(key=lambda x: x[:2])
+        counts = {k: len(v['genes']) for k, v in per.items() if v['genes']}
+        return {'rows': [r for _, _, r in rows], 'counts': counts,
+                'unknown': [t for t in order if t not in found]}
+
+    @app.post('/api/any/table')
+    def any_table(req: AnyTableRequest):
+        known = {c[0]: c[1] for c in any_columns()}
+        cols = [c for c in (req.columns or ['id', 'symbol', 'name', 'description']) if c in known]
+        if 'id' not in cols:
+            cols.insert(0, 'id')
+        if req.format == 'json' and len(req.rows) > MAX_LIST:
+            raise HTTPException(422, 'too many genes to show; download the table instead')
+        tables, urls = {}, {}
+        for key in {r.mod for r in req.rows if r.mod in by_key}:
+            inst = by_key[key]
+            ids = list(dict.fromkeys(r.gene_id for r in req.rows if r.mod == key and r.gene_id in inst.genes))
+            # columns another species has (its own orthologs, SGD's extra data) are blank here
+            own = {c[0] for c in inst.columns()}
+            tables[key] = dict(zip(ids, inst.gene_table(ids, [c for c in cols if c in own], req.with_ids)))
+            urls.update({'%s|%s' % (key, g): inst.gene_url(g) for g in ids})
+        out = []
+        for r in req.rows:
+            row = tables.get(r.mod, {}).get(r.gene_id)
+            species_name = by_key[r.mod].cfg['mod']['species'] if r.mod in by_key else ''
+            base = {c: '' for c in cols}
+            out.append({'input': r.input, 'mod': r.mod or '', **base, **(row or {'id': r.status}),
+                        'species': species_name})
+        cols = ['input'] + cols
+        known['input'] = 'Your input'
+        if 'species' not in cols:
+            cols.insert(2, 'species')
+        if req.format == 'tsv':
+            return tsv('alliance_gene_table.tsv', [known[c] for c in cols], [[r[c] for c in cols] for r in out])
+        return {'columns': [{'key': c, 'label': known[c]} for c in cols], 'rows': out, 'urls': urls}
+
     @app.get('/', include_in_schema=False)
     def landing():
-        items = ''.join('<li><a href="%s/">%s</a> (Alliance release %s)</li>'
-                        % (i.key, i.cfg['mod']['title'], i.info.get('release')) for i in instances)
-        return HTMLResponse('<!doctype html><meta charset="utf-8"><title>Gene List Analysis</title>'
-                            '<body style="font-family:sans-serif;margin:2rem"><h1>Gene List Analysis</h1>'
-                            '<ul>%s</ul></body>' % items)
+        return FileResponse(os.path.join(STATIC_DIR, 'landing.html'), headers={'Cache-Control': 'no-cache'})
 
     app.mount('/static', StaticFiles(directory=STATIC_DIR), name='static')
     return app
