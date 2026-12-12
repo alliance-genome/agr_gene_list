@@ -46,6 +46,7 @@ SPELL.
 | Orthologs | ORTHOLOGY-ALLIANCE / COMBINED |
 | Alleles and variants | VARIANT-ALLELE / taxon |
 | Feature types | ONTOLOGY / SO |
+| Paralogs | PARALOGY / MOD |
 | WormBase sequence names, WormPep IDs, interpolated map positions | GFF / WB |
 
 A MOD can add its own download files under `[extra_files]` in `mod.toml` (see `gene_list/extras.py`). SGD adds
@@ -61,6 +62,9 @@ these from sgd-archive.yeastgenome.org, updated weekly:
 | Literature Guide | literature/gene_literature.tab | paper counts in the gene table, download |
 | Functional complementation | literature/functional_complementation.tab | gene table, download |
 | Protein properties | calculated_protein_info/protein_properties.tab | download |
+| GO slim | literature/go_slim_mapping.tab | list input, gene table, download |
+| Chemicals in mutant phenotypes | literature/phenotype_data.tab | list input, gene table, download |
+| Co-expression (SPELL's top 100 per gene) | SGD SPELL downloads | list input, co-expression network, gene table, download |
 
 Both MODs also add RefSeq transcripts from NCBI's RefSeq annotation of the genome (matched by NCBI Gene ID), and
 WormBase adds every variant with the genes it affects from the WormBase release's `variations.vcf.gz` (`{WS}` in

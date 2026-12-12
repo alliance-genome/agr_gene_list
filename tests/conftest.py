@@ -252,6 +252,13 @@ def write_extras(raw):
         'complementation': 'Systematic name\tGene name\nYBR160W\tCDC28\tCDK1\tHGNC:1722\tother complements yeast\t'
                            'PMID:5\tSGD\t\n',
         'protein_properties': 'ORF\tMw\tPI\nYGL180W\t101707.3\t6.61\n',
+        'goslim': 'YGL180W\tATG1\tS1\tP\tautophagy\tGO:0006914\tORF\nYPR185W\tATG13\tS2\tP\tautophagy\t'
+                  'GO:0006914\tORF\nYFL039C\tACT1\tS4\tC\tother\t\tORF\n',
+        'chemical': 'YGL180W\tORF\tATG1\tS1\tPMID:1\tx\tnull\t\t\tsensitive\thydroxyurea (100mM) | caffeine\t\n'
+                    'YBR160W\tORF\tCDC28\tS5\tPMID:1\tx\tnull\t\t\tsensitive\thydroxyurea\t\n',
+        'coexpression': 'query_systematic\tquery_name\trank\tgene_systematic\tgene_name\tscore\n'
+                        'YGL180W\tATG1\t1\tYPR185W\tATG13\t5.1\nYGL180W\tATG1\t2\tYLR423C\tATG17\t4.0\n'
+                        'YGL180W\tATG1\t3\tYFL039C\tACT1\t1.0\nYPR185W\tATG13\t1\tYGL180W\tATG1\t5.1\n',
     }
     for kind, text in files.items():
         with open(os.path.join(d, kind + '.tab'), 'w') as fh:

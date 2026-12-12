@@ -17,17 +17,24 @@ from .fetch import TIMEOUT, download, retry
 
 # The extra kinds a build knows how to read; each kind's reader is below
 KINDS = ('regulation', 'complex', 'pathway', 'domain', 'ptm', 'literature', 'complementation', 'protein_properties',
-         'refseq', 'variants')
+         'refseq', 'variants', 'goslim', 'chemical', 'coexpression')
 WORMBASE_RELEASES = 'https://ftp.ebi.ac.uk/pub/databases/wormbase/releases/'
 
 
 def _head(url):
-    def head():
-        req = urllib.request.Request(url, method='HEAD')
+    """The file's ETag, Last-Modified and size. Servers that refuse HEAD (SPELL's downloads) get a GET whose body
+    is not read."""
+    def head(method):
+        req = urllib.request.Request(url, method=method)
         with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
             return {'etag': resp.headers.get('ETag'), 'last_modified': resp.headers.get('Last-Modified'),
                     'length': resp.headers.get('Content-Length')}
-    return retry(head)
+    try:
+        return retry(head, 'HEAD')
+    except urllib.error.HTTPError as e:
+        if e.code != 405:
+            raise
+        return retry(head, 'GET')
 
 
 def latest_wormbase_release(path):
@@ -252,7 +259,42 @@ def read_variants(path, gene):
                     yield g, 'WB:' + c[2], name, consequence
 
 
-SET_READERS = {'complex': read_complexes, 'pathway': read_pathways, 'domain': read_domains}
+def read_go_slim(path, gene):
+    """Gene sets: (GO ID, GO slim term name, gene id) from SGD's go_slim_mapping.tab."""
+    seen = set()
+    for c in _rows(path):
+        g, name, goid = gene(_cell(c, 2), _cell(c, 0)), _cell(c, 4), _cell(c, 5)
+        tid = goid or 'GO-slim:' + name             # 'other' slim terms have no GO ID
+        if g and name and (tid, g) not in seen:
+            seen.add((tid, g))
+            yield tid, name, g
+
+
+def read_chemicals(path, gene):
+    """Gene sets: (chemical, chemical, gene id) from SGD's phenotype_data.tab, the chemicals of each gene's mutant
+    phenotypes; amounts are dropped (sodium chloride (0.4M) -> sodium chloride)."""
+    seen = set()
+    for c in _rows(path):
+        g = gene(_cell(c, 3), _cell(c, 0))
+        for chem in _cell(c, 10).split('|'):
+            chem = re.sub(r'\s*\([^()]*\)\s*$', '', chem).strip()
+            if g and chem and (chem, g) not in seen:
+                seen.add((chem, g))
+                yield 'chemical:' + chem, chem, g
+
+
+def read_coexpression(path, gene, top=100):
+    """SPELL's precomputed top co-expressed genes of each gene: (gene id, partner id, rank, score)."""
+    for c in _rows(path, skip_header='query_systematic'):
+        if len(c) < 6 or int(c[2]) > top:
+            continue
+        a, b = gene(c[0], c[1]), gene(c[3], c[4])
+        if a and b and a != b:
+            yield a, b, int(c[2]), float(c[5])
+
+
+SET_READERS = {'complex': read_complexes, 'pathway': read_pathways, 'domain': read_domains, 'goslim': read_go_slim,
+               'chemical': read_chemicals}
 
 
 def gene_finder(con):

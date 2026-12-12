@@ -49,6 +49,10 @@
           <div class="row" id="term-orthology" hidden>
             <label><input type="checkbox" id="term-ortho" checked> Include associations inferred via orthology</label>
           </div>
+          <div class="row" id="term-top" hidden>
+            <label>The gene and its top <select id="top-n"><option>10</option><option selected>25</option>
+              <option>50</option><option>100</option></select> co-expressed genes in SPELL</label>
+          </div>
           <div class="row"><button id="term-genes" class="primary" disabled>Analyze these genes</button>
             <span id="term-count" class="note"></span></div>
         </div>

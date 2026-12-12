@@ -20,6 +20,7 @@ INTERACTION-MOL = "WB"
 INTERACTION-GEN = "WB"
 VARIANT-ALLELE = "NCBITaxon6239"
 ORTHOLOGY-ALLIANCE = "COMBINED"
+PARALOGY = "WB"
 # genetic map positions, sequence names and WormPep IDs
 GFF = "WB"
 
@@ -33,5 +34,7 @@ phenotype = "WBPhenotype"
 [extra_files]
 # RefSeq transcripts by NCBI Gene ID, from NCBI's RefSeq annotation of the genome
 refseq = "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/002/985/GCF_000002985.6_WBcel235/GCF_000002985.6_WBcel235_genomic.gff.gz"
+# each C. elegans gene's top 100 co-expressed genes in WormBase SPELL
+coexpression = "https://www.alliancegenome.org/spell/wb/api/downloads/coexpression_genes_Caenorhabditis_elegans.tsv.gz"
 # every variant with its public name and the genes VEP says it affects
 variants = "https://ftp.ebi.ac.uk/pub/databases/wormbase/releases/{WS}/species/c_elegans/PRJNA13758/c_elegans.PRJNA13758.{WS}.variations.vcf.gz"

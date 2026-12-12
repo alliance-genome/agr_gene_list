@@ -21,6 +21,7 @@ INTERACTION-MOL = "SGD"
 INTERACTION-GEN = "SGD"
 VARIANT-ALLELE = "NCBITaxon559292"
 ORTHOLOGY-ALLIANCE = "COMBINED"
+PARALOGY = "SGD"
 
 [ontologies]
 go = "GO"
@@ -39,5 +40,10 @@ ptm = "literature/posttranslational_modifications.tab"
 literature = "literature/gene_literature.tab"
 complementation = "literature/functional_complementation.tab"
 protein_properties = "calculated_protein_info/protein_properties.tab"
+goslim = "literature/go_slim_mapping.tab"
+# the chemicals of each gene's mutant phenotypes
+chemical = "literature/phenotype_data.tab"
+# each gene's top 100 co-expressed genes in SGD SPELL
+coexpression = "https://www.alliancegenome.org/spell/sgd/api/downloads/coexpression_genes.tsv.gz"
 # RefSeq transcripts by NCBI Gene ID, from NCBI's RefSeq annotation of the genome
 refseq = "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/146/045/GCF_000146045.2_R64/GCF_000146045.2_R64_genomic.gff.gz"

@@ -18,13 +18,20 @@ FAMILY_KINDS = {'panther', 'homeolog'}
 GO_ASPECTS = {'go_process': ('P', 'GO biological process'), 'go_function': ('F', 'GO molecular function'),
               'go_component': ('C', 'GO cellular component')}
 CATEGORIES = {**{k: v[1] for k, v in GO_ASPECTS.items()}, 'phenotype': 'Phenotype', 'disease': 'Human disease'}
-# Gene sets from a MOD's extra files (gene_sets table): enrichment label, term input label, shared-term network
+# Gene sets from a MOD's extra files (gene_sets table): enrichment category, list input and gene table column
+# labels (None: not offered) and the shared-term network kind (key, label, largest term counted, terms to share)
 SET_KINDS = {
-    'regulator': ('Transcriptional regulators', 'Regulator targets', None),
-    'complex': ('Macromolecular complexes', 'Complex', ('shared_complex', 'Same complex', 200, 1)),
-    'pathway': ('Pathways', 'Pathway', ('shared_pathway', 'Same pathway', 100, 1)),
-    'domain': ('Protein domains (InterPro)', 'Protein domain', ('shared_domain', 'Shared protein domains', 50, 1)),
+    'regulator': ('Transcriptional regulators', 'Regulator targets', None, None),
+    'complex': ('Macromolecular complexes', 'Complex', 'Macromolecular complexes',
+                ('shared_complex', 'Same complex', 200, 1)),
+    'pathway': ('Pathways', 'Pathway', 'Pathways', ('shared_pathway', 'Same pathway', 100, 1)),
+    'domain': ('Protein domains (InterPro)', 'Protein domain', 'Protein domains (InterPro)',
+               ('shared_domain', 'Shared protein domains', 50, 1)),
+    'goslim': (None, 'GO slim term', 'GO slim terms', None),
+    'chemical': (None, 'Chemical', 'Chemicals in mutant phenotypes', None),
 }
+COEXPRESSION_TOP = 50    # co-expression network edges: one gene among the other's top 50 in SPELL
+PAPER_MAX_GENES = 20     # co-cited papers count when they are about at most this many genes
 # Shared-term networks count only terms specific enough to mean something
 SHARED = {'shared_go': ('go', 100, 2), 'shared_phenotype': ('phenotype', 100, 2), 'shared_disease': ('disease', 50, 1)}
 # Starting a list from a term: the annotation kinds and GO evidence groups that can be chosen
@@ -135,7 +142,8 @@ class Instance:
             if 'gene_sets' in present:
                 for kind, t, g in con.execute('SELECT kind, term_id, gene_id FROM gene_sets'):
                     members[kind][g].add(t)
-            self.tables = {t for t in ('regulation', 'ptm', 'literature', 'complementation', 'protein_properties')
+            self.tables = {t for t in ('regulation', 'ptm', 'literature', 'complementation', 'protein_properties',
+                                       'paralogs', 'coexpression')
                            if t in present and con.execute('SELECT 1 FROM %s LIMIT 1' % t).fetchone()}
             self.protein_columns = json.loads(self.info.get('protein_property_columns') or '[]')
             self.props = [r[0] for r in con.execute('SELECT DISTINCT prop FROM gene_props')] \
@@ -144,19 +152,29 @@ class Instance:
         self.set_kinds = [k for k in SET_KINDS if members.get(k)]
         for kind in self.set_kinds:
             self.sets[kind] = TermSets(members[kind], {})
-        self.categories = {**CATEGORIES, **{k: SET_KINDS[k][0] for k in self.set_kinds}}
+        self.categories = {**CATEGORIES, **{k: SET_KINDS[k][0] for k in self.set_kinds if SET_KINDS[k][0]}}
         self.term_kinds = {**TERM_KINDS, **{k: SET_KINDS[k][1] for k in self.set_kinds}}
+        if 'literature' in self.tables:
+            self.term_kinds['paper'] = 'Paper'
+        if 'coexpression' in self.tables:
+            self.term_kinds['coexpression'] = 'Co-expressed genes'
         self.shared = dict(SHARED)
         for k in self.set_kinds:
-            if SET_KINDS[k][2]:
-                key, _, max_genes, min_shared = SET_KINDS[k][2]
+            if SET_KINDS[k][3]:
+                key, _, max_genes, min_shared = SET_KINDS[k][3]
                 self.shared[key] = (k, max_genes, min_shared)
         labels = {'physical': 'Protein-protein interactions', 'genetic': 'Genetic interactions',
                   'molecular': 'Other molecular interactions', 'shared_go': 'Shared GO terms',
                   'shared_phenotype': 'Shared phenotypes', 'shared_disease': 'Shared diseases'}
         if 'regulation' in self.tables:
             labels['regulation'] = 'Regulation (regulator to target)'
-        labels.update({SET_KINDS[k][2][0]: SET_KINDS[k][2][1] for k in self.set_kinds if SET_KINDS[k][2]})
+        labels.update({SET_KINDS[k][3][0]: SET_KINDS[k][3][1] for k in self.set_kinds if SET_KINDS[k][3]})
+        if 'coexpression' in self.tables:
+            labels['coexpression'] = 'Co-expression (SPELL)'
+        if 'literature' in self.tables:
+            labels['shared_paper'] = 'Co-cited papers'
+        if 'paralogs' in self.tables:
+            labels['paralog'] = 'Paralogs'
         self.network_kinds = labels
         # Drawn by default: the interaction kinds the species has plenty of, and regulation; shared GO terms when
         # none (rat, zebrafish and Xenopus have few interactions in the Alliance files)
@@ -173,8 +191,8 @@ class Instance:
                 'Gene ID', 'Symbol', 'Role', 'Partner ID', 'Partner symbol', 'Assay', 'Regulator type', 'Regulation of',
                 'Direction', 'Happens during', 'Strain', 'Reference'], None)
         for k in self.set_kinds:
-            if k != 'regulator':
-                self.ANNOTATIONS[k] = (SET_KINDS[k][0], ['Gene ID', 'Symbol', 'Term ID', 'Term'], None)
+            if SET_KINDS[k][2]:
+                self.ANNOTATIONS[k] = (SET_KINDS[k][2], ['Gene ID', 'Symbol', 'Term ID', 'Term'], None)
         extra = {
             'ptm': ('Post-translational modifications', ['Gene ID', 'Symbol', 'Residue', 'Position', 'Modification',
                                                          'PSI-MOD ID', 'Modifier', 'Strain', 'Reference'],
@@ -186,6 +204,10 @@ class Instance:
             'literature': ('Literature', ['Gene ID', 'Symbol', 'Reference', 'Citation', 'Topics'],
                            'SELECT gene_id, reference, citation, topics FROM literature'),
             'protein_properties': ('Protein properties', ['Gene ID', 'Symbol'] + self.protein_columns, None),
+            'paralogs': ('Paralogs', ['Gene ID', 'Symbol', 'Paralog ID', 'Paralog symbol', 'Rank', 'Identity (%)',
+                                      'Similarity (%)', 'Methods'], None),
+            'coexpression': ('Co-expressed genes (SPELL top 100)', ['Gene ID', 'Symbol', 'Rank', 'Partner ID',
+                                                                   'Partner symbol', 'Score'], None),
         }
         self.ANNOTATIONS.update({k: v for k, v in extra.items() if k in self.tables})
 
@@ -258,11 +280,16 @@ class Instance:
 
     def search_terms(self, kind, query):
         """Terms of this kind with annotated genes whose ID or name matches the query: exact ID or name first,
-        then names starting with it, then names containing every word; at most MAX_TERM_HITS."""
-        sets = self.sets[kind]
+        then names starting with it, then names containing every word; at most MAX_TERM_HITS. Papers are found by
+        PubMed ID or by words of their citation, co-expressed genes by the gene's name."""
         q = (query or '').strip().lower()
         if not q:
             return []
+        if kind == 'paper':
+            return self._search_papers(q)
+        if kind == 'coexpression':
+            return self._search_coexpression(query.strip())
+        sets = self.sets[kind]
         words = q.split()
         hits = []
         for t, genes in sets.term_genes.items():
@@ -290,10 +317,53 @@ class Instance:
                     todo.append(c)
         return out
 
-    def term_genes(self, kind, term, descendants=True, evidence=None, orthology=True):
+    def _search_papers(self, q):
+        pmid = re.sub(r'^pmid:\s*', '', q)
+        with self.db() as con:
+            if pmid.isdigit():
+                rows = con.execute('SELECT reference, citation, count(DISTINCT gene_id) FROM literature WHERE '
+                                   'reference = ? GROUP BY reference', ('PMID:' + pmid,)).fetchall()
+            else:
+                where = ' AND '.join(['citation LIKE ?'] * len(q.split()))
+                rows = con.execute('SELECT reference, citation, count(DISTINCT gene_id) AS n FROM literature WHERE %s '
+                                   'GROUP BY reference ORDER BY n DESC LIMIT ?' % where,
+                                   ['%%%s%%' % w for w in q.split()] + [MAX_TERM_HITS]).fetchall()
+        return [{'id': ref, 'name': citation, 'namespace': '', 'genes': n} for ref, citation, n in rows]
+
+    def _search_coexpression(self, q):
+        """Genes with SPELL co-expression results whose name matches (exactly, then by prefix)."""
+        with self.db() as con:
+            ids = [r[0] for r in con.execute('SELECT DISTINCT gene_id FROM names WHERE name = ?', (q.upper(),))]
+            if not ids:
+                ids = [r[0] for r in con.execute("SELECT DISTINCT gene_id FROM names WHERE kind = 'symbol' AND name "
+                                                 'LIKE ? LIMIT 50', (q.upper() + '%',))]
+            have = {r[0] for r in con.execute('SELECT DISTINCT gene_id FROM coexpression WHERE gene_id IN (%s)'
+                                              % ','.join('?' * len(ids)), ids)} if ids else set()
+        ids = sorted(have, key=lambda g: (self.genes[g]['symbol'].upper() != q.upper(), self.genes[g]['symbol']))
+        return [{'id': g, 'name': self.genes[g]['symbol'], 'namespace': self.genes[g]['name'] or '', 'genes': 100}
+                for g in ids[:MAX_TERM_HITS]]
+
+    def term_genes(self, kind, term, descendants=True, evidence=None, orthology=True, top=25):
         """Genes annotated to a term (and, with descendants, to its more specific terms). For GO, evidence limits
         the annotations to some GO_EVIDENCE groups; for disease, orthology=False leaves out associations inferred
         via orthology. NOT annotations never count."""
+        if kind == 'coexpression':           # the gene and its top co-expressed genes, best first
+            if term not in self.genes:
+                raise ValueError('unknown gene %s' % term)
+            with self.db() as con:
+                partners = [r[0] for r in con.execute('SELECT partner_id FROM coexpression WHERE gene_id = ? AND '
+                                                      'rank <= ? ORDER BY rank', (term, top))]
+            return {'term': {'id': term, 'name': self.genes[term]['symbol']}, 'kind': kind, 'descendants': False,
+                    'genes': [self.brief(g) for g in [term] + partners]}
+        if kind == 'paper':
+            with self.db() as con:
+                rows = con.execute('SELECT DISTINCT gene_id, citation FROM literature WHERE reference = ?',
+                                   (term,)).fetchall()
+            if not rows:
+                raise ValueError('unknown paper %s' % term)
+            ordered = sorted({g for g, _ in rows}, key=lambda g: self.genes[g]['symbol'].upper())
+            return {'term': {'id': term, 'name': rows[0][1]}, 'kind': kind, 'descendants': False,
+                    'genes': [self.brief(g) for g in ordered]}
         if term not in self.terms:
             raise ValueError('unknown term %s' % term)
         if kind in self.set_kinds:
@@ -353,14 +423,17 @@ class Instance:
                 ('molecular', 'Other molecular interactions', 'Interactions')]
         if 'regulation' in self.tables:
             cols += [('regulators', 'Regulators', 'Biology'), ('targets', 'Regulation targets', 'Biology')]
-        cols += [('set:' + k, SET_KINDS[k][0], 'Biology') for k in ('complex', 'pathway', 'domain')
-                 if k in self.set_kinds]
+        cols += [('set:' + k, SET_KINDS[k][2], 'Biology') for k in self.set_kinds if SET_KINDS[k][2]]
+        if 'coexpression' in self.tables:
+            cols.append(('coexpressed', 'Top co-expressed genes (SPELL)', 'Biology'))
         if 'ptm' in self.tables:
             cols.append(('ptm', 'Post-translational modifications', 'Biology'))
         if 'complementation' in self.tables:
             cols.append(('complementation', 'Functional complementation (human)', 'Biology'))
         if 'literature' in self.tables:
             cols.append(('literature', 'Papers', 'Biology'))
+        if 'paralogs' in self.tables:
+            cols.append(('paralogs', 'Paralogs', 'Orthologs'))
         cols += [('ortholog:' + s, s + ' orthologs', 'Orthologs') for s in self.ortholog_species]
         return cols
 
@@ -454,6 +527,16 @@ class Instance:
                     for r in con.execute('SELECT gene_id, human_gene, direction FROM complementation WHERE gene_id '
                                          'IN (%s)' % q, chunk):
                         add('complementation', r['gene_id'], '%s (%s)' % (r['human_gene'], r['direction']))
+                if 'paralogs' in wanted:
+                    for a, b in con.execute('SELECT gene_id, paralog_id FROM paralogs WHERE gene_id IN (%s) UNION '
+                                            'SELECT paralog_id, gene_id FROM paralogs WHERE paralog_id IN (%s)'
+                                            % (q, q), chunk + chunk):
+                        if a in rows:
+                            add('paralogs', a, name(b))
+                if 'coexpressed' in wanted:
+                    for a, b in con.execute('SELECT gene_id, partner_id FROM coexpression WHERE gene_id IN (%s) AND '
+                                            'rank <= 10 ORDER BY rank' % q, chunk):
+                        add('coexpressed', a, name(b))
                 if 'literature' in wanted:
                     for gid, n in con.execute('SELECT gene_id, count(DISTINCT reference) FROM literature WHERE '
                                               'gene_id IN (%s) GROUP BY gene_id' % q, chunk):
@@ -524,6 +607,19 @@ class Instance:
                     for gid, t in con.execute('SELECT gene_id, term_id FROM gene_sets WHERE kind = ? AND gene_id IN '
                                               '(%s)' % q, [kind] + chunk):
                         out.append([gid, self.genes[gid]['symbol'], t, self.term_name(t)])
+                    continue
+                if kind == 'paralogs':
+                    cols = 'rank, identity, similarity, methods'
+                    for r in con.execute('SELECT gene_id, paralog_id, %s FROM paralogs WHERE gene_id IN (%s) UNION ALL '
+                                         'SELECT paralog_id, gene_id, %s FROM paralogs WHERE paralog_id IN (%s)'
+                                         % (cols, q, cols, q),
+                                         chunk + chunk):
+                        out.append([r[0], self.genes[r[0]]['symbol'], r[1], self.genes[r[1]]['symbol']] + list(r[2:]))
+                    continue
+                if kind == 'coexpression':
+                    for r in con.execute('SELECT gene_id, rank, partner_id, score FROM coexpression WHERE gene_id IN '
+                                         '(%s) ORDER BY gene_id, rank' % q, chunk):
+                        out.append([r[0], self.genes[r[0]]['symbol'], r[1], r[2], self.genes[r[2]]['symbol'], r[3]])
                     continue
                 if kind == 'protein_properties':
                     for gid, props in con.execute('SELECT gene_id, properties FROM protein_properties WHERE gene_id '
@@ -596,6 +692,47 @@ class Instance:
 
     # ----- network
 
+    def _extra_edges(self, con, kinds, members):
+        """{(a, b, kind): edge} among the list genes for co-expression (one gene among the other's top
+        COEXPRESSION_TOP in SPELL), co-cited papers (papers about at most PAPER_MAX_GENES genes) and paralogs."""
+        edges = {}
+        ids = sorted(members)
+        q = ','.join('?' * len(ids))
+        if 'coexpression' in kinds and 'coexpression' in self.tables and ids:
+            for a, b, rank, score in con.execute(
+                    'SELECT gene_id, partner_id, rank, score FROM coexpression WHERE gene_id IN (%s) AND partner_id '
+                    'IN (%s) AND rank <= ?' % (q, q), ids + ids + [COEXPRESSION_TOP]):
+                key = (min(a, b), max(a, b), 'coexpression')
+                best = edges.get(key)
+                if not best or rank < best['rank']:
+                    edges[key] = _pairs_edge(key[0], key[1], 'coexpression', 1, rank=rank, score=score,
+                                             terms=['rank %d in %s\'s SPELL results' % (rank,
+                                                                                    self.genes[a]['symbol'])])
+        if 'shared_paper' in kinds and 'literature' in self.tables and ids:
+            papers = defaultdict(set)
+            for ref, g in con.execute('SELECT reference, gene_id FROM literature WHERE gene_id IN (%s)' % q, ids):
+                papers[ref].add(g)
+            shared = {ref: gs for ref, gs in papers.items() if len(gs) > 1}
+            if shared:
+                refs = list(shared)
+                sizes = dict(con.execute('SELECT reference, count(DISTINCT gene_id) FROM literature WHERE reference '
+                                         'IN (%s) GROUP BY reference' % ','.join('?' * len(refs)), refs))
+                pairs = defaultdict(list)
+                for ref, gs in shared.items():
+                    if sizes.get(ref, 0) <= PAPER_MAX_GENES:
+                        gs = sorted(gs)
+                        for i, a in enumerate(gs):
+                            for b in gs[i + 1:]:
+                                pairs[(a, b)].append(ref)
+                for (a, b), refs_ in pairs.items():
+                    edges[(a, b, 'shared_paper')] = _pairs_edge(a, b, 'shared_paper', len(refs_), terms=refs_[:5])
+        if 'paralog' in kinds and 'paralogs' in self.tables and ids:
+            for a, b, ident in con.execute('SELECT gene_id, paralog_id, identity FROM paralogs WHERE gene_id IN (%s) '
+                                           'AND paralog_id IN (%s)' % (q, q), ids + ids):
+                key = (min(a, b), max(a, b), 'paralog')
+                edges[key] = _pairs_edge(key[0], key[1], 'paralog', 1, terms=['%s%% identity' % ident])
+        return edges
+
     def network(self, ids, kinds=('physical', 'genetic'), min_evidence=1, neighbors=0, max_edges=3000):
         """Nodes are the list genes (plus up to `neighbors` outside genes that connect the most list genes);
         edges join two genes by interaction (one edge per pair and kind, with the number of records and
@@ -649,6 +786,8 @@ class Instance:
                         edges[(a, b, kind)] = {'source': a, 'target': b, 'kind': kind, 'records': e['n'],
                                                'references': len(e['refs']), 'methods': sorted(e['methods'])[:8],
                                                'directed': kind == 'regulation'}
+        with self.db() as con:
+            edges.update(self._extra_edges(con, kinds, members))
         for kind in kinds:
             if kind not in self.shared:
                 continue
@@ -676,6 +815,10 @@ class Instance:
         edge_list = edge_list[:max_edges]
         nodes = [{**self.brief(g), 'in_list': g in members} for g in list(ids) + extra]
         return {'nodes': nodes, 'edges': edge_list, 'edges_cut': cut}
+
+
+def _pairs_edge(a, b, kind, records, **more):
+    return {'source': a, 'target': b, 'kind': kind, 'records': records, 'references': 0, **more}
 
 
 class _Closing:

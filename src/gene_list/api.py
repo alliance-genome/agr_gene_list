@@ -135,12 +135,12 @@ def mod_routes(app, inst):
 
     @app.get(p + '/api/term-genes')
     def term_genes(kind: str, term: str, descendants: bool = True, evidence: str | None = None,
-                   orthology: bool = True):
+                   orthology: bool = True, top: int = Query(25, ge=1, le=100)):
         if kind not in inst.term_kinds:
             raise HTTPException(422, 'unknown kind')
         groups = None if evidence is None else [g for g in evidence.split(',') if g in GO_EVIDENCE]
         try:
-            return inst.term_genes(kind, term, descendants, groups, orthology)
+            return inst.term_genes(kind, term, descendants, groups, orthology, top)
         except ValueError as e:
             raise HTTPException(404, str(e))
 

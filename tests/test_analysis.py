@@ -219,3 +219,16 @@ def test_network_defaults_follow_the_data(inst, monkeypatch):
     monkeypatch.setattr(analysis, 'MIN_DEFAULT_INTERACTIONS', 1)
     again = analysis.Instance(inst.root, inst.cfg)
     assert again.network_defaults == ['physical', 'genetic']
+
+
+def test_paralogs(tmp_path):
+    import json
+    from gene_list import readers
+    path = tmp_path / 'p.json'
+    path.write_text(json.dumps({'data': [
+        {'gene1': 'DRSC:S1', 'gene2': 'DRSC:S2', 'rank': 1, 'identity': 40, 'similarity': 60,
+         'predictionMethodsMatched': ['PANTHER', 'OMA']},
+        {'gene1': 'DRSC:HGNC:5', 'gene2': 'DRSC:HGNC:7', 'rank': 1, 'identity': 30, 'similarity': 50},
+        {'gene1': 'DRSC:S1', 'gene2': 'DRSC:S9', 'rank': 2, 'identity': 1, 'similarity': 2}]}))
+    assert list(readers.read_paralogs(str(path), {'SGD:S1', 'SGD:S2', 'HGNC:5', 'HGNC:7'})) == [
+        ('SGD:S1', 'SGD:S2', 1, 40, 60, 'PANTHER|OMA'), ('HGNC:5', 'HGNC:7', 1, 30, 50, '')]

@@ -27,6 +27,9 @@ CREATE TABLE alleles (gene_id TEXT, allele_id TEXT, symbol TEXT, variant_type TE
 CREATE TABLE build_info (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE gene_sets (kind TEXT, term_id TEXT, gene_id TEXT);
 CREATE TABLE gene_props (gene_id TEXT, prop TEXT, value TEXT);
+CREATE TABLE paralogs (gene_id TEXT, paralog_id TEXT, rank INTEGER, identity INTEGER, similarity INTEGER,
+    methods TEXT);
+CREATE TABLE coexpression (gene_id TEXT, partner_id TEXT, rank INTEGER, score REAL);
 CREATE TABLE regulation (regulator TEXT, target TEXT, assay TEXT, regulator_type TEXT, regulation_of TEXT,
     direction TEXT, happens_during TEXT, strain TEXT, reference TEXT);
 CREATE TABLE ptm (gene_id TEXT, residue TEXT, position TEXT, modification TEXT, psimod TEXT, modifier TEXT,
@@ -48,6 +51,9 @@ CREATE INDEX orthologs_gene ON orthologs (gene_id);
 CREATE INDEX alleles_gene ON alleles (gene_id);
 CREATE INDEX gene_sets_gene ON gene_sets (gene_id);
 CREATE INDEX gene_props_gene ON gene_props (gene_id);
+CREATE INDEX paralogs_gene ON paralogs (gene_id);
+CREATE INDEX paralogs_paralog ON paralogs (paralog_id);
+CREATE INDEX coexpression_gene ON coexpression (gene_id);
 CREATE INDEX regulation_regulator ON regulation (regulator);
 CREATE INDEX regulation_target ON regulation (target);
 CREATE INDEX ptm_gene ON ptm (gene_id);
@@ -177,6 +183,8 @@ def build(release_dir, out_path, cfg, extras_dir=None, log=print):
         load('expression', 6, readers.read_expression(files['EXPRESSION-ALLIANCE'], gene_ids), 'expression')
     if 'ORTHOLOGY-ALLIANCE' in files:
         load('orthologs', 8, readers.read_orthologs(files['ORTHOLOGY-ALLIANCE'], gene_ids), 'orthologs')
+    if 'PARALOGY' in files:
+        load('paralogs', 6, readers.read_paralogs(files['PARALOGY'], gene_ids), 'paralogs')
     if 'GFF' in files:
         load('gene_props', 3, readers.read_gff_properties(files['GFF'], gene_ids), 'GFF gene properties')
     if 'VARIANT-ALLELE' in files:
@@ -235,6 +243,8 @@ def load_extras(con, extras_dir, log=print):
     if 'complementation' in have:
         load('complementation', 7, extras.read_complementation(have['complementation'], gene),
              'functional complementation')
+    if 'coexpression' in have:
+        load('coexpression', 4, extras.read_coexpression(have['coexpression'], gene), 'SPELL co-expression')
     if 'refseq' in have:
         ncbi = {}
         for gid, ids in con.execute("SELECT id, ncbi FROM genes WHERE ncbi <> ''"):

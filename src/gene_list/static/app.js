@@ -7,7 +7,8 @@ const DEFAULT_COLUMNS = ['id', 'symbol', 'name', 'description', 'biotype', 'go_p
 // Network edge colours by kind; the kinds a MOD offers come from its config
 const EDGE_COLORS = { physical: '#1f77b4', genetic: '#2ca02c', molecular: '#17becf', shared_go: '#ff7f0e',
   shared_phenotype: '#9467bd', shared_disease: '#d62728', regulation: '#8c564b', shared_complex: '#e377c2',
-  shared_pathway: '#bcbd22', shared_domain: '#7f7f7f' };
+  shared_pathway: '#bcbd22', shared_domain: '#7f7f7f', coexpression: '#e6a700', shared_paper: '#4c6fa8',
+  paralog: '#0b8a6a' };
 const DATASET_FIELDS = ['title', 'first_author', 'year'];
 
 let cfg = null;
@@ -239,7 +240,7 @@ function buildSourceTabs() {
       if (first) first.click();
     }
   });
-  for (const id of ['#term-descendants', '#term-ortho']) $(id).onchange = countTermGenes;
+  for (const id of ['#term-descendants', '#term-ortho', '#top-n']) $(id).onchange = countTermGenes;
   $('#term-evidence').onchange = countTermGenes;
   $('#term-genes').onclick = analyzeTerm;
 }
@@ -259,10 +260,15 @@ function showSource(name) {
     pathway: 'Pathway (YeastPathways name)',
     regulator: 'Transcriptional regulator (gene name); the list is its targets',
     domain: 'Protein domain (InterPro name or ID)',
+    goslim: 'GO slim term (name or GO ID)',
+    chemical: 'Chemical (in mutant phenotypes, e.g. hydroxyurea)',
+    paper: 'Paper (PubMed ID, or words from the citation such as author and title)',
+    coexpression: 'Gene (its top co-expressed genes in SPELL)',
   }[name] || kind.label;
   $('#term-descendants').parentElement.parentElement.hidden = !['go', 'phenotype', 'disease'].includes(name);
   $('#term-evidence').hidden = name !== 'go';
   $('#term-orthology').hidden = name !== 'disease';
+  $('#term-top').hidden = name !== 'coexpression';
   $('#term-q').value = '';
   $('#term-hits').hidden = true;
   chooseTerm(null);
@@ -303,12 +309,14 @@ function termParams() {
     p.set('evidence', [...$('#term-evidence').querySelectorAll('input:checked')].map((i) => i.value).join(','));
   }
   if (source === 'disease') p.set('orthology', $('#term-ortho').checked);
+  if (source === 'coexpression') p.set('top', $('#top-n').value);
   return p;
 }
 
 function chooseTerm(t) {
   chosenTerm = t;
-  $('#term-chosen').textContent = t ? t.name + (t.id.startsWith('YeastPathways:') ? '' : ` (${t.id})`) : '';
+  $('#term-chosen').textContent = t ? t.name + (/^(YeastPathways|chemical|GO-slim):/.test(t.id) ? '' : ` (${t.id})`)
+    : '';
   $('#term-genes').disabled = !t;
   $('#term-count').textContent = '';
   if (t) countTermGenes();
@@ -352,11 +360,15 @@ async function analyzeTerm() {
   const what = {
     go: 'genes annotated to the GO term', regulator: 'targets of the transcriptional regulator',
     complex: 'subunits of the complex', pathway: 'genes in the pathway', domain: 'genes with the protein domain',
+    goslim: 'genes in the GO slim term', chemical: 'genes with mutant phenotypes involving',
+    paper: 'genes in the Literature Guide for the paper',
   }[kind] || `genes annotated to the ${kindLabel.toLowerCase()}`;
-  const id = termResult.term.id.replace(/^YeastPathways:.*/, '');
-  sourceNote = (total > list.length ? `The first ${list.length} of ${total}` : `${total}`) +
-    ` ${what} ${termResult.term.name}` + (id ? ` (${id})` : '') + (parts.length ? `, ${parts.join('; ')}` : '') +
-    '. You can edit the list and analyze it again.';
+  const id = termResult.term.id.replace(/^(YeastPathways|chemical|GO-slim):.*/, '');
+  const count = total > list.length ? `The first ${list.length} of ${total}` : `${total}`;
+  sourceNote = (kind === 'coexpression'
+    ? `${count} genes: ${termResult.term.name} and its top ${total - 1} co-expressed genes in SPELL`
+    : `${count} ${what} ${termResult.term.name}` + (id ? ` (${id})` : '')) +
+    (parts.length ? `, ${parts.join('; ')}` : '') + '. You can edit the list and analyze it again.';
   analyze();
 }
 

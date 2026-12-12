@@ -14,10 +14,13 @@ def inst(instance_extras):
 
 
 def test_extras_add_categories_terms_and_tables(inst):
-    assert inst.set_kinds == ['regulator', 'complex', 'pathway', 'domain']
-    assert inst.tables == {'regulation', 'ptm', 'literature', 'complementation', 'protein_properties'}
+    assert inst.set_kinds == ['regulator', 'complex', 'pathway', 'domain', 'goslim', 'chemical']
+    assert inst.tables == {'regulation', 'ptm', 'literature', 'complementation', 'protein_properties',
+                           'coexpression'}
     assert list(inst.categories)[-4:] == ['regulator', 'complex', 'pathway', 'domain']
-    assert {'regulation', 'shared_complex', 'shared_pathway', 'shared_domain'} <= set(inst.network_kinds)
+    assert {'regulation', 'shared_complex', 'shared_pathway', 'shared_domain', 'coexpression',
+            'shared_paper'} <= set(inst.network_kinds)
+    assert 'goslim' not in inst.categories and 'chemical' not in inst.categories        # list inputs only
     sym = lambda r: [g['symbol'] for g in r['genes']]   # noqa: E731
     assert sym(inst.term_genes('complex', 'CPX-1')) == ['ATG1', 'ATG13', 'ATG17']    # the small molecule is skipped
     assert sym(inst.term_genes('pathway', 'YeastPathways:actin pathway')) == ['ACT1', 'TUB1']
@@ -36,7 +39,7 @@ def test_extras_in_table_network_and_downloads(inst):
     assert [(e['source'], e['target'], e['directed']) for e in net['edges']] == [('SGD:S4', 'SGD:S1', True)]
     assert inst.network(['SGD:S6', 'SGD:S4'], ['shared_pathway'])['edges'][0]['terms'] == ['actin pathway']
     for kind in ('regulation', 'complex', 'pathway', 'domain', 'ptm', 'literature', 'complementation',
-                 'protein_properties'):
+                 'protein_properties', 'goslim', 'chemical', 'coexpression'):
         _, header, rows = inst.annotations(kind, list(inst.genes))
         assert rows and all(len(r) == len(header) for r in rows), kind
     assert inst.annotations('protein_properties', ['SGD:S1'])[2] == [['SGD:S1', 'ATG1', '101707.3', '6.61']]
@@ -154,3 +157,28 @@ def test_readers_for_refseq_variants_and_gff(tmp_path):
 
 def test_regulation_is_drawn_by_default(inst):
     assert inst.network_defaults == ['regulation']                # few interactions, but SGD's regulation data
+
+
+def test_goslim_chemical_paper_and_coexpression_inputs(inst):
+    sym = lambda r: [g['symbol'] for g in r['genes']]   # noqa: E731
+    assert sym(inst.term_genes('goslim', 'GO:0006914')) == ['ATG1', 'ATG13']
+    assert inst.search_terms('goslim', 'other')[0]['id'] == 'GO-slim:other'      # slim terms without a GO ID
+    chem = inst.search_terms('chemical', 'hydroxy')[0]
+    assert chem['id'] == 'chemical:hydroxyurea' and chem['genes'] == 2           # the amount is dropped
+    assert inst.search_terms('chemical', 'caffeine')[0]['genes'] == 1
+    assert inst.search_terms('paper', 'PMID:4') == inst.search_terms('paper', '4') == [
+        {'id': 'PMID:4', 'name': 'Smith (2000) A paper', 'namespace': '', 'genes': 1}]
+    assert inst.search_terms('paper', 'smith paper')[0]['id'] == 'PMID:4'
+    assert sym(inst.term_genes('paper', 'PMID:4')) == ['ATG1']
+    hit = inst.search_terms('coexpression', 'atg1')[0]
+    assert hit['id'] == 'SGD:S1'
+    assert sym(inst.term_genes('coexpression', 'SGD:S1', top=2)) == ['ATG1', 'ATG13', 'ATG17']   # by rank
+    row = inst.gene_table(['SGD:S1'], ['coexpressed', 'set:goslim', 'set:chemical'])[0]
+    assert row == {'coexpressed': 'ATG13 | ATG17 | ACT1', 'set:goslim': 'autophagy',
+                   'set:chemical': 'hydroxyurea | caffeine'}
+
+
+def test_coexpression_and_paper_edges(inst):
+    net = inst.network(['SGD:S1', 'SGD:S2', 'SGD:S4'], ['coexpression'])
+    assert sorted((e['source'], e['target'], e['rank']) for e in net['edges']) == [
+        ('SGD:S1', 'SGD:S2', 1), ('SGD:S1', 'SGD:S4', 3)]        # the pair once, at its best rank

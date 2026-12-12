@@ -86,6 +86,25 @@ def read_gff_properties(path, gene_ids):
                     yield g, 'wormpep', a['wormpep']
 
 
+def read_paralogs(path, gene_ids):
+    """Paralog pairs from an Alliance PARALOGY file: (gene id, paralog id, rank, identity, similarity, methods).
+    The files give gene IDs with a DRSC: prefix (DRSC:S000028519, DRSC:FBgn...); the MOD prefix is put back by
+    matching the local ID to the MOD's genes."""
+    by_local = {g.split(':', 1)[1]: g for g in gene_ids}
+
+    def gene(ident):
+        ident = re.sub(r'^DRSC:', '', ident)       # DRSC:HGNC:5 -> HGNC:5; DRSC:S000028519 -> S000028519
+        return ident if ident in gene_ids else by_local.get(ident)
+
+    with opener(path) as fh:
+        data = json.load(fh)['data']
+    for r in data:
+        a, b = gene(r['gene1']), gene(r['gene2'])
+        if a and b and a != b:
+            yield a, b, r.get('rank'), r.get('identity'), r.get('similarity'), \
+                '|'.join(r.get('predictionMethodsMatched', []))
+
+
 def read_descriptions(path):
     """{gene id: automated description} from GENE-DESCRIPTION-TSV."""
     out = {}
