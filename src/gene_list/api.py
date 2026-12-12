@@ -108,7 +108,9 @@ def mod_routes(app, inst):
 
     @app.get(p + '/api/config')
     def get_config():
+        logo, homepage = MOD_BRANDING.get(inst.key, (None, None))
         return {'key': inst.key, 'name': mod['name'], 'title': mod['title'], 'species': mod['species'],
+                'logo': mod.get('logo', logo), 'homepage': mod.get('homepage', homepage),
                 'example': mod.get('example', ''), 'release': inst.info.get('release'),
                 'built': inst.info.get('built'), 'columns': inst.columns(), 'annotation_types': inst.annotation_types(),
                 'categories': [{'key': k, 'label': v} for k, v in inst.categories.items()],
@@ -251,6 +253,18 @@ def mod_routes(app, inst):
     def page_redirect():
         return Response(status_code=308, headers={'Location': p + '/'})
 
+
+# The MOD logos in the Alliance masthead (static/img) and the MODs' home pages; [mod] logo and homepage override
+MOD_BRANDING = {
+    'sgd': ('alliance_logo_sgd.png', 'https://www.yeastgenome.org'),
+    'wb': ('alliance_logo_wormbase.png', 'https://wormbase.org'),
+    'mgi': (None, 'https://www.informatics.jax.org'),
+    'rgd': (None, 'https://rgd.mcw.edu'),
+    'zfin': (None, 'https://zfin.org'),
+    'fb': (None, 'https://flybase.org'),
+    'xbxl': (None, 'https://www.xenbase.org'),
+    'xbxt': (None, 'https://www.xenbase.org'),
+}
 
 # The landing page lists the MODs in this order (others after them, by name)
 MOD_ORDER = ['sgd', 'wb', 'mgi', 'rgd', 'zfin', 'fb', 'xbxl', 'xbxt', 'human']

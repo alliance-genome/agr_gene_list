@@ -90,13 +90,12 @@ const fmtP = (p) => (p < 0.001 ? p.toExponential(1) : p.toPrecision(2));
 async function init() {
   cfg = await json('config');
   document.title = cfg.title;
-  $('#title').textContent = cfg.title;
-  $('#heading').textContent = cfg.title;
+  allianceTheme({ base: '../', title: cfg.title, logo: cfg.logo, homepage: cfg.homepage, release: cfg.release,
+    crumbs: [{ text: 'Gene List Analysis', href: '../' }, { text: cfg.species }] });
   $('#release').textContent = `Data: Alliance release ${cfg.release} (${cfg.species}).`;
   $('#gene-count').textContent = cfg.gene_count.toLocaleString();
   $('#footer').textContent = `Built ${cfg.built} from Alliance release ${cfg.release}. ` +
     'Gene List Analysis combines SGD\'s Gene List Analysis and WormBase SimpleMine.';
-  $('#mods').append(el('a', { href: '../' }, 'All species'));
   buildSourceTabs();
   buildColumnPicker();
   buildCategoryPicker();

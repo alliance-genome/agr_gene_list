@@ -4,22 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gene List Analysis</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&display=swap">
 <link rel="stylesheet" href="../static/style.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js" defer></script>
 <script src="../static/vendor/ag-grid-community.min.js"
         onerror="document.write('<script src=&quot;https://cdn.jsdelivr.net/npm/ag-grid-community@36.3.0/dist/ag-grid-community.min.js&quot;><\/script>')"></script>
+<script src="../static/branding.js" defer></script>
 <script src="../static/app.js" defer></script>
 </head>
 <body>
-<header class="top">
-  <div class="wrap">
-    <a class="brand" href="./"><span id="title">Gene List Analysis</span></a>
-    <nav id="mods"></nav>
-  </div>
-</header>
 <main class="wrap">
   <section class="card" id="input">
-    <h1 id="heading">Gene List Analysis</h1>
     <p class="lead">Paste or upload a list of genes to see their annotations, enriched terms, how they are
       connected and how they are expressed. <span id="release"></span></p>
     <div class="input-grid">
