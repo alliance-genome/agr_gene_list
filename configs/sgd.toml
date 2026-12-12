@@ -27,3 +27,15 @@ go = "GO"
 disease = "DOID"
 feature_type = "SO"
 phenotype = "APO"
+
+# SGD download files with data the Alliance files don't have (updated weekly; see gene_list.extras)
+[extra_files]
+base = "https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/"
+regulation = "literature/regulation.tab"
+complex = "literature/molecularComplexes.tab"
+pathway = "literature/biochemical_pathways.tab"
+domain = "calculated_protein_info/domains/domains.tab"
+ptm = "literature/posttranslational_modifications.tab"
+literature = "literature/gene_literature.tab"
+complementation = "literature/functional_complementation.tab"
+protein_properties = "calculated_protein_info/protein_properties.tab"

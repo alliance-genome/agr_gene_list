@@ -1,4 +1,5 @@
 """Queries over one build: resolve identifiers, per-gene tables, annotation downloads, enrichment and networks."""
+import json
 import math
 import os
 import re
@@ -14,6 +15,13 @@ NAME_RANK = {'id': 0, 'symbol': 1, 'systematic': 2, 'secondary': 3, 'ncbi': 4, '
 GO_ASPECTS = {'go_process': ('P', 'GO biological process'), 'go_function': ('F', 'GO molecular function'),
               'go_component': ('C', 'GO cellular component')}
 CATEGORIES = {**{k: v[1] for k, v in GO_ASPECTS.items()}, 'phenotype': 'Phenotype', 'disease': 'Human disease'}
+# Gene sets from a MOD's extra files (gene_sets table): enrichment label, term input label, shared-term network
+SET_KINDS = {
+    'regulator': ('Transcriptional regulators', 'Regulator targets', None),
+    'complex': ('Macromolecular complexes', 'Complex', ('shared_complex', 'Same complex', 200, 1)),
+    'pathway': ('Pathways', 'Pathway', ('shared_pathway', 'Same pathway', 100, 1)),
+    'domain': ('Protein domains (InterPro)', 'Protein domain', ('shared_domain', 'Shared protein domains', 50, 1)),
+}
 # Shared-term networks count only terms specific enough to mean something
 SHARED = {'shared_go': ('go', 100, 2), 'shared_phenotype': ('phenotype', 100, 2), 'shared_disease': ('disease', 50, 1)}
 # Starting a list from a term: the annotation kinds and GO evidence groups that can be chosen
@@ -113,6 +121,55 @@ class Instance:
             for g, ts in go[a].items():
                 all_go[g] |= ts
         self.sets['go'] = TermSets(all_go, anc)
+        # gene sets from the MOD's extra files: no hierarchy, so each gene counts for its own terms only
+        # (builds made before extra files were supported have none of these tables)
+        with self.db() as con:
+            present = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            members = defaultdict(lambda: defaultdict(set))
+            if 'gene_sets' in present:
+                for kind, t, g in con.execute('SELECT kind, term_id, gene_id FROM gene_sets'):
+                    members[kind][g].add(t)
+            self.tables = {t for t in ('regulation', 'ptm', 'literature', 'complementation', 'protein_properties')
+                           if t in present and con.execute('SELECT 1 FROM %s LIMIT 1' % t).fetchone()}
+            self.protein_columns = json.loads(self.info.get('protein_property_columns') or '[]')
+        self.set_kinds = [k for k in SET_KINDS if members.get(k)]
+        for kind in self.set_kinds:
+            self.sets[kind] = TermSets(members[kind], {})
+        self.categories = {**CATEGORIES, **{k: SET_KINDS[k][0] for k in self.set_kinds}}
+        self.term_kinds = {**TERM_KINDS, **{k: SET_KINDS[k][1] for k in self.set_kinds}}
+        self.shared = dict(SHARED)
+        for k in self.set_kinds:
+            if SET_KINDS[k][2]:
+                key, _, max_genes, min_shared = SET_KINDS[k][2]
+                self.shared[key] = (k, max_genes, min_shared)
+        labels = {'physical': 'Protein-protein interactions', 'genetic': 'Genetic interactions',
+                  'molecular': 'Other molecular interactions', 'shared_go': 'Shared GO terms',
+                  'shared_phenotype': 'Shared phenotypes', 'shared_disease': 'Shared diseases'}
+        if 'regulation' in self.tables:
+            labels['regulation'] = 'Regulation (regulator to target)'
+        labels.update({SET_KINDS[k][2][0]: SET_KINDS[k][2][1] for k in self.set_kinds if SET_KINDS[k][2]})
+        self.network_kinds = labels
+        self.ANNOTATIONS = dict(Instance.ANNOTATIONS)
+        if 'regulation' in self.tables:
+            self.ANNOTATIONS['regulation'] = ('Regulation', [
+                'Gene ID', 'Symbol', 'Role', 'Partner ID', 'Partner symbol', 'Assay', 'Regulator type', 'Regulation of',
+                'Direction', 'Happens during', 'Strain', 'Reference'], None)
+        for k in self.set_kinds:
+            if k != 'regulator':
+                self.ANNOTATIONS[k] = (SET_KINDS[k][0], ['Gene ID', 'Symbol', 'Term ID', 'Term'], None)
+        extra = {
+            'ptm': ('Post-translational modifications', ['Gene ID', 'Symbol', 'Residue', 'Position', 'Modification',
+                                                         'PSI-MOD ID', 'Modifier', 'Strain', 'Reference'],
+                    'SELECT gene_id, residue, position, modification, psimod, modifier, strain, reference FROM ptm'),
+            'complementation': ('Functional complementation', ['Gene ID', 'Symbol', 'Human gene', 'HGNC ID',
+                                                               'Direction', 'Reference', 'Source', 'Note'],
+                                'SELECT gene_id, human_gene, hgnc, direction, reference, source, note '
+                                'FROM complementation'),
+            'literature': ('Literature', ['Gene ID', 'Symbol', 'Reference', 'Citation', 'Topics'],
+                           'SELECT gene_id, reference, citation, topics FROM literature'),
+            'protein_properties': ('Protein properties', ['Gene ID', 'Symbol'] + self.protein_columns, None),
+        }
+        self.ANNOTATIONS.update({k: v for k, v in extra.items() if k in self.tables})
 
     def db(self):
         con = sqlite3.connect('file:%s?mode=ro' % self.db_path, uri=True, check_same_thread=False)
@@ -203,6 +260,10 @@ class Instance:
         via orthology. NOT annotations never count."""
         if term not in self.terms:
             raise ValueError('unknown term %s' % term)
+        if kind in self.set_kinds:
+            ordered = sorted(self.sets[kind].term_genes.get(term, ()), key=lambda g: self.genes[g]['symbol'].upper())
+            return {'term': {'id': term, 'name': self.term_name(term)}, 'kind': kind, 'descendants': False,
+                    'genes': [self.brief(g) for g in ordered]}
         terms = sorted(self.descendants(term) if descendants else {term})
         genes = set()
         with self.db() as con:
@@ -249,6 +310,16 @@ class Instance:
                 ('genetic', 'Genetic interactions', 'Interactions'), ('physical', 'Protein-protein interactions',
                                                                       'Interactions'),
                 ('molecular', 'Other molecular interactions', 'Interactions')]
+        if 'regulation' in self.tables:
+            cols += [('regulators', 'Regulators', 'Biology'), ('targets', 'Regulation targets', 'Biology')]
+        cols += [('set:' + k, SET_KINDS[k][0], 'Biology') for k in ('complex', 'pathway', 'domain')
+                 if k in self.set_kinds]
+        if 'ptm' in self.tables:
+            cols.append(('ptm', 'Post-translational modifications', 'Biology'))
+        if 'complementation' in self.tables:
+            cols.append(('complementation', 'Functional complementation (human)', 'Biology'))
+        if 'literature' in self.tables:
+            cols.append(('literature', 'Papers', 'Biology'))
         cols += [('ortholog:' + s, s + ' orthologs', 'Orthologs') for s in self.ortholog_species]
         return cols
 
@@ -307,6 +378,32 @@ class Instance:
                     for r in con.execute('SELECT gene_id, symbol, species, best FROM orthologs WHERE gene_id IN (%s) '
                                          'ORDER BY matched DESC' % q, chunk):
                         add('ortholog:' + r['species'], r['gene_id'], r['symbol'])
+                if wanted & {'regulators', 'targets'}:
+                    for reg, tgt in con.execute(
+                            'SELECT DISTINCT regulator, target FROM regulation WHERE target IN (%s) UNION '
+                            'SELECT DISTINCT regulator, target FROM regulation WHERE regulator IN (%s)' % (q, q),
+                            chunk + chunk):
+                        if tgt in rows:
+                            add('regulators', tgt, self.genes[reg]['symbol'])
+                        if reg in rows:
+                            add('targets', reg, self.genes[tgt]['symbol'])
+                for kind in self.set_kinds:
+                    if 'set:' + kind in wanted:
+                        for gid, t in con.execute('SELECT gene_id, term_id FROM gene_sets WHERE kind = ? AND '
+                                                  'gene_id IN (%s)' % q, [kind] + chunk):
+                            add('set:' + kind, gid, self.term_name(t))
+                if 'ptm' in wanted:
+                    for r in con.execute('SELECT gene_id, residue, position, modification FROM ptm WHERE gene_id '
+                                         'IN (%s)' % q, chunk):
+                        add('ptm', r['gene_id'], '%s%s %s' % (r['residue'], r['position'], r['modification']))
+                if 'complementation' in wanted:
+                    for r in con.execute('SELECT gene_id, human_gene, direction FROM complementation WHERE gene_id '
+                                         'IN (%s)' % q, chunk):
+                        add('complementation', r['gene_id'], '%s (%s)' % (r['human_gene'], r['direction']))
+                if 'literature' in wanted:
+                    for gid, n in con.execute('SELECT gene_id, count(DISTINCT reference) FROM literature WHERE '
+                                              'gene_id IN (%s) GROUP BY gene_id' % q, chunk):
+                        add('literature', gid, str(n))
                 for col, by_gene in multi.items():
                     for gid, values in by_gene.items():
                         rows[gid][col] = ' | '.join(values)
@@ -359,6 +456,27 @@ class Instance:
                     for r in cur:
                         out.append([r[0], self.genes[r[0]]['symbol'], r[1], self.genes[r[1]]['symbol']] + list(r[2:]))
                     continue
+                if kind == 'regulation':
+                    cols = 'assay, regulator_type, regulation_of, direction, happens_during, strain, reference'
+                    cur = con.execute(
+                        "SELECT regulator, 'regulator', target, %s FROM regulation WHERE regulator IN (%s) UNION ALL "
+                        "SELECT target, 'target', regulator, %s FROM regulation WHERE target IN (%s)"
+                        % (cols, q, cols, q), chunk + chunk)
+                    for r in cur:
+                        out.append([r[0], self.genes[r[0]]['symbol'], r[1], r[2], self.genes[r[2]]['symbol']] +
+                                   list(r[3:]))
+                    continue
+                if kind in self.set_kinds:
+                    for gid, t in con.execute('SELECT gene_id, term_id FROM gene_sets WHERE kind = ? AND gene_id IN '
+                                              '(%s)' % q, [kind] + chunk):
+                        out.append([gid, self.genes[gid]['symbol'], t, self.term_name(t)])
+                    continue
+                if kind == 'protein_properties':
+                    for gid, props in con.execute('SELECT gene_id, properties FROM protein_properties WHERE gene_id '
+                                                  'IN (%s)' % q, chunk):
+                        props = json.loads(props)
+                        out.append([gid, self.genes[gid]['symbol']] + [props.get(c, '') for c in self.protein_columns])
+                    continue
                 for r in con.execute(sql + ' WHERE gene_id IN (%s)' % q, chunk):
                     r = list(r)
                     gid = r[0]
@@ -383,7 +501,7 @@ class Instance:
         bg = sets.background if background is None else sets.background & set(background)
         listed = [g for g in ids if g in bg]
         M, N = len(bg), len(listed)
-        result = {'category': category, 'label': CATEGORIES[category], 'list_size': len(ids), 'annotated': N,
+        result = {'category': category, 'label': self.categories[category], 'list_size': len(ids), 'annotated': N,
                   'background': M, 'terms': [], 'tested': 0}
         if N == 0:
             return result
@@ -427,29 +545,39 @@ class Instance:
     def network(self, ids, kinds=('physical', 'genetic'), min_evidence=1, neighbors=0, max_edges=3000):
         """Nodes are the list genes (plus up to `neighbors` outside genes that connect the most list genes);
         edges join two genes by interaction (one edge per pair and kind, with the number of records and
-        references) or by shared specific terms (shared_go, shared_phenotype, shared_disease)."""
+        references), by regulation (regulator to target) or by shared specific terms (self.shared)."""
         members = set(ids)
         edges = {}
         inter = [k for k in kinds if k in ('physical', 'genetic', 'molecular')]
+        regulation = 'regulation' in kinds and 'regulation' in self.tables
         extra = []
         with self.db() as con:
-            if inter:
+            if inter or regulation:
                 kq = ','.join('?' * len(inter))
                 pairs = defaultdict(lambda: {'n': 0, 'refs': set(), 'methods': set()})
+
+                def add(key, method, ref):
+                    e = pairs[key]
+                    e['n'] += 1
+                    if ref:
+                        e['refs'].add(ref)
+                    if method:
+                        e['methods'].add(method)
+
                 for chunk in _chunks(list(members), 400):
                     q = ','.join('?' * len(chunk))
-                    for a, b, kind, method, ref in con.execute(
-                            'SELECT gene_a, gene_b, kind, method, reference FROM interactions WHERE kind IN (%s) AND '
-                            '(gene_a IN (%s) OR gene_b IN (%s))' % (kq, q, q), inter + chunk + chunk):
-                        if a == b:
-                            continue
-                        key = (min(a, b), max(a, b), kind)
-                        e = pairs[key]
-                        e['n'] += 1
-                        if ref:
-                            e['refs'].add(ref)
-                        if method:
-                            e['methods'].add(method)
+                    if inter:
+                        for a, b, kind, method, ref in con.execute(
+                                'SELECT gene_a, gene_b, kind, method, reference FROM interactions WHERE kind IN (%s) '
+                                'AND (gene_a IN (%s) OR gene_b IN (%s))' % (kq, q, q), inter + chunk + chunk):
+                            if a != b:
+                                add((min(a, b), max(a, b), kind), method, ref)
+                    if regulation:           # directed: the key keeps regulator first
+                        for a, b, method, ref in con.execute(
+                                'SELECT regulator, target, assay, reference FROM regulation WHERE regulator IN (%s) '
+                                'OR target IN (%s)' % (q, q), chunk + chunk):
+                            if a != b:
+                                add((a, b, 'regulation'), method, ref)
                 if neighbors:
                     links = defaultdict(set)
                     for (a, b, kind), e in pairs.items():
@@ -465,11 +593,12 @@ class Instance:
                     if a in shown and b in shown and (a in members or b in members) and \
                             max(1, len(e['refs'])) >= min_evidence:
                         edges[(a, b, kind)] = {'source': a, 'target': b, 'kind': kind, 'records': e['n'],
-                                               'references': len(e['refs']), 'methods': sorted(e['methods'])[:8]}
+                                               'references': len(e['refs']), 'methods': sorted(e['methods'])[:8],
+                                               'directed': kind == 'regulation'}
         for kind in kinds:
-            if kind not in SHARED:
+            if kind not in self.shared:
                 continue
-            set_key, max_genes, min_shared = SHARED[kind]
+            set_key, max_genes, min_shared = self.shared[kind]
             sets = self.sets[set_key]
             specific = defaultdict(set)
             for g in members:

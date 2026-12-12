@@ -1,0 +1,173 @@
+"""MOD download files with data the Alliance files don't carry (for SGD: regulation, complexes, pathways, protein
+domains, PTMs, literature, functional complementation and protein properties).
+
+The config's [extra_files] maps a kind to a URL (relative URLs are joined to its `base`). fetch_extras() keeps
+them in raw/extras/ with manifest.json (ETag and Last-Modified of each file); a file is downloaded again only when
+its ETag changes. These files change
+weekly, more often than Alliance releases.
+"""
+import json
+import os
+import re
+import urllib.request
+
+from .fetch import TIMEOUT, download
+
+# The extra kinds a build knows how to read; each kind's reader is below
+KINDS = ('regulation', 'complex', 'pathway', 'domain', 'ptm', 'literature', 'complementation', 'protein_properties')
+
+
+def _head(url):
+    req = urllib.request.Request(url, method='HEAD')
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+        return {'etag': resp.headers.get('ETag'), 'last_modified': resp.headers.get('Last-Modified')}
+
+
+def fetch_extras(raw_dir, cfg, log=print):
+    """Download changed extra files into raw_dir/extras/; return (directory, whether anything changed)."""
+    wanted = dict(cfg.get('extra_files', {}))
+    base = wanted.pop('base', '')
+    wanted = {k: v if re.match(r'https?://', v) else base + v for k, v in wanted.items()}
+    out_dir = os.path.join(raw_dir, 'extras')
+    if not wanted:
+        return None, False
+    unknown = sorted(set(wanted) - set(KINDS))
+    if unknown:
+        raise ValueError('[extra_files] has unknown kinds: %s' % ', '.join(unknown))
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, 'manifest.json')
+    old = json.load(open(path)) if os.path.exists(path) else {}
+    manifest, changed = {}, False
+    for kind, url in sorted(wanted.items()):
+        target = os.path.join(out_dir, kind + '.tab')
+        head = _head(url)
+        prev = old.get(kind, {})
+        if os.path.exists(target) and prev.get('url') == url and head['etag'] and prev.get('etag') == head['etag']:
+            log('  have %s' % kind)
+        else:
+            log('  downloading %s' % url)
+            download(url, target)
+            changed = True
+        manifest[kind] = {'url': url, 'file': kind + '.tab', **head}
+    if set(manifest) != set(old):
+        changed = True
+    with open(path, 'w') as fh:
+        json.dump(manifest, fh, indent=1)
+    return out_dir, changed
+
+
+def load_manifest(raw_dir):
+    path = os.path.join(raw_dir, 'extras', 'manifest.json')
+    return json.load(open(path)) if os.path.exists(path) else {}
+
+
+def _rows(path, skip_header=None):
+    """Tab-separated rows; a first row starting with skip_header is a header and skipped."""
+    with open(path, encoding='utf-8', errors='replace') as fh:
+        for i, line in enumerate(fh):
+            if not line.strip():
+                continue
+            cells = line.rstrip('\n').split('\t')
+            if i == 0 and skip_header and cells[0] == skip_header:
+                continue
+            yield cells
+
+
+def _cell(cells, i):
+    return cells[i].strip() if len(cells) > i else ''
+
+
+def read_regulation(path, gene):
+    """(regulator, target, assay, regulator type, regulation of, direction, happens during, strain, reference)"""
+    for c in _rows(path):
+        reg, tgt = gene(c[1], c[0]), gene(_cell(c, 3), _cell(c, 2))
+        if reg and tgt:
+            yield (reg, tgt) + tuple(_cell(c, i) for i in range(4, 11))
+
+
+def read_complexes(path, gene):
+    """Gene sets: (complex ID, complex name, gene id). Subunits that aren't genes (small molecules) are skipped."""
+    for c in _rows(path):
+        cpx, name = _cell(c, 1), _cell(c, 2)
+        for sub in set(_cell(c, 7).split('|')):
+            g = gene(sub, sub)
+            if cpx and g:
+                yield cpx, name, g
+
+
+def read_pathways(path, gene):
+    """Gene sets: (pathway ID, pathway name, gene id); YeastPathways names serve as IDs."""
+    seen = set()
+    for c in _rows(path):
+        name, g = _cell(c, 0), gene(_cell(c, 3), _cell(c, 3))
+        if name and g and (name, g) not in seen:
+            seen.add((name, g))
+            yield 'YeastPathways:' + name, name, g
+
+
+def read_domains(path, gene):
+    """Gene sets: (InterPro ID, InterPro name, gene id), from InterProScan matches with an InterPro entry."""
+    seen = set()
+    for c in _rows(path):
+        ipr, g = _cell(c, 11), gene(_cell(c, 0), _cell(c, 0))
+        if g and ipr.startswith('IPR') and (ipr, g) not in seen:
+            seen.add((ipr, g))
+            yield ipr, _cell(c, 12), g
+
+
+def read_ptms(path, gene):
+    """(gene, residue, position, modification, PSI-MOD ID, modifier, strain, reference)"""
+    for c in _rows(path, skip_header='SGDID'):
+        g = gene(_cell(c, 1), _cell(c, 2), _cell(c, 0))
+        if g:
+            yield (g, _cell(c, 3), _cell(c, 4), _cell(c, 5), _cell(c, 6), _cell(c, 8) or _cell(c, 7), _cell(c, 9),
+                   _cell(c, 10))
+
+
+def read_literature(path, gene):
+    """(gene, reference, citation, topics)"""
+    for c in _rows(path):
+        g = gene(_cell(c, 3), _cell(c, 2), _cell(c, 5))
+        if g:
+            yield g, _cell(c, 0), _cell(c, 1), _cell(c, 4).replace('|', '; ')
+
+
+def read_complementation(path, gene):
+    """(gene, human gene, HGNC ID, direction, reference, source, note)"""
+    for c in _rows(path, skip_header='Systematic name'):
+        g = gene(_cell(c, 0), _cell(c, 1))
+        if g:
+            yield (g,) + tuple(_cell(c, i) for i in range(2, 8))
+
+
+def read_protein_properties(path, gene):
+    """(gene, JSON of the properties by column name) and the column names."""
+    rows = _rows(path)
+    header = next(rows)
+    out = []
+    for c in rows:
+        g = gene(c[0], c[0])
+        if g:
+            out.append((g, json.dumps(dict(zip(header[1:], c[1:])))))
+    return header[1:], out
+
+
+SET_READERS = {'complex': read_complexes, 'pathway': read_pathways, 'domain': read_domains}
+
+
+def gene_finder(con):
+    """gene(*names) -> gene id from the first name that matches a gene's ID, systematic name or symbol."""
+    names = {}
+    for name, gid, kind in con.execute("SELECT name, gene_id, kind FROM names WHERE kind IN ('id', 'systematic', "
+                                       "'symbol')"):
+        names.setdefault(name, gid)
+
+    def gene(*candidates):
+        for n in candidates:
+            n = (n or '').strip().upper()
+            if n:
+                g = names.get(n) or names.get(re.sub(r'^SGD:', '', n))
+                if g:
+                    return g
+        return None
+    return gene

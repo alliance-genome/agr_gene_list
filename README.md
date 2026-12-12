@@ -41,6 +41,23 @@ SPELL.
 | Alleles and variants | VARIANT-ALLELE / taxon |
 | Feature types | ONTOLOGY / SO |
 
+A MOD can add its own download files under `[extra_files]` in `mod.toml` (see `gene_list/extras.py`). SGD adds
+these from sgd-archive.yeastgenome.org, updated weekly:
+
+| Data | SGD file | Used for |
+|---|---|---|
+| Transcriptional regulation | literature/regulation.tab | regulator enrichment and input, regulation network, gene table, download |
+| Complexes (Complex Portal) | literature/molecularComplexes.tab | enrichment, input, shared-complex network, gene table, download |
+| Pathways (YeastPathways) | literature/biochemical_pathways.tab | enrichment, input, shared-pathway network, gene table, download |
+| Protein domains (InterPro) | calculated_protein_info/domains/domains.tab | enrichment, input, shared-domain network, gene table, download |
+| Post-translational modifications | literature/posttranslational_modifications.tab | gene table, download |
+| Literature Guide | literature/gene_literature.tab | paper counts in the gene table, download |
+| Functional complementation | literature/functional_complementation.tab | gene table, download |
+| Protein properties | calculated_protein_info/protein_properties.tab | download |
+
+`gene-list update` downloads an extra file again only when its ETag changes, and rebuilds when the Alliance
+release or any extra file changed.
+
 ## Running it
 
 ```sh

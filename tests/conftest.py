@@ -228,3 +228,45 @@ def instance(tmp_path):
     p = config.paths(root)
     build.build_instance(p, config.load(root), config.latest_release(p['raw']), log=lambda *a: None)
     return root
+
+
+def write_extras(raw):
+    """Small SGD extra files for the toy genes, with the manifest fetch_extras() writes."""
+    d = os.path.join(raw, 'extras')
+    os.makedirs(d, exist_ok=True)
+    files = {
+        'regulation': 'GCN4X\tYFL039C\tATG1\tYGL180W\tChIP\ttranscription factor\ttranscription\tpositive\t\tS288C\t'
+                      'PMID:9\nACT1\tYFL039C\tATG13\tYPR185W\tChIP\ttranscription factor\ttranscription\t\t\t\tPMID:8\n'
+                      'NOPE\tYXX000W\tATG1\tYGL180W\tChIP\t\t\t\t\t\tPMID:7\n',
+        'complex': 'EBI-1\tCPX-1\tAtg1 complex\tATG1:ATG13\tS9\t\t\tATG1|ATG13|ATG17|CHEBI:1\t1|1|1|1\tPMID:1\n'
+                   'EBI-2\tCPX-2\tTubulin\tTUB1:TUB2\tS10\t\t\tTUB1|TUB2\t1|1\tPMID:1\n',
+        'pathway': 'actin pathway\tenzyme\t1.1.1.1\tACT1\tPMID:2\nactin pathway\tenzyme 2\t\tTUB1\tPMID:2\n'
+                   'actin pathway\tenzyme 3\t\t\tPMID:2\n',
+        'domain': 'YGL180W\tX\t1\tPfam\tPF1\tkinase\t1\t10\t0\tT\tdate\tIPR000719\tProtein kinase domain\t\n'
+                  'YBR160W\tX\t1\tPfam\tPF1\tkinase\t1\t10\t0\tT\tdate\tIPR000719\tProtein kinase domain\t\n'
+                  'YBR160W\tX\t1\tMobiDBLite\tmobidb\tdisorder\t1\t10\t0\tT\tdate\t\t\t\n',
+        'ptm': 'SGDID\tSystematic name\tGene name\nS1\tYGL180W\tATG1\tS\t20\tphosphorylated residue\tMOD:00046\t\t\t'
+               'S288C\tPMID:3\n',
+        'literature': 'PMID:4\tSmith (2000) A paper\tATG1\tYGL180W\tPrimary Literature|Reviews\tSGD:S1\n',
+        'complementation': 'Systematic name\tGene name\nYBR160W\tCDC28\tCDK1\tHGNC:1722\tother complements yeast\t'
+                           'PMID:5\tSGD\t\n',
+        'protein_properties': 'ORF\tMw\tPI\nYGL180W\t101707.3\t6.61\n',
+    }
+    for kind, text in files.items():
+        with open(os.path.join(d, kind + '.tab'), 'w') as fh:
+            fh.write(text)
+    with open(os.path.join(d, 'manifest.json'), 'w') as fh:
+        json.dump({k: {'url': 'test://' + k, 'file': k + '.tab', 'etag': '"1"'} for k in files}, fh)
+
+
+@pytest.fixture
+def instance_extras(tmp_path):
+    root = str(tmp_path / 'sgdx')
+    os.makedirs(os.path.join(root, 'raw'))
+    with open(CONFIG) as src, open(os.path.join(root, 'mod.toml'), 'w') as dst:
+        dst.write(src.read())
+    write_release(os.path.join(root, 'raw', '9.9.0'))
+    write_extras(os.path.join(root, 'raw'))
+    p = config.paths(root)
+    build.build_instance(p, config.load(root), config.latest_release(p['raw']), log=lambda *a: None)
+    return root

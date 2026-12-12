@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import config
-from .analysis import CATEGORIES, GO_EVIDENCE, MAX_LIST, TERM_KINDS, Instance
+from .analysis import GO_EVIDENCE, MAX_LIST, Instance
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), 'static')
 SPELL_TIMEOUT = 90
@@ -36,7 +36,7 @@ class TableRequest(GenesRequest):
 
 
 class EnrichmentRequest(GenesRequest):
-    categories: list[str] = Field(default_factory=lambda: list(CATEGORIES), max_length=20)
+    categories: list[str] | None = Field(None, max_length=20, description='default: every category')
     fdr: float = Field(0.05, gt=0, le=1)
     min_count: int = Field(2, ge=1, le=50)
 
@@ -90,9 +90,10 @@ def mod_routes(app, inst):
         return {'key': inst.key, 'name': mod['name'], 'title': mod['title'], 'species': mod['species'],
                 'example': mod.get('example', ''), 'release': inst.info.get('release'),
                 'built': inst.info.get('built'), 'columns': inst.columns(), 'annotation_types': inst.annotation_types(),
-                'categories': [{'key': k, 'label': v} for k, v in CATEGORIES.items()],
+                'categories': [{'key': k, 'label': v} for k, v in inst.categories.items()],
                 'spell': bool(mod.get('spell_url')), 'spell_url': mod.get('spell_url'), 'max_list': MAX_LIST,
-                'term_kinds': [{'key': k, 'label': v} for k, v in TERM_KINDS.items()],
+                'term_kinds': [{'key': k, 'label': v} for k, v in inst.term_kinds.items()],
+                'network_kinds': [{'key': k, 'label': v} for k, v in inst.network_kinds.items()],
                 'go_evidence': list(GO_EVIDENCE),
                 'gene_count': len(inst.genes)}
 
@@ -104,14 +105,14 @@ def mod_routes(app, inst):
 
     @app.get(p + '/api/terms')
     def terms(kind: str, q: str = Query(..., max_length=200)):
-        if kind not in TERM_KINDS:
+        if kind not in inst.term_kinds:
             raise HTTPException(422, 'unknown kind')
         return {'terms': inst.search_terms(kind, q)}
 
     @app.get(p + '/api/term-genes')
     def term_genes(kind: str, term: str, descendants: bool = True, evidence: str | None = None,
                    orthology: bool = True):
-        if kind not in TERM_KINDS:
+        if kind not in inst.term_kinds:
             raise HTTPException(422, 'unknown kind')
         groups = None if evidence is None else [g for g in evidence.split(',') if g in GO_EVIDENCE]
         try:
@@ -146,8 +147,8 @@ def mod_routes(app, inst):
     def enrichment(req: EnrichmentRequest):
         ids = genes_of(req)
         out = []
-        for c in req.categories:
-            if c not in CATEGORIES:
+        for c in req.categories or list(inst.categories):
+            if c not in inst.categories:
                 raise HTTPException(422, 'unknown category %s' % c)
             res = inst.enrich(ids, c, fdr_cutoff=req.fdr, min_count=req.min_count)
             for t in res['terms']:

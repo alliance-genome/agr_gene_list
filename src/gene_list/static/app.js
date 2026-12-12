@@ -4,14 +4,11 @@
 const $ = (sel) => document.querySelector(sel);
 const DEFAULT_COLUMNS = ['id', 'symbol', 'name', 'description', 'biotype', 'go_process', 'phenotype', 'disease',
   'ortholog:Homo sapiens'];
-const EDGE_KINDS = [
-  { key: 'physical', label: 'Protein-protein interactions', color: '#1f77b4', on: true },
-  { key: 'genetic', label: 'Genetic interactions', color: '#2ca02c', on: true },
-  { key: 'molecular', label: 'Other molecular interactions', color: '#17becf' },
-  { key: 'shared_go', label: 'Shared GO terms', color: '#ff7f0e' },
-  { key: 'shared_phenotype', label: 'Shared phenotypes', color: '#9467bd' },
-  { key: 'shared_disease', label: 'Shared diseases', color: '#d62728' },
-];
+// Network edge colours by kind; the kinds a MOD offers come from its config
+const EDGE_COLORS = { physical: '#1f77b4', genetic: '#2ca02c', molecular: '#17becf', shared_go: '#ff7f0e',
+  shared_phenotype: '#9467bd', shared_disease: '#d62728', regulation: '#8c564b', shared_complex: '#e377c2',
+  shared_pathway: '#bcbd22', shared_domain: '#7f7f7f' };
+const EDGE_DEFAULT = ['physical', 'genetic', 'regulation'];
 const DATASET_FIELDS = ['title', 'first_author', 'year'];
 
 let cfg = null;
@@ -249,7 +246,12 @@ function showSource(name) {
     go: 'GO term (name or ID, e.g. autophagy or GO:0006914)',
     phenotype: 'Phenotype (name or ID)',
     disease: 'Human disease (name or DOID, e.g. Parkinson\'s disease)',
+    complex: 'Macromolecular complex (name or Complex Portal ID)',
+    pathway: 'Pathway (YeastPathways name)',
+    regulator: 'Transcriptional regulator (gene name); the list is its targets',
+    domain: 'Protein domain (InterPro name or ID)',
   }[name] || kind.label;
+  $('#term-descendants').parentElement.parentElement.hidden = !['go', 'phenotype', 'disease'].includes(name);
   $('#term-evidence').hidden = name !== 'go';
   $('#term-orthology').hidden = name !== 'disease';
   $('#term-q').value = '';
@@ -297,7 +299,7 @@ function termParams() {
 
 function chooseTerm(t) {
   chosenTerm = t;
-  $('#term-chosen').textContent = t ? `${t.name} (${t.id})` : '';
+  $('#term-chosen').textContent = t ? t.name + (t.id.startsWith('YeastPathways:') ? '' : ` (${t.id})`) : '';
   $('#term-genes').disabled = !t;
   $('#term-count').textContent = '';
   if (t) countTermGenes();
@@ -338,11 +340,14 @@ async function analyzeTerm() {
   if (source === 'disease' && !$('#term-ortho').checked) parts.push('without associations via orthology');
   showSource('paste');
   const total = termResult.genes.length;
-  const label = kind === 'go' ? 'GO term' : kindLabel.toLowerCase();
+  const what = {
+    go: 'genes annotated to the GO term', regulator: 'targets of the transcriptional regulator',
+    complex: 'subunits of the complex', pathway: 'genes in the pathway', domain: 'genes with the protein domain',
+  }[kind] || `genes annotated to the ${kindLabel.toLowerCase()}`;
+  const id = termResult.term.id.replace(/^YeastPathways:.*/, '');
   sourceNote = (total > list.length ? `The first ${list.length} of ${total}` : `${total}`) +
-    ` genes annotated to the ${label} ${termResult.term.name} ` +
-    `(${termResult.term.id})` + (parts.length ? `, ${parts.join('; ')}` : '') + '. You can edit the list and ' +
-    'analyze it again.';
+    ` ${what} ${termResult.term.name}` + (id ? ` (${id})` : '') + (parts.length ? `, ${parts.join('; ')}` : '') +
+    '. You can edit the list and analyze it again.';
   analyze();
 }
 
@@ -480,9 +485,9 @@ function enrichmentTable(r) {
 // ----- network
 
 function buildEdgePicker() {
-  $('#edge-kinds').append(...EDGE_KINDS.map((k) => el('label', {},
-    el('input', { type: 'checkbox', value: k.key, checked: !!k.on }), ' ',
-    el('span', { class: 'swatch', style: `background:${k.color}` }), ' ', k.label)));
+  $('#edge-kinds').append(...cfg.network_kinds.map((k) => el('label', {},
+    el('input', { type: 'checkbox', value: k.key, checked: EDGE_DEFAULT.includes(k.key) }), ' ',
+    el('span', { class: 'swatch', style: `background:${EDGE_COLORS[k.key] || '#999'}` }), ' ', k.label)));
   $('#legend').append(el('span', {}, el('span', { class: 'dot in' }), ' list gene'),
     el('span', {}, el('span', { class: 'dot out' }), ' added gene'));
 }
@@ -512,12 +517,13 @@ async function runNetwork() {
     fail(info, new Error('The network viewer could not be loaded.'));
     return;
   }
-  const color = Object.fromEntries(EDGE_KINDS.map((k) => [k.key, k.color]));
+  const color = EDGE_COLORS;
   const elements = [
     ...res.nodes.filter((n) => connected.has(n.id)).map((n) => ({ data: { id: n.id, label: n.symbol, url: n.url,
       inList: n.in_list } })),
     ...res.edges.map((e, i) => ({ data: { id: 'e' + i, source: e.source, target: e.target, kind: e.kind,
-      color: color[e.kind], width: Math.min(8, 1 + Math.log2(1 + (e.references || e.records))),
+      color: color[e.kind] || '#999', arrow: e.directed ? 'triangle' : 'none',
+      width: Math.min(8, 1 + Math.log2(1 + (e.references || e.records))),
       tip: edgeTip(e) } })),
   ];
   network = cytoscape({
@@ -529,7 +535,7 @@ async function runNetwork() {
       { selector: 'node[!inList]',
         style: { 'background-color': '#eee', 'border-color': '#999', shape: 'round-rectangle' } },
       { selector: 'edge', style: { 'line-color': 'data(color)', width: 'data(width)', opacity: 0.7,
-        'curve-style': 'bezier' } },
+        'curve-style': 'bezier', 'target-arrow-shape': 'data(arrow)', 'target-arrow-color': 'data(color)' } },
       { selector: '.faded', style: { opacity: 0.12 } },
     ],
     layout: { name: 'cose', animate: false, nodeRepulsion: 9000, idealEdgeLength: 90 },

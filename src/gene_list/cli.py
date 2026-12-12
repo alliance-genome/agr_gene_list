@@ -1,9 +1,11 @@
 """gene-list: set up, update and serve Gene List Analysis instances.
 
     gene-list init ROOT --config configs/sgd.toml    create an instance directory
-    gene-list fetch ROOT [--release 9.2.0]           download the release's files into raw/<release>/
+    gene-list fetch ROOT [--release 9.2.0]           download the release's files into raw/<release>/ and the
+                                                     MOD's extra files ([extra_files]) into raw/extras/
     gene-list build ROOT [--release 9.2.0]           build from raw/<release>/ (default: newest) and serve it
-    gene-list update ROOT                            fetch the current release and build if it is new
+    gene-list update ROOT                            fetch the current release and extra files; build if
+                                                     either changed
     gene-list status ROOT                            the live build and its release
     gene-list rollback ROOT [BUILD]                  serve the previous (or given) build
     gene-list serve ROOT [ROOT...]                   serve the instances, one per MOD (/sgd/, /wb/)
@@ -15,7 +17,7 @@ import sqlite3
 import sys
 
 from . import build as builder
-from . import config, fetch
+from . import config, extras, fetch
 
 
 def current_info(p):
@@ -54,6 +56,9 @@ def cmd_fetch(args):
     cfg, p = config.load(args.root), config.paths(args.root)
     d = fetch.fetch(p['raw'], cfg, args.release)
     print('fetched %s' % d)
+    if cfg.get('extra_files'):
+        extras.fetch_extras(p['raw'], cfg)
+        print('fetched the extra files')
     return 0
 
 
@@ -73,12 +78,13 @@ def cmd_update(args):
     cfg, p = config.load(args.root), config.paths(args.root)
     release = fetch.current_release()
     info = current_info(p)
-    if info and info.get('release') == release and not args.force:
-        print('already built from release %s' % release)
+    _, extras_changed = extras.fetch_extras(p['raw'], cfg) if cfg.get('extra_files') else (None, False)
+    if info and info.get('release') == release and not extras_changed and not args.force:
+        print('already built from release %s and the current extra files' % release)
         return 0
     d = fetch.fetch(p['raw'], cfg, release)
     stamp = builder.build_instance(p, cfg, d, keep=args.keep)
-    print('build %s from release %s is live' % (stamp, release))
+    print('build %s from release %s is live%s' % (stamp, release, ' (extra files changed)' if extras_changed else ''))
     return 0
 
 

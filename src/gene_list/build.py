@@ -5,7 +5,7 @@ import shutil
 import sqlite3
 import time
 
-from . import readers
+from . import extras, readers
 
 SCHEMA = """
 CREATE TABLE genes (id TEXT PRIMARY KEY, local_id TEXT, symbol TEXT, name TEXT, synopsis TEXT, description TEXT,
@@ -25,6 +25,15 @@ CREATE TABLE orthologs (gene_id TEXT, ortholog_id TEXT, symbol TEXT, species TEX
     best INTEGER, best_rev INTEGER);
 CREATE TABLE alleles (gene_id TEXT, allele_id TEXT, symbol TEXT, variant_type TEXT, consequence TEXT);
 CREATE TABLE build_info (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE gene_sets (kind TEXT, term_id TEXT, gene_id TEXT);
+CREATE TABLE regulation (regulator TEXT, target TEXT, assay TEXT, regulator_type TEXT, regulation_of TEXT,
+    direction TEXT, happens_during TEXT, strain TEXT, reference TEXT);
+CREATE TABLE ptm (gene_id TEXT, residue TEXT, position TEXT, modification TEXT, psimod TEXT, modifier TEXT,
+    strain TEXT, reference TEXT);
+CREATE TABLE literature (gene_id TEXT, reference TEXT, citation TEXT, topics TEXT);
+CREATE TABLE complementation (gene_id TEXT, human_gene TEXT, hgnc TEXT, direction TEXT, reference TEXT, source TEXT,
+    note TEXT);
+CREATE TABLE protein_properties (gene_id TEXT PRIMARY KEY, properties TEXT);
 """
 INDEXES = """
 CREATE INDEX names_name ON names (name);
@@ -36,6 +45,12 @@ CREATE INDEX interactions_a ON interactions (gene_a);
 CREATE INDEX interactions_b ON interactions (gene_b);
 CREATE INDEX orthologs_gene ON orthologs (gene_id);
 CREATE INDEX alleles_gene ON alleles (gene_id);
+CREATE INDEX gene_sets_gene ON gene_sets (gene_id);
+CREATE INDEX regulation_regulator ON regulation (regulator);
+CREATE INDEX regulation_target ON regulation (target);
+CREATE INDEX ptm_gene ON ptm (gene_id);
+CREATE INDEX literature_gene ON literature (gene_id);
+CREATE INDEX complementation_gene ON complementation (gene_id);
 """
 
 
@@ -44,7 +59,7 @@ def _ontology_kind(cfg):
     return {'ONTOLOGY-' + name: kind for kind, name in cfg['ontologies'].items()}
 
 
-def build(release_dir, out_path, cfg, log=print):
+def build(release_dir, out_path, cfg, extras_dir=None, log=print):
     with open(os.path.join(release_dir, 'manifest.json')) as fh:
         manifest = json.load(fh)
     files = {k: os.path.join(release_dir, v['file']) for k, v in manifest['files'].items()}
@@ -139,15 +154,58 @@ def build(release_dir, out_path, cfg, log=print):
             load('interactions', 8, readers.read_interactions(files[key], kind, id_map, mod['taxon']),
                  '%s interactions' % kind)
 
+    if extras_dir:
+        load_extras(con, extras_dir, log)
     info = {'release': manifest['release'], 'built': time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime()),
             'mod': mod['key']}
     info.update({'file_' + k: v['url'] for k, v in manifest['files'].items()})
-    con.executemany('INSERT INTO build_info VALUES (?, ?)', info.items())
+    for kind, e in (extras.load_manifest(os.path.dirname(extras_dir)) if extras_dir else {}).items():
+        info['extra_' + kind] = '%s (%s)' % (e['url'], e.get('last_modified') or '')
+    con.executemany('INSERT OR REPLACE INTO build_info VALUES (?, ?)', info.items())
     con.executescript(INDEXES)
     con.commit()
     con.execute('VACUUM')
     con.close()
     log('  built %s in %.0fs' % (out_path, time.time() - t0))
+
+
+def load_extras(con, extras_dir, log=print):
+    """Load the MOD's extra files (extras.KINDS) that were downloaded into extras_dir."""
+    gene = extras.gene_finder(con)
+    have = {k: os.path.join(extras_dir, k + '.tab') for k in extras.load_manifest(os.path.dirname(extras_dir))}
+    symbol = dict(con.execute('SELECT id, symbol FROM genes'))
+
+    def load(table, n, rows, label):
+        t = time.time()
+        rows = list(rows)
+        con.executemany('INSERT INTO %s VALUES (%s)' % (table, ','.join('?' * n)), rows)
+        log('  %s: %d rows (%.0fs)' % (label, len(rows), time.time() - t))
+        return rows
+
+    for kind, reader in extras.SET_READERS.items():
+        if kind in have:
+            rows = list(reader(have[kind], gene))
+            con.executemany('INSERT OR IGNORE INTO terms VALUES (?, ?, ?, ?)',
+                            {(t, name, kind, '') for t, name, _ in rows})
+            load('gene_sets', 3, ((kind, t, g) for t, _, g in rows), kind)
+    if 'regulation' in have:
+        rows = load('regulation', 9, extras.read_regulation(have['regulation'], gene), 'regulation')
+        # each regulator's targets are a gene set, named after the regulator
+        regulators = {r[0] for r in rows}
+        con.executemany('INSERT OR IGNORE INTO terms VALUES (?, ?, ?, ?)',
+                        [(g, symbol[g], 'regulator', '') for g in regulators])
+        con.executemany('INSERT INTO gene_sets VALUES (?, ?, ?)', {('regulator', r[0], r[1]) for r in rows})
+    if 'ptm' in have:
+        load('ptm', 8, extras.read_ptms(have['ptm'], gene), 'PTMs')
+    if 'literature' in have:
+        load('literature', 4, extras.read_literature(have['literature'], gene), 'literature')
+    if 'complementation' in have:
+        load('complementation', 7, extras.read_complementation(have['complementation'], gene),
+             'functional complementation')
+    if 'protein_properties' in have:
+        columns, rows = extras.read_protein_properties(have['protein_properties'], gene)
+        load('protein_properties', 2, rows, 'protein properties')
+        con.execute('INSERT INTO build_info VALUES (?, ?)', ('protein_property_columns', json.dumps(columns)))
 
 
 def list_builds(builds_dir):
@@ -163,7 +221,9 @@ def build_instance(p, cfg, release_dir, keep=3, log=print):
         n += 1
     tmp = os.path.join(p['builds'], stamp + '.tmp')
     os.makedirs(tmp, exist_ok=True)
-    build(release_dir, os.path.join(tmp, 'gene_list.sqlite'), cfg, log=log)
+    extras_dir = os.path.join(p['raw'], 'extras')
+    has_extras = bool(cfg.get('extra_files')) and os.path.exists(os.path.join(extras_dir, 'manifest.json'))
+    build(release_dir, os.path.join(tmp, 'gene_list.sqlite'), cfg, extras_dir if has_extras else None, log=log)
     final = os.path.join(p['builds'], stamp)
     os.rename(tmp, final)
     switch(p, stamp)
