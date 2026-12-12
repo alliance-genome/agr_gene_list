@@ -114,7 +114,15 @@
         <button id="run-network">Draw</button>
         <button id="network-tsv">Download edges</button>
       </div>
+      <div class="row">
+        <label>Layout <select id="layout"><option value="cose">Force-directed</option>
+          <option value="concentric">By number of connections</option><option value="circle">Circle</option>
+        </select></label>
+        <label><input type="checkbox" id="show-alone"> Show genes with no connections</label>
+        <label><input type="checkbox" id="term-nodes"> Draw shared terms as nodes</label>
+      </div>
       <div id="network-info" class="note"></div>
+      <div id="network-highlight" class="note"></div>
       <div id="cy"></div>
       <div id="legend"></div>
     </div>
@@ -122,7 +130,10 @@
     <div class="card tab" id="tab-expression" hidden>
       <p class="note">SPELL searches its datasets for the ones in which the list genes are most co-expressed.
         Pick a dataset to see the list genes' expression in it (values centred on each gene's mean).</p>
-      <div class="row"><button id="run-expression">Find datasets in SPELL</button></div>
+      <div class="row"><button id="run-expression">Find datasets in SPELL</button>
+        <label>Genes in <select id="heat-order"><option value="clustered">clustered order</option>
+          <option value="input">list order</option></select></label>
+        <button id="heat-tsv">Download values</button></div>
       <div class="expression-grid">
         <ol id="datasets"></ol>
         <div id="heatmap"></div>

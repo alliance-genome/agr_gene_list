@@ -243,6 +243,8 @@ def load_extras(con, extras_dir, log=print):
     if 'complementation' in have:
         load('complementation', 7, extras.read_complementation(have['complementation'], gene),
              'functional complementation')
+    if 'features' in have:
+        load('gene_props', 3, extras.read_feature_status(have['features'], gene), 'feature status')
     if 'coexpression' in have:
         load('coexpression', 4, extras.read_coexpression(have['coexpression'], gene), 'SPELL co-expression')
     if 'refseq' in have:

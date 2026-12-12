@@ -117,6 +117,11 @@ async function init() {
     `${cfg.key}_gene_table.tsv`).catch((e) => alert(e.message));
   $('#run-enrichment').onclick = runEnrichment;
   $('#run-network').onclick = runNetwork;
+  $('#layout').onchange = () => network && network.layout(layoutOptions()).run();
+  $('#show-alone').onchange = runNetwork;
+  $('#term-nodes').onchange = runNetwork;
+  $('#heat-order').onchange = () => lastHeat && drawHeatmap();
+  $('#heat-tsv').onclick = heatTsv;
   $('#network-tsv').onclick = networkTsv;
   $('#run-expression').onclick = runExpression;
   $('#run-expression').hidden = !cfg.spell;
@@ -473,6 +478,12 @@ async function runEnrichment() {
   box.replaceChildren(...res.results.map(enrichmentTable));
 }
 
+function netLink(t) {
+  const b = el('button', { class: 'link small net-link', title: 'Show these genes in the network' }, '◉ network');
+  b.onclick = () => showInNetwork(t.name, t.genes);
+  return b;
+}
+
 function enrichmentTable(r) {
   const title = el('h3', {}, r.label, el('span', { class: 'count' },
     ` ${r.terms.length} terms · ${r.annotated} of ${r.list_size} list genes annotated · ` +
@@ -495,7 +506,9 @@ function enrichmentTable(r) {
       tooltipValueGetter: (p) => (p.data.also.length ? 'Same genes: ' + p.data.also.map((a) => a.name).join('; ')
         : null),
       cellRenderer: (p) => el('div', { class: 'clamp', style: '-webkit-line-clamp:3' },
-        el('span', { class: 'term' }, p.data.name), el('span', { class: 'id' }, ' ' + p.data.id),
+        p.data.url ? el('a', { class: 'term', href: p.data.url, target: 'term' }, p.data.name)
+          : el('span', { class: 'term' }, p.data.name), el('span', { class: 'id' }, ' ' + p.data.id), ' ',
+        netLink(p.data),
         p.data.also.length ? el('div', { class: 'also' }, `same genes: ${p.data.also.length} more terms`) : '') },
     { ...num, headerName: 'List', field: 'count', width: 95,
       valueFormatter: (p) => `${p.value}/${p.data.list_annotated}` },
@@ -531,7 +544,7 @@ async function runNetwork() {
   let res;
   try {
     res = await json('network', { genes: geneIds(), kinds, min_evidence: +$('#min-evidence').value,
-      neighbors: +$('#neighbors').value });
+      neighbors: +$('#neighbors').value, term_nodes: $('#term-nodes').checked });
   } catch (e) {
     fail(info, e);
     return;
@@ -542,7 +555,8 @@ async function runNetwork() {
     const box = $('#edge-kinds').querySelector('input[value=shared_go]');
     try {
       const more = await json('network', { genes: geneIds(), kinds: [...kinds, 'shared_go'],
-        min_evidence: +$('#min-evidence').value, neighbors: +$('#neighbors').value });
+        min_evidence: +$('#min-evidence').value, neighbors: +$('#neighbors').value,
+        term_nodes: $('#term-nodes').checked });
       if (more.edges.length) {
         res = more;
         box.checked = true;
@@ -553,8 +567,11 @@ async function runNetwork() {
   }
   lastNetwork = res;
   const connected = new Set(res.edges.flatMap((e) => [e.source, e.target]));
-  const alone = res.nodes.filter((n) => !connected.has(n.id));
-  info.replaceChildren(fallback + `${res.nodes.length} genes, ${res.edges.length} connections` +
+  const alone = res.nodes.filter((n) => !connected.has(n.id) && !n.term);
+  const showAlone = $('#show-alone').checked;
+  const termCount = res.nodes.filter((n) => n.term).length;
+  info.replaceChildren(fallback + `${res.nodes.length - termCount} genes` + (termCount ? `, ${termCount} terms` : '') +
+    `, ${res.edges.length} connections` +
     (res.edges_cut ? ' (the weakest connections were left out)' : '') +
     (alone.length ? `; not connected: ${alone.map((n) => n.symbol).join(', ')}` : ''));
   if (typeof cytoscape === 'undefined') {
@@ -563,8 +580,9 @@ async function runNetwork() {
   }
   const color = EDGE_COLORS;
   const elements = [
-    ...res.nodes.filter((n) => connected.has(n.id)).map((n) => ({ data: { id: n.id, label: n.symbol, url: n.url,
-      inList: n.in_list } })),
+    ...res.nodes.filter((n) => connected.has(n.id) || (showAlone && !n.term)).map((n) => ({ data: {
+      id: n.id, label: n.term ? shortLabel(n.symbol) : n.symbol, full: n.symbol, url: n.url, inList: n.in_list,
+      term: !!n.term, color: n.term ? EDGE_COLORS[n.kind] || '#999' : null } })),
     ...res.edges.map((e, i) => ({ data: { id: 'e' + i, source: e.source, target: e.target, kind: e.kind,
       color: color[e.kind] || '#999', arrow: e.directed ? 'triangle' : 'none',
       width: Math.min(8, 1 + Math.log2(1 + (e.references || e.records))),
@@ -580,18 +598,66 @@ async function runNetwork() {
         style: { 'background-color': '#eee', 'border-color': '#999', shape: 'round-rectangle' } },
       { selector: 'edge', style: { 'line-color': 'data(color)', width: 'data(width)', opacity: 0.7,
         'curve-style': 'bezier', 'target-arrow-shape': 'data(arrow)', 'target-arrow-color': 'data(color)' } },
+      { selector: 'node[?term]', style: { shape: 'round-rectangle', 'background-color': '#fff',
+        'border-color': 'data(color)', 'border-width': 2, width: 'label', height: 22, padding: '4px',
+        'font-size': 11, 'text-wrap': 'none' } },
       { selector: '.faded', style: { opacity: 0.12 } },
+      { selector: 'node.hl', style: { 'border-width': 4, 'border-color': '#d62728' } },
     ],
-    layout: { name: 'cose', animate: false, nodeRepulsion: 9000, idealEdgeLength: 90 },
+    layout: layoutOptions(),
   });
+  networkReady();
   network.on('tap', 'node', (evt) => {
     const n = evt.target;
     network.elements().addClass('faded');
     n.closedNeighborhood().removeClass('faded');
   });
   network.on('tap', (evt) => { if (evt.target === network) network.elements().removeClass('faded'); });
-  network.on('dbltap', 'node', (evt) => window.open(evt.target.data('url'), 'gene'));
+  network.on('dbltap', 'node', (evt) => evt.target.data('url') && window.open(evt.target.data('url'), 'gene'));
+  network.on('mouseover', 'node[?term]', (evt) => { info.title = evt.target.data('full'); });
   network.on('mouseover', 'edge', (evt) => { info.title = evt.target.data('tip'); });
+}
+
+function layoutOptions() {
+  const name = $('#layout').value;
+  if (name === 'concentric') {
+    return { name, animate: false, minNodeSpacing: 12, concentric: (n) => n.degree(), levelWidth: () => 2 };
+  }
+  if (name === 'circle') return { name, animate: false };
+  return { name: 'cose', animate: false, nodeRepulsion: 9000, idealEdgeLength: 90 };
+}
+
+const shortLabel = (s) => (s.length > 32 ? s.slice(0, 30) + '…' : s);
+
+// "Show in network" from an enrichment row: open the network (drawn when needed) and pick out the term's genes
+let networkReady = () => {};
+function waitForNetwork() {
+  return new Promise((resolve) => {
+    if (network && drawn.network) resolve();
+    else networkReady = () => { networkReady = () => {}; resolve(); };
+  });
+}
+
+async function showInNetwork(term, geneList) {
+  const ready = waitForNetwork();
+  showTab('network');
+  await ready;
+  const ids = new Set(geneList.map((g) => g.id));
+  network.elements().addClass('faded').removeClass('hl');
+  const picked = network.nodes().filter((n) => ids.has(n.id()));
+  picked.removeClass('faded').addClass('hl');
+  picked.edgesWith(picked).removeClass('faded');
+  const shown = picked.length;
+  $('#network-highlight').replaceChildren(`Showing the ${geneList.length} genes of "${term}"` +
+    (shown < geneList.length ? ` (${geneList.length - shown} have no connections drawn)` : '') +
+    '. Click the background to clear.');
+  network.one('tap', (evt) => {
+    if (evt.target === network) {
+      network.elements().removeClass('hl');
+      $('#network-highlight').replaceChildren();
+    }
+  });
+  $('#cy').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 function edgeTip(e) {
@@ -667,8 +733,21 @@ async function showHeatmap(d, item) {
     fail(box, e);
     return 0;
   }
+  lastHeat = { d, res };
+  return drawHeatmap();
+}
+
+let lastHeat = null;
+
+// The heatmap of the last dataset, genes in clustered (average linkage on correlation) or list order
+function drawHeatmap() {
+  const { d, res } = lastHeat;
+  const box = $('#heatmap');
   const symbol = Object.fromEntries(spellQuery.map((q) => [q.spell_id, q.symbol]));
-  const rows = res.rows.filter((r) => r.values);
+  let rows = res.rows.filter((r) => r.values);
+  if ($('#heat-order').value === 'clustered') rows = clusterOrder(rows);
+  lastHeat.rows = rows;
+  lastHeat.symbol = symbol;
   const all = rows.flatMap((r) => r.values).filter((v) => v !== null).map(Math.abs).sort((a, b) => a - b);
   const scale = all.length ? all[Math.floor(all.length * 0.95)] || 1 : 1;
   const cellW = Math.max(4, Math.min(18, Math.floor(900 / Math.max(1, res.conditions.length))));
@@ -698,6 +777,67 @@ async function showHeatmap(d, item) {
       ` −${scale.toFixed(1)} `, el('span', { style: `background:${heatColor(0, scale)}` }), ' 0 ',
       el('span', { style: `background:${heatColor(scale, scale)}` }), ` +${scale.toFixed(1)}`));
   return rows.length;
+}
+
+// Gene order for the heatmap: average-linkage clustering on correlation (up to CLUSTER_MAX genes), else each
+// next gene is the one most correlated with the last placed (fast for big lists).
+const CLUSTER_MAX = 300;
+
+function correlation(a, b) {
+  let n = 0; let sa = 0; let sb = 0; let saa = 0; let sbb = 0; let sab = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] === null || b[i] === null) continue;
+    n += 1; sa += a[i]; sb += b[i]; saa += a[i] * a[i]; sbb += b[i] * b[i]; sab += a[i] * b[i];
+  }
+  if (n < 3) return 0;
+  const cov = sab - (sa * sb) / n;
+  const den = Math.sqrt((saa - (sa * sa) / n) * (sbb - (sb * sb) / n));
+  return den ? cov / den : 0;
+}
+
+function clusterOrder(rows) {
+  const n = rows.length;
+  if (n < 3) return rows;
+  const sim = rows.map((r, i) => rows.map((q, j) => (i === j ? 1 : correlation(r.values, q.values))));
+  if (n > CLUSTER_MAX) {
+    const order = [0];
+    const left = new Set(rows.keys());
+    left.delete(0);
+    while (left.size) {
+      const last = order[order.length - 1];
+      let best = null;
+      for (const j of left) if (best === null || sim[last][j] > sim[last][best]) best = j;
+      order.push(best);
+      left.delete(best);
+    }
+    return order.map((i) => rows[i]);
+  }
+  // clusters: {members: [row indexes in leaf order]}; join the two with the highest average similarity
+  let clusters = rows.map((_, i) => [i]);
+  const avg = (a, b) => {
+    let t = 0;
+    for (const i of a) for (const j of b) t += sim[i][j];
+    return t / (a.length * b.length);
+  };
+  while (clusters.length > 1) {
+    let bi = 0; let bj = 1; let best = -Infinity;
+    for (let i = 0; i < clusters.length; i += 1) {
+      for (let j = i + 1; j < clusters.length; j += 1) {
+        const v = avg(clusters[i], clusters[j]);
+        if (v > best) { best = v; bi = i; bj = j; }
+      }
+    }
+    const merged = clusters[bi].concat(clusters[bj]);
+    clusters = clusters.filter((_, k) => k !== bi && k !== bj).concat([merged]);
+  }
+  return clusters[0].map((i) => rows[i]);
+}
+
+function heatTsv() {
+  if (!lastHeat || !lastHeat.rows) return;
+  const { d, res, rows, symbol } = lastHeat;
+  saveTsv(`${cfg.key}_spell_dataset_${d.id}.tsv`, ['Gene', ...res.conditions],
+    rows.map((r) => [symbol[r.gene_id], ...r.values.map((v) => (v === null ? '' : v))]));
 }
 
 // SPELL-style colours: blue below the gene's mean, yellow above, grey for missing values.

@@ -5,6 +5,7 @@ import os
 import re
 import sqlite3
 import threading
+import urllib.parse
 from collections import defaultdict
 
 MAX_LIST = 5000             # genes analysed at once (the gene table takes the whole genome)
@@ -30,6 +31,25 @@ SET_KINDS = {
     'goslim': (None, 'GO slim term', 'GO slim terms', None),
     'chemical': (None, 'Chemical', 'Chemicals in mutant phenotypes', None),
 }
+# Term pages by ID prefix ({id} the term ID, {local} the part after the colon, {name} the term name); a MOD's own
+# pages first (MOD_TERM_LINKS), then these, then the EBI Ontology Lookup Service for any other OBO ontology
+TERM_LINKS = {
+    'GO': 'https://www.ebi.ac.uk/QuickGO/term/{id}',
+    'DOID': 'https://www.alliancegenome.org/disease/{id}',
+    'MP': 'https://www.informatics.jax.org/vocab/mp_ontology/{id}',
+    'ZFA': 'https://zfin.org/{id}',
+    'FBbt': 'https://flybase.org/reports/{id}',
+    'CPX': 'https://www.ebi.ac.uk/complexportal/complex/{id}',
+    'IPR': 'https://www.ebi.ac.uk/interpro/entry/InterPro/{id}/',
+    'PMID': 'https://pubmed.ncbi.nlm.nih.gov/{local}/',
+}
+MOD_TERM_LINKS = {
+    'sgd': {'GO': 'https://www.yeastgenome.org/go/{id}', 'APO': 'https://www.yeastgenome.org/observable/{id}',
+            'CPX': 'https://www.yeastgenome.org/complex/{id}',
+            'YeastPathways': 'https://pathway.yeastgenome.org/YEAST/search-query?type=PATHWAY&name={name}'},
+}
+OLS = 'https://www.ebi.ac.uk/ols4/ontologies/{ontology}/classes?obo_id={id}'
+DEFAULT_MAX_TERMS = 30    # shared terms drawn as nodes, per kind
 COEXPRESSION_TOP = 50    # co-expression network edges: one gene among the other's top 50 in SPELL
 PAPER_MAX_GENES = 20     # co-cited papers count when they are about at most this many genes
 # Shared-term networks count only terms specific enough to mean something
@@ -45,7 +65,8 @@ GO_EVIDENCE = {
 MAX_TERM_HITS = 25
 MIN_DEFAULT_INTERACTIONS = 10_000    # interactions of a kind for the network to draw that kind by default
 # map_position: WormBase's interpolated genetic map position, which the GFF has only for genes not mapped directly
-PROP_LABELS = {'sequence_name': 'Sequence name', 'map_position': 'Interpolated map position', 'wormpep': 'WormPep ID'}
+PROP_LABELS = {'sequence_name': 'Sequence name', 'map_position': 'Interpolated map position', 'wormpep': 'WormPep ID',
+               'status': 'Feature status'}
 
 
 def log_comb(n, k):
@@ -305,7 +326,7 @@ class Instance:
                 continue
             hits.append((rank, len(name), name, t, namespace, len(genes)))
         hits.sort()
-        return [{'id': t, 'name': name, 'namespace': ns.replace('_', ' '), 'genes': n}
+        return [{'id': t, 'name': name, 'namespace': ns.replace('_', ' '), 'genes': n, 'url': self.term_url(t, name)}
                 for _, _, name, t, ns, n in hits[:MAX_TERM_HITS]]
 
     def descendants(self, term):
@@ -328,7 +349,8 @@ class Instance:
                 rows = con.execute('SELECT reference, citation, count(DISTINCT gene_id) AS n FROM literature WHERE %s '
                                    'GROUP BY reference ORDER BY n DESC LIMIT ?' % where,
                                    ['%%%s%%' % w for w in q.split()] + [MAX_TERM_HITS]).fetchall()
-        return [{'id': ref, 'name': citation, 'namespace': '', 'genes': n} for ref, citation, n in rows]
+        return [{'id': ref, 'name': citation, 'namespace': '', 'genes': n, 'url': self.term_url(ref)}
+                for ref, citation, n in rows]
 
     def _search_coexpression(self, q):
         """Genes with SPELL co-expression results whose name matches (exactly, then by prefix)."""
@@ -340,7 +362,8 @@ class Instance:
             have = {r[0] for r in con.execute('SELECT DISTINCT gene_id FROM coexpression WHERE gene_id IN (%s)'
                                               % ','.join('?' * len(ids)), ids)} if ids else set()
         ids = sorted(have, key=lambda g: (self.genes[g]['symbol'].upper() != q.upper(), self.genes[g]['symbol']))
-        return [{'id': g, 'name': self.genes[g]['symbol'], 'namespace': self.genes[g]['name'] or '', 'genes': 100}
+        return [{'id': g, 'name': self.genes[g]['symbol'], 'namespace': self.genes[g]['name'] or '', 'genes': 100,
+                 'url': self.gene_url(g)}
                 for g in ids[:MAX_TERM_HITS]]
 
     def term_genes(self, kind, term, descendants=True, evidence=None, orthology=True, top=25):
@@ -550,6 +573,23 @@ class Instance:
         t = self.terms.get(tid)
         return t[0] if t else tid
 
+    def term_url(self, tid, name=None):
+        """A page for the term: its gene's page for a regulator, else by ID prefix (TERM_LINKS, the MOD's own pages
+        and [links] in mod.toml first, then the Ontology Lookup Service for OBO IDs); None if there is none."""
+        if tid in self.genes:
+            return self.gene_url(tid)
+        prefix, _, local = tid.partition(':')
+        if not local:                                  # IPR000719, CPX-1676
+            m = re.match(r'[A-Za-z]+', tid)
+            prefix, local = (m.group(0) if m else ''), tid
+        links = {**TERM_LINKS, **MOD_TERM_LINKS.get(self.key, {}), **self.cfg.get('links', {})}
+        template = links.get(prefix)
+        if not template and re.match(r'[A-Za-z]+:\d+$', tid) and prefix not in ('chemical', 'GO-slim'):
+            template = OLS.replace('{ontology}', prefix.lower())
+        if not template:
+            return None
+        return template.format(id=tid, local=local, name=urllib.parse.quote_plus(name or self.term_name(tid)))
+
     # ----- annotation downloads (one row per annotation)
 
     ANNOTATIONS = {
@@ -684,7 +724,8 @@ class Instance:
             row = {'id': t, 'name': self.term_name(t), 'count': len(genes), 'list_annotated': N,
                    'term_genes': K, 'background': M, 'fold': round(len(genes) / N / (K / M), 2),
                    'p': p, 'p_bonferroni': min(1.0, p * n), 'fdr': fdr,
-                   'genes': sorted(genes, key=lambda g: self.genes[g]['symbol'].upper()), 'also': []}
+                   'genes': sorted(genes, key=lambda g: self.genes[g]['symbol'].upper()), 'also': [],
+                   'url': self.term_url(t)}
             by_genes[key] = row
             out.append(row)
         result.update(terms=out, tested=n)
@@ -733,7 +774,8 @@ class Instance:
                 edges[key] = _pairs_edge(key[0], key[1], 'paralog', 1, terms=['%s%% identity' % ident])
         return edges
 
-    def network(self, ids, kinds=('physical', 'genetic'), min_evidence=1, neighbors=0, max_edges=3000):
+    def network(self, ids, kinds=('physical', 'genetic'), min_evidence=1, neighbors=0, max_edges=3000,
+                term_nodes=False, max_terms=DEFAULT_MAX_TERMS):
         """Nodes are the list genes (plus up to `neighbors` outside genes that connect the most list genes);
         edges join two genes by interaction (one edge per pair and kind, with the number of records and
         references), by regulation (regulator to target) or by shared specific terms (self.shared)."""
@@ -788,6 +830,7 @@ class Instance:
                                                'directed': kind == 'regulation'}
         with self.db() as con:
             edges.update(self._extra_edges(con, kinds, members))
+        term_nodes_out = []
         for kind in kinds:
             if kind not in self.shared:
                 continue
@@ -798,6 +841,17 @@ class Instance:
                 for t in sets.gene_terms.get(g, ()):
                     if len(sets.term_genes[t]) <= max_genes:
                         specific[t].add(g)
+            if term_nodes:
+                # the terms with the most list genes become nodes, linked to their genes
+                top = sorted((t for t, gs in specific.items() if len(gs) > 1),
+                             key=lambda t: (-len(specific[t]), len(sets.term_genes[t]), t))[:max_terms]
+                for t in top:
+                    tid = 'term:%s:%s' % (kind, t)
+                    term_nodes_out.append({'id': tid, 'symbol': self.term_name(t), 'term': True, 'kind': kind,
+                                           'url': self.term_url(t), 'genes': len(sets.term_genes[t])})
+                    for g in sorted(specific[t]):
+                        edges[(g, tid, kind)] = _pairs_edge(g, tid, kind, 1, terms=[self.term_name(t)])
+                continue
             shared = defaultdict(list)
             for t, gs in specific.items():
                 gs = sorted(gs)
@@ -813,7 +867,7 @@ class Instance:
         edge_list = sorted(edges.values(), key=lambda e: (-e['references'], -e['records']))
         cut = len(edge_list) > max_edges
         edge_list = edge_list[:max_edges]
-        nodes = [{**self.brief(g), 'in_list': g in members} for g in list(ids) + extra]
+        nodes = [{**self.brief(g), 'in_list': g in members} for g in list(ids) + extra] + term_nodes_out
         return {'nodes': nodes, 'edges': edge_list, 'edges_cut': cut}
 
 

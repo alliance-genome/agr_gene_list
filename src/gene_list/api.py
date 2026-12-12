@@ -74,6 +74,8 @@ class NetworkRequest(GenesRequest):
     kinds: list[str] = Field(default_factory=lambda: ['physical', 'genetic'], max_length=10)
     min_evidence: int = Field(1, ge=1, le=50)
     neighbors: int = Field(0, ge=0, le=100)
+    term_nodes: bool = False
+    max_terms: int = Field(30, ge=1, le=200)
 
 
 def tsv(name, header, rows):
@@ -192,7 +194,8 @@ def mod_routes(app, inst):
 
     @app.post(p + '/api/network')
     def network(req: NetworkRequest):
-        return inst.network(genes_of(req, 1000), req.kinds, req.min_evidence, req.neighbors)
+        return inst.network(genes_of(req, 1000), req.kinds, req.min_evidence, req.neighbors,
+                            term_nodes=req.term_nodes, max_terms=req.max_terms)
 
     @app.post(p + '/api/expression')
     def expression(req: GenesRequest):

@@ -17,7 +17,7 @@ from .fetch import TIMEOUT, download, retry
 
 # The extra kinds a build knows how to read; each kind's reader is below
 KINDS = ('regulation', 'complex', 'pathway', 'domain', 'ptm', 'literature', 'complementation', 'protein_properties',
-         'refseq', 'variants', 'goslim', 'chemical', 'coexpression')
+         'refseq', 'variants', 'goslim', 'chemical', 'coexpression', 'features')
 WORMBASE_RELEASES = 'https://ftp.ebi.ac.uk/pub/databases/wormbase/releases/'
 
 
@@ -291,6 +291,14 @@ def read_coexpression(path, gene, top=100):
         a, b = gene(c[0], c[1]), gene(c[3], c[4])
         if a and b and a != b:
             yield a, b, int(c[2]), float(c[5])
+
+
+def read_feature_status(path, gene):
+    """SGD's feature qualifier (Verified, Uncharacterized, Dubious) of each gene: (gene id, 'status', qualifier)."""
+    for c in _rows(path):
+        g, status = gene(_cell(c, 0), _cell(c, 3)), _cell(c, 2)
+        if g and status:
+            yield g, 'status', status
 
 
 SET_READERS = {'complex': read_complexes, 'pathway': read_pathways, 'domain': read_domains, 'goslim': read_go_slim,

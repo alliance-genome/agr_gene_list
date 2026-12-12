@@ -26,7 +26,8 @@ def test_extras_add_categories_terms_and_tables(inst):
     assert sym(inst.term_genes('pathway', 'YeastPathways:actin pathway')) == ['ACT1', 'TUB1']
     assert sym(inst.term_genes('domain', 'IPR000719')) == ['ATG1', 'CDC28']
     # regulator sets are named after the regulator; the unknown regulator NOPE is skipped
-    assert inst.search_terms('regulator', 'ACT1') == [{'id': 'SGD:S4', 'name': 'ACT1', 'namespace': '', 'genes': 2}]
+    assert inst.search_terms('regulator', 'ACT1') == [{'id': 'SGD:S4', 'name': 'ACT1', 'namespace': '', 'genes': 2,
+                                                      'url': 'https://www.yeastgenome.org/locus/S4'}]
     assert inst.enrich(['SGD:S1', 'SGD:S2', 'SGD:S3'], 'complex', fdr_cutoff=1)['terms'][0]['id'] == 'CPX-1'
 
 
@@ -167,7 +168,8 @@ def test_goslim_chemical_paper_and_coexpression_inputs(inst):
     assert chem['id'] == 'chemical:hydroxyurea' and chem['genes'] == 2           # the amount is dropped
     assert inst.search_terms('chemical', 'caffeine')[0]['genes'] == 1
     assert inst.search_terms('paper', 'PMID:4') == inst.search_terms('paper', '4') == [
-        {'id': 'PMID:4', 'name': 'Smith (2000) A paper', 'namespace': '', 'genes': 1}]
+        {'id': 'PMID:4', 'name': 'Smith (2000) A paper', 'namespace': '', 'genes': 1,
+         'url': 'https://pubmed.ncbi.nlm.nih.gov/4/'}]
     assert inst.search_terms('paper', 'smith paper')[0]['id'] == 'PMID:4'
     assert sym(inst.term_genes('paper', 'PMID:4')) == ['ATG1']
     hit = inst.search_terms('coexpression', 'atg1')[0]
@@ -182,3 +184,23 @@ def test_coexpression_and_paper_edges(inst):
     net = inst.network(['SGD:S1', 'SGD:S2', 'SGD:S4'], ['coexpression'])
     assert sorted((e['source'], e['target'], e['rank']) for e in net['edges']) == [
         ('SGD:S1', 'SGD:S2', 1), ('SGD:S1', 'SGD:S4', 3)]        # the pair once, at its best rank
+
+
+def test_term_links(inst):
+    assert inst.term_url('GO:0006914') == 'https://www.yeastgenome.org/go/GO:0006914'          # SGD's own page
+    assert inst.term_url('CPX-1') == 'https://www.yeastgenome.org/complex/CPX-1'
+    assert inst.term_url('IPR000719') == 'https://www.ebi.ac.uk/interpro/entry/InterPro/IPR000719/'
+    assert inst.term_url('DOID:4') == 'https://www.alliancegenome.org/disease/DOID:4'
+    assert inst.term_url('SGD:S4') == 'https://www.yeastgenome.org/locus/S4'                   # a regulator
+    assert inst.term_url('ZZO:1') == 'https://www.ebi.ac.uk/ols4/ontologies/zzo/classes?obo_id=ZZO:1'
+    assert inst.term_url('chemical:hydroxyurea') is None
+    assert 'L-histidine+biosynthesis' in inst.term_url('YeastPathways:L-histidine biosynthesis')
+    assert inst.enrich(['SGD:S1', 'SGD:S2', 'SGD:S3'], 'complex', fdr_cutoff=1)['terms'][0]['url'].endswith('CPX-1')
+
+
+def test_term_nodes_and_feature_status(inst):
+    net = inst.network(['SGD:S4', 'SGD:S6'], ['shared_go'], term_nodes=True)
+    terms = [n for n in net['nodes'] if n.get('term')]
+    assert [t['symbol'] for t in terms] == ['cytoskeleton organization', 'biological_process']
+    assert sorted((e['source'], e['target']) for e in net['edges'])[0] == ('SGD:S4', 'term:shared_go:GO:0007010')
+    assert inst.gene_table(['SGD:S1'], ['status'])[0]['status'] == 'Verified'

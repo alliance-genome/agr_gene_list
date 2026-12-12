@@ -269,3 +269,5 @@ footer { margin: 24px 0 40px; }
 /* Header and footer links are underlined only on hover, as on the Alliance pages. */
 #alliance-nav a, #masthead a, #alliance-footer a { text-decoration: none; }
 #alliance-nav a:hover, #alliance-footer a:hover { text-decoration: underline; }
+.net-link { padding: 0 2px; font-size: .78rem; white-space: nowrap; }
+#network-highlight:not(:empty) { background: var(--accent-soft); padding: 4px 10px; border-radius: 6px; margin-top: 6px; }

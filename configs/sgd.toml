@@ -45,5 +45,7 @@ goslim = "literature/go_slim_mapping.tab"
 chemical = "literature/phenotype_data.tab"
 # each gene's top 100 co-expressed genes in SGD SPELL
 coexpression = "https://www.alliancegenome.org/spell/sgd/api/downloads/coexpression_genes.tsv.gz"
+# Verified / Uncharacterized / Dubious
+features = "chromosomal_feature/SGD_features.tab"
 # RefSeq transcripts by NCBI Gene ID, from NCBI's RefSeq annotation of the genome
 refseq = "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/146/045/GCF_000146045.2_R64/GCF_000146045.2_R64_genomic.gff.gz"

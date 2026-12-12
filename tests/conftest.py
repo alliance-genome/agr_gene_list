@@ -252,6 +252,8 @@ def write_extras(raw):
         'complementation': 'Systematic name\tGene name\nYBR160W\tCDC28\tCDK1\tHGNC:1722\tother complements yeast\t'
                            'PMID:5\tSGD\t\n',
         'protein_properties': 'ORF\tMw\tPI\nYGL180W\t101707.3\t6.61\n',
+        'features': 'S1\tORF\tVerified\tYGL180W\tATG1\t\n'
+                    'S9\tCDS\t\t\t\t\nS4\tORF\tUncharacterized\tYFL039C\tACT1\t\n',
         'goslim': 'YGL180W\tATG1\tS1\tP\tautophagy\tGO:0006914\tORF\nYPR185W\tATG13\tS2\tP\tautophagy\t'
                   'GO:0006914\tORF\nYFL039C\tACT1\tS4\tC\tother\t\tORF\n',
         'chemical': 'YGL180W\tORF\tATG1\tS1\tPMID:1\tx\tnull\t\t\tsensitive\thydroxyurea (100mM) | caffeine\t\n'
