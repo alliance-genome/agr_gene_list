@@ -38,12 +38,14 @@ def read_bgi(path, taxon):
         xrefs = {}
         systematic = []
         for x in ent.get('crossReferences', []):
-            prefix, _, local = x['id'].partition(':')
-            kind = XREF_PREFIX.get(prefix)
-            if kind:
-                xrefs.setdefault(kind, []).append(local)
-            elif x['id'] != gid and 'gene/spell' in x.get('pages', []):
-                systematic.append(local)       # SGD's systematic name / WB's public name in the SPELL link
+            # Xenbase packs several IDs into one: RefSeq:XP_041445376|RefSeq:NP_001089848
+            for xid in x['id'].split('|'):
+                prefix, _, local = xid.partition(':')
+                kind = XREF_PREFIX.get(prefix)
+                if kind:
+                    xrefs.setdefault(kind, []).append(local)
+                elif xid != gid and 'gene/spell' in x.get('pages', []):
+                    systematic.append(local)       # SGD's systematic name / WB's public name in the SPELL link
         loc = (ent.get('genomeLocations') or [{}])[0]
         yield {
             'id': gid, 'symbol': rec.get('symbol') or gid, 'name': rec.get('name') or '',
@@ -164,7 +166,8 @@ def read_phenotypes(path, gene_ids):
         terms = [re.sub(r'^WB:(?=WBPhenotype:)', '', t['termId']) for t in terms]
         ev = rec.get('evidence', {})
         ref = ev.get('publicationId') or (ev.get('crossReference') or {}).get('id', '')
-        yield gid, terms, rec.get('phenotypeStatement', ''), ref
+        # ZFIN statements italicise gene names with HTML (cardiac ventricle <i>tbx2b</i> expression)
+        yield gid, terms, re.sub(r'<[^>]+>', '', rec.get('phenotypeStatement', '')), ref
 
 
 def read_disease(path, gene_ids):

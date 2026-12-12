@@ -13,6 +13,8 @@ import time
 import urllib.error
 import urllib.request
 
+from . import config
+
 FMS = 'https://fms.alliancegenome.org/api'
 TIMEOUT = 300
 RETRIES = (5, 20, 60)      # seconds to wait before each retry; some servers (EBI) refuse connections now and then
@@ -52,7 +54,7 @@ def release_files(release):
 def wanted(cfg):
     """[(key, data type, sub type)] for the config: [files] by type, ontologies as ONTOLOGY/<name>."""
     out = [(t, t, sub) for t, sub in cfg['files'].items()]
-    out += [('ONTOLOGY-' + name, 'ONTOLOGY', name) for name in sorted(set(cfg['ontologies'].values()))]
+    out += [('ONTOLOGY-' + name, 'ONTOLOGY', name) for name in sorted({n for _, n in config.ontology_names(cfg)})]
     return out
 
 

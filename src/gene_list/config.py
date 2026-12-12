@@ -12,6 +12,13 @@ REQUIRED = {'mod': ('key', 'name', 'title', 'species', 'taxon', 'gene_url'), 'fi
             'ontologies': ('go',)}
 
 
+def ontology_names(cfg):
+    """[(kind, ontology name)] from [ontologies], where a kind can list several ontologies (FlyBase phenotypes
+    use FBcv and FBbt)."""
+    return [(kind, name) for kind, names in cfg['ontologies'].items()
+            for name in (names if isinstance(names, list) else [names])]
+
+
 def load(root):
     with open(os.path.join(root, 'mod.toml'), 'rb') as fh:
         cfg = tomllib.load(fh)

@@ -2,7 +2,8 @@
 
 Paste or upload a list of genes, or start from a GO term, phenotype or human disease (with or without more
 specific terms; GO by evidence group; disease with or without associations inferred via orthology), and get, for
-each species (SGD, WormBase, mouse, rat and human so far, each at /<mod>/):
+each species (SGD, WormBase, mouse, rat, zebrafish, fly, Xenopus laevis and tropicalis, and human, each at
+/<mod>/):
 
 - **Genes**: a table with one row per gene and the columns you choose. These cover identifiers, description,
   biotype, coordinates, NCBI/Ensembl/UniProt/PANTHER IDs, GO annotations, phenotypes, disease, expression,

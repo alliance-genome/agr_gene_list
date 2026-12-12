@@ -1,0 +1,26 @@
+# Gene List Analysis for Xenopus tropicalis (Xenbase), from the Alliance release files only.
+[mod]
+key = "xbxt"
+name = "Xenbase"
+title = "Xenopus tropicalis Gene List Analysis (Xenbase)"
+species = "Xenopus tropicalis"
+taxon = "NCBITaxon:8364"
+gene_url = "https://www.xenbase.org/xenbase/gene/showgene.do?method=display&geneId={local_id}"
+example = "atg5\natg7\natg12\natg16l1\nbecn1\nulk1\nmap1lc3b\nsqstm1\natg3\natg10\natg13\nrb1cc1"
+
+[files]
+BGI = "XBXT"
+GENE-DESCRIPTION-TSV = "XBXT"
+GAF = "XBXT"
+PHENOTYPE = "XBXT"
+DISEASE-ALLIANCE = "XBXT"
+EXPRESSION-ALLIANCE = "XBXT"
+INTERACTION-MOL = "XBXT"
+VARIANT-ALLELE = "NCBITaxon8364"
+ORTHOLOGY-ALLIANCE = "COMBINED"
+
+[ontologies]
+go = "GO"
+disease = "DOID"
+feature_type = "SO"
+phenotype = "XPO"

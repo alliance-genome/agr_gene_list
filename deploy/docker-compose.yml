@@ -22,4 +22,4 @@ services:
       resources:
         limits:
           cpus: "${GL_CPUS:-2}"
-          memory: "${GL_MEM:-4g}"
+          memory: "${GL_MEM:-6g}"

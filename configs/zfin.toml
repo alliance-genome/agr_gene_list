@@ -1,0 +1,32 @@
+# Gene List Analysis for zebrafish (ZFIN), from the Alliance release files only.
+[mod]
+key = "zfin"
+name = "ZFIN"
+title = "Zebrafish Gene List Analysis (ZFIN)"
+species = "Danio rerio"
+taxon = "NCBITaxon:7955"
+gene_url = "https://zfin.org/{local_id}"
+example = "atg5\natg7\natg12\natg16l1\nbecn1\nulk1b\nmap1lc3b\nsqstm1\natg3\natg10\natg13\nrb1cc1"
+
+[files]
+BGI = "ZFIN"
+GENE-DESCRIPTION-TSV = "ZFIN"
+GAF = "ZFIN"
+PHENOTYPE = "ZFIN"
+DISEASE-ALLIANCE = "ZFIN"
+EXPRESSION-ALLIANCE = "ZFIN"
+INTERACTION-MOL = "ZFIN"
+INTERACTION-GEN = "ZFIN"
+VARIANT-ALLELE = "NCBITaxon7955"
+ORTHOLOGY-ALLIANCE = "COMBINED"
+
+[ontologies]
+go = "GO"
+disease = "DOID"
+feature_type = "SO"
+# ZFIN phenotypes are entity-quality statements; the entity is mostly a zebrafish anatomy (ZFA) term
+phenotype = "ZFA"
+
+# An annotation's phenotype term: the anatomy affected (pronephros in "pronephros quality, abnormal")
+[phenotype]
+terms = ["ZFA"]

@@ -11,9 +11,10 @@ MAX_LIST = 5000             # genes analysed at once (the gene table takes the w
 SPLIT = re.compile(r'[\s,;]+')
 # Best kind of match first; a name that matches several genes at its best kind is ambiguous
 NAME_RANK = {'id': 0, 'symbol': 1, 'systematic': 2, 'secondary': 3, 'ncbi': 4, 'uniprot': 4, 'ensembl': 4,
-             'refseq': 4, 'synonym': 5, 'panther': 6}
-# A PANTHER family ID stands for every gene in the family (as in SimpleMine), not an ambiguous name
-FAMILY_KINDS = {'panther'}
+             'refseq': 4, 'synonym': 5, 'homeolog': 6, 'panther': 7}
+# A PANTHER family ID stands for every gene in the family (as in SimpleMine), and an X. laevis name without its
+# .L/.S suffix for both homeologs; neither is an ambiguous name
+FAMILY_KINDS = {'panther', 'homeolog'}
 GO_ASPECTS = {'go_process': ('P', 'GO biological process'), 'go_function': ('F', 'GO molecular function'),
               'go_component': ('C', 'GO cellular component')}
 CATEGORIES = {**{k: v[1] for k, v in GO_ASPECTS.items()}, 'phenotype': 'Phenotype', 'disease': 'Human disease'}

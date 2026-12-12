@@ -152,3 +152,62 @@ def test_read_gaf_keeps_prefixed_gene_ids(tmp_path):
     row = '%s\t%s\tX\tenables\tGO:1\tPMID:1\tIDA\t\tF\tn\t\tprotein\ttaxon:1\t2020\tX\t\t\n'
     gaf.write_text('!gaf\n' + row % ('RGD', 'HGNC:100') + row % ('MGI', 'MGI:101757') + row % ('SGD', 'S1'))
     assert [r[0] for r in readers.read_gaf(str(gaf))] == ['HGNC:100', 'MGI:101757', 'SGD:S1']
+
+
+def test_phenotype_term_rules():
+    """[phenotype] terms picks an annotation's phenotype term by prefix and namespace, best rule first."""
+    import sqlite3
+    from gene_list import build
+    con = sqlite3.connect(':memory:')
+    con.execute('CREATE TABLE terms (id TEXT, name TEXT, ontology TEXT, namespace TEXT)')
+    con.executemany('INSERT INTO terms VALUES (?, ?, ?, ?)', [
+        ('FBcv:1', 'lethal', 'phenotype', 'phenotypic_class'), ('FBcv:2', 'recessive', 'phenotype', 'dominance'),
+        ('FBbt:1', 'wing', 'phenotype', ''), ('APO:3', 'decreased', 'phenotype', 'qualifier'),
+        ('APO:87', 'resistance', 'phenotype', 'observable')])
+    fly = build.phenotype_term_picker(con, {'phenotype': {'terms': ['FBcv:phenotypic_class', 'FBbt']}})
+    assert fly(['FBcv:2', 'FBbt:1', 'FBcv:1']) == 'FBcv:1'        # the class beats the anatomy; recessive never
+    assert fly(['FBcv:2', 'FBbt:1']) == 'FBbt:1' and fly(['GO:1', 'FBdv:1']) == ''
+    sgd = build.phenotype_term_picker(con, {})
+    assert sgd(['APO:3', 'APO:87']) == 'APO:87' and sgd([]) == ''
+
+
+def test_ontology_lists():
+    from gene_list import config, fetch
+    cfg = {'files': {'BGI': 'FB'}, 'ontologies': {'go': 'GO', 'phenotype': ['FBCV', 'FBBT']}}
+    assert config.ontology_names(cfg) == [('go', 'GO'), ('phenotype', 'FBCV'), ('phenotype', 'FBBT')]
+    assert [w[0] for w in fetch.wanted(cfg)] == ['BGI', 'ONTOLOGY-FBBT', 'ONTOLOGY-FBCV', 'ONTOLOGY-GO']
+
+
+def test_homeologs_and_packed_cross_references(tmp_path):
+    """X. laevis: a name without .L/.S stands for both homeologs; Xenbase packs several RefSeq IDs into one
+    cross-reference."""
+    import gzip
+    import json
+    from gene_list import readers
+    bgi = {'data': [{'symbol': s, 'basicGeneticEntity': {
+        'primaryId': 'Xenbase:XB-GENE-%d' % n, 'taxonId': 'NCBITaxon:8355',
+        'crossReferences': [{'id': 'RefSeq:XP_%d|RefSeq:NP_%d' % (n, n)}]}} for n, s in
+        ((1, 'atg5.L'), (2, 'atg5.S'), (3, 'atg7.L'))]}
+    path = tmp_path / 'bgi.json.gz'
+    with gzip.open(path, 'wt') as fh:
+        json.dump(bgi, fh)
+    genes = list(readers.read_bgi(str(path), 'NCBITaxon:8355'))
+    assert genes[0]['xrefs']['refseq'] == ['XP_1', 'NP_1']
+
+
+def test_homeolog_names_expand(tmp_path):
+    import os
+    from conftest import CONFIG, write_release
+    from gene_list import build
+    root = str(tmp_path / 'xl')
+    os.makedirs(os.path.join(root, 'raw'))
+    toml = open(CONFIG).read().replace('[mod]\n', '[mod]\nhomeolog_suffixes = ["1", "2"]\n')   # TUB1/TUB2 -> TUB
+    open(os.path.join(root, 'mod.toml'), 'w').write(toml)
+    write_release(os.path.join(root, 'raw', '9.9.0'))
+    p = config.paths(root)
+    build.build_instance(p, config.load(root), config.latest_release(p['raw']), log=lambda *a: None)
+    inst = analysis.Instance(root, config.load(root))
+    res = inst.resolve('TUB TUB1')
+    assert [(m['input'], m['gene_id'], m['matched_by']) for m in res['matches']] == [
+        ('TUB', 'SGD:S6', 'homeolog'), ('TUB', 'SGD:S7', 'homeolog'), ('TUB1', 'SGD:S6', 'symbol')]
+    assert res['ambiguous'] == []

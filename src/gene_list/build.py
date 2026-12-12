@@ -5,7 +5,7 @@ import shutil
 import sqlite3
 import time
 
-from . import extras, readers
+from . import config, extras, readers
 
 SCHEMA = """
 CREATE TABLE genes (id TEXT PRIMARY KEY, local_id TEXT, symbol TEXT, name TEXT, synopsis TEXT, description TEXT,
@@ -58,7 +58,32 @@ CREATE INDEX complementation_gene ON complementation (gene_id);
 
 def _ontology_kind(cfg):
     """{ontology file key: kind ('go', 'disease', 'phenotype')}."""
-    return {'ONTOLOGY-' + name: kind for kind, name in cfg['ontologies'].items()}
+    return {'ONTOLOGY-' + name: kind for kind, name in config.ontology_names(cfg)}
+
+
+def phenotype_term_picker(con, cfg):
+    """pick(term ids) -> the annotation's phenotype term, the one enrichment and networks use.
+
+    With [phenotype] terms (a list of "PREFIX" or "PREFIX:namespace", best first), the first term that matches;
+    without, the first term that is not a qualifier (SGD's APO statements pair a qualifier, decreased, with an
+    observable, resistance to chemicals). '' if none: the statement is still shown and downloaded."""
+    rules = cfg.get('phenotype', {}).get('terms')
+    if not rules:
+        qualifiers = {r[0] for r in con.execute("SELECT id FROM terms WHERE namespace = 'qualifier'")}
+        return lambda ts: next((t for t in ts if t not in qualifiers), ts[0] if ts else '')
+    namespace = dict(con.execute("SELECT id, namespace FROM terms WHERE ontology = 'phenotype'"))
+
+    def matches(term, rule):
+        prefix, _, ns = rule.partition(':')
+        return term.split(':')[0] == prefix and (not ns or namespace.get(term) == ns)
+
+    def pick(ts):
+        for rule in rules:
+            for t in ts:
+                if matches(t, rule):
+                    return t
+        return ''
+    return pick
 
 
 def build(release_dir, out_path, cfg, extras_dir=None, log=print):
@@ -82,11 +107,13 @@ def build(release_dir, out_path, cfg, extras_dir=None, log=print):
             if g['biotype'] in so:
                 g['biotype'] = so[g['biotype']]['name'].replace('_', ' ')
     names, id_map = [], {}
+    homeologs = cfg['mod'].get('homeolog_suffixes', [])
 
     def add_name(name, gid, kind):
         if name:
             names.append((name.upper(), gid, kind))
-            id_map.setdefault(name.upper(), gid)
+            if kind != 'homeolog':        # a homeolog name stands for two genes; interactions name one
+                id_map.setdefault(name.upper(), gid)
 
     rows = []
     for g in genes:
@@ -100,6 +127,9 @@ def build(release_dir, out_path, cfg, extras_dir=None, log=print):
         add_name(g['id'], g['id'], 'id')
         add_name(local, g['id'], 'id')
         add_name(g['symbol'], g['id'], 'symbol')
+        for suffix in homeologs:              # X. laevis: trnt1 stands for trnt1.L and trnt1.S
+            if g['symbol'].endswith(suffix):
+                add_name(g['symbol'][:-len(suffix)], g['id'], 'homeolog')
         for s in g['systematic']:
             add_name(s, g['id'], 'systematic')
         for s in g['secondary_ids']:
@@ -138,10 +168,9 @@ def build(release_dir, out_path, cfg, extras_dir=None, log=print):
     if 'PHENOTYPE' in files:
         # SGD's APO statements pair a qualifier (decreased) with an observable (resistance to chemicals);
         # the observable is the term enrichment and networks use, the statement keeps the whole phenotype
-        qualifiers = {r[0] for r in con.execute("SELECT id FROM terms WHERE namespace = 'qualifier'")}
-        load('phenotype', 4, ((g, next((t for t in ts if t not in qualifiers), ts[0] if ts else ''), st, ref)
-                              for g, ts, st, ref in readers.read_phenotypes(files['PHENOTYPE'], gene_ids)),
-             'phenotypes')
+        pick = phenotype_term_picker(con, cfg)
+        load('phenotype', 4, ((g, pick(ts), st, ref) for g, ts, st, ref in
+                              readers.read_phenotypes(files['PHENOTYPE'], gene_ids)), 'phenotypes')
     if 'DISEASE-ALLIANCE' in files:
         load('disease', 6, readers.read_disease(files['DISEASE-ALLIANCE'], gene_ids), 'disease')
     if 'EXPRESSION-ALLIANCE' in files:
