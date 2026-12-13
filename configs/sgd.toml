@@ -1,9 +1,9 @@
-# Gene List Analysis for SGD. Files come from the Alliance release (fetch), keyed by the Alliance
+# Gene List Explorer for SGD. Files come from the Alliance release (fetch), keyed by the Alliance
 # file management system's data type and sub type.
 [mod]
 key = "sgd"
 name = "SGD"
-title = "SGD Gene List Analysis"
+title = "SGD Gene List Explorer"
 species = "Saccharomyces cerevisiae"
 taxon = "NCBITaxon:559292"
 gene_url = "https://www.yeastgenome.org/locus/{local_id}"

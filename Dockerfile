@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Gene List Analysis: one image serving every MOD. Data lives outside the image in /srv/gene-list/<mod>
+# Gene List Explorer: one image serving every MOD. Data lives outside the image in /srv/gene-list/<mod>
 # (mod.toml, raw/, builds/, current; see gene_list.config).
 FROM python:3.13-slim
 

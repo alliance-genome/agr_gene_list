@@ -1,8 +1,8 @@
-# Gene List Analysis for human, from the Alliance release files only (there is no human expression file).
+# Gene List Explorer for human, from the Alliance release files only (there is no human expression file).
 [mod]
 key = "human"
 name = "Human"
-title = "Human Gene List Analysis"
+title = "Human Gene List Explorer"
 species = "Homo sapiens"
 taxon = "NCBITaxon:9606"
 gene_url = "https://www.alliancegenome.org/gene/{id}"

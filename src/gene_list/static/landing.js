@@ -58,8 +58,8 @@ function openSpecies(key, text) {
 async function init() {
   info = await json('species');
   const releases = [...new Set(info.species.map((s) => s.release))];
-  allianceTheme({ base: '', title: 'Gene List Analysis', release: releases.join(', '),
-    crumbs: [{ text: 'Gene List Analysis' }] });
+  allianceTheme({ base: '', title: 'Gene List Explorer', release: releases.join(', '),
+    crumbs: [{ text: 'Gene List Explorer' }] });
   const select = $('#species');
   for (const s of info.species) {
     select.append(el('option', { value: s.key }, `${s.species} (${s.name})`));

@@ -1,4 +1,4 @@
-"""gene-list: set up, update and serve Gene List Analysis instances.
+"""gene-list: set up, update and serve Gene List Explorer instances.
 
     gene-list init ROOT --config configs/sgd.toml    create an instance directory
     gene-list fetch ROOT [--release 9.2.0]           download the release's files into raw/<release>/ and the

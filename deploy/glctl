@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Operate the Gene List Analysis container on the host.
+# Operate the Gene List Explorer container on the host.
 #
 #   ./glctl init MOD                 create MOD's directory from configs/MOD.toml
 #   ./glctl update MOD... [--force]  download the current Alliance release and extra files; build what changed,

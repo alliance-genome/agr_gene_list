@@ -1,6 +1,6 @@
-# Gene List Analysis
+# Gene List Explorer
 
-Gene List Analysis takes a list of genes and shows their annotations, enriched terms, how they are connected and,
+Gene List Explorer takes a list of genes and shows their annotations, enriched terms, how they are connected and,
 where a SPELL exists, how they are expressed. It combines SGD's Gene List Analysis with WormBase and Alliance
 SimpleMine, for every species of the [Alliance of Genome Resources](https://www.alliancegenome.org).
 
@@ -138,7 +138,7 @@ extra file's server can't be reached, it keeps the copy from the last update (wi
 [mod]
 key = "sgd"                       # the page's path (/sgd/)
 name = "SGD"
-title = "SGD Gene List Analysis"
+title = "SGD Gene List Explorer"
 species = "Saccharomyces cerevisiae"
 taxon = "NCBITaxon:559292"
 gene_url = "https://www.yeastgenome.org/locus/{local_id}"   # {id} = SGD:S000000001, {local_id} = S000000001

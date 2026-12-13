@@ -287,7 +287,7 @@ MOD_ORDER = ['sgd', 'wb', 'mgi', 'rgd', 'zfin', 'fb', 'xbxl', 'xbxt', 'human']
 
 
 def create_app(roots):
-    app = FastAPI(title='Gene List Analysis', docs_url='/api/docs', openapi_url='/api/openapi.json')
+    app = FastAPI(title='Gene List Explorer', docs_url='/api/docs', openapi_url='/api/openapi.json')
     instances = []
     for root in roots:
         inst = Instance(root, config.load(root))

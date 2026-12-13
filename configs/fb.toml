@@ -1,8 +1,8 @@
-# Gene List Analysis for fly (FlyBase), from the Alliance release files only.
+# Gene List Explorer for fly (FlyBase), from the Alliance release files only.
 [mod]
 key = "fb"
 name = "FlyBase"
-title = "Fly Gene List Analysis (FlyBase)"
+title = "Fly Gene List Explorer (FlyBase)"
 species = "Drosophila melanogaster"
 taxon = "NCBITaxon:7227"
 gene_url = "https://flybase.org/reports/{local_id}"

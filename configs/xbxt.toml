@@ -1,8 +1,8 @@
-# Gene List Analysis for Xenopus tropicalis (Xenbase), from the Alliance release files only.
+# Gene List Explorer for Xenopus tropicalis (Xenbase), from the Alliance release files only.
 [mod]
 key = "xbxt"
 name = "Xenbase"
-title = "Xenopus tropicalis Gene List Analysis (Xenbase)"
+title = "Xenopus tropicalis Gene List Explorer (Xenbase)"
 species = "Xenopus tropicalis"
 taxon = "NCBITaxon:8364"
 gene_url = "https://www.xenbase.org/xenbase/gene/showgene.do?method=display&geneId={local_id}"

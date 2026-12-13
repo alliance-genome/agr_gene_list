@@ -1,5 +1,5 @@
 'use strict';
-// Gene List Analysis page. The page is served at /<mod>/ and talks to ./api/.
+// Gene List Explorer page. The page is served at /<mod>/ and talks to ./api/.
 
 const $ = (sel) => document.querySelector(sel);
 const DEFAULT_COLUMNS = ['id', 'symbol', 'name', 'description', 'biotype', 'go_process', 'phenotype', 'disease',
@@ -93,11 +93,11 @@ async function init() {
     fetch('../api/species').then((r) => (r.ok ? r.json() : null)).catch(() => null)]);
   document.title = cfg.title;
   allianceTheme({ base: '../', title: cfg.title, logo: cfg.logo, homepage: cfg.homepage, release: cfg.release,
-    crumbs: [{ text: 'Gene List Analysis', href: '../' }, speciesCrumb()] });
+    crumbs: [{ text: 'Gene List Explorer', href: '../' }, speciesCrumb()] });
   $('#release').textContent = `Data: Alliance release ${cfg.release} (${cfg.species}).`;
   $('#gene-count').textContent = cfg.gene_count.toLocaleString();
   $('#footer').textContent = `Built ${cfg.built} from Alliance release ${cfg.release}. ` +
-    'Gene List Analysis combines SGD\'s Gene List Analysis and WormBase SimpleMine.';
+    'Gene List Explorer includes SGD\'s Gene List Analysis and WormBase and Alliance SimpleMine.';
   buildSourceTabs();
   buildColumnPicker();
   buildCategoryPicker();

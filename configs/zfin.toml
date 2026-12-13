@@ -1,8 +1,8 @@
-# Gene List Analysis for zebrafish (ZFIN), from the Alliance release files only.
+# Gene List Explorer for zebrafish (ZFIN), from the Alliance release files only.
 [mod]
 key = "zfin"
 name = "ZFIN"
-title = "Zebrafish Gene List Analysis (ZFIN)"
+title = "Zebrafish Gene List Explorer (ZFIN)"
 species = "Danio rerio"
 taxon = "NCBITaxon:7955"
 gene_url = "https://zfin.org/{local_id}"

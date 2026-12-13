@@ -1,8 +1,8 @@
-# Gene List Analysis for WormBase (C. elegans). Files come from the Alliance release (fetch).
+# Gene List Explorer for WormBase (C. elegans). Files come from the Alliance release (fetch).
 [mod]
 key = "wb"
 name = "WormBase"
-title = "WormBase Gene List Analysis"
+title = "WormBase Gene List Explorer"
 species = "Caenorhabditis elegans"
 taxon = "NCBITaxon:6239"
 gene_url = "https://wormbase.org/species/c_elegans/gene/{local_id}"

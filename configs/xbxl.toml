@@ -1,8 +1,8 @@
-# Gene List Analysis for Xenopus laevis (Xenbase), from the Alliance release files only.
+# Gene List Explorer for Xenopus laevis (Xenbase), from the Alliance release files only.
 [mod]
 key = "xbxl"
 name = "Xenbase"
-title = "Xenopus laevis Gene List Analysis (Xenbase)"
+title = "Xenopus laevis Gene List Explorer (Xenbase)"
 species = "Xenopus laevis"
 taxon = "NCBITaxon:8355"
 gene_url = "https://www.xenbase.org/xenbase/gene/showgene.do?method=display&geneId={local_id}"

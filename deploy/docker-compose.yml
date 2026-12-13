@@ -1,4 +1,4 @@
-# Gene List Analysis: one container serves every MOD (/sgd/, /wb/) from ${GL_DATA_ROOT:-/srv/gene-list}/<mod>.
+# Gene List Explorer: one container serves every MOD (/sgd/, /wb/) from ${GL_DATA_ROOT:-/srv/gene-list}/<mod>.
 # The port is bound to localhost by default; behind a load balancer set GL_BIND=0.0.0.0 in deploy/.env and allow
 # the port only from the load balancer's security group.
 # Its own project name: SPELL's compose file also lives in a directory called deploy.

@@ -1,8 +1,8 @@
-# Gene List Analysis for mouse (MGI), from the Alliance release files only.
+# Gene List Explorer for mouse (MGI), from the Alliance release files only.
 [mod]
 key = "mgi"
 name = "MGI"
-title = "Mouse Gene List Analysis (MGI)"
+title = "Mouse Gene List Explorer (MGI)"
 species = "Mus musculus"
 taxon = "NCBITaxon:10090"
 gene_url = "https://www.informatics.jax.org/marker/{id}"

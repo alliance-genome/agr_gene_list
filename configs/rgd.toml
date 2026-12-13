@@ -1,8 +1,8 @@
-# Gene List Analysis for rat (RGD), from the Alliance release files only.
+# Gene List Explorer for rat (RGD), from the Alliance release files only.
 [mod]
 key = "rgd"
 name = "RGD"
-title = "Rat Gene List Analysis (RGD)"
+title = "Rat Gene List Explorer (RGD)"
 species = "Rattus norvegicus"
 taxon = "NCBITaxon:10116"
 gene_url = "https://rgd.mcw.edu/rgdweb/report/gene/main.html?id={local_id}"
