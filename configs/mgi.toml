@@ -26,3 +26,5 @@ go = "GO"
 disease = "DOID"
 feature_type = "SO"
 phenotype = "MP"
+# where genes are expressed (mouse developmental anatomy): anatomy enrichment and term lists
+anatomy = "EMAPA"

@@ -41,7 +41,8 @@ The development site is https://genelist.dev.yeastgenome.org.
 
   The table can also be downloaded for every gene of the species.
 - **Enrichment.** GO biological process, molecular function and cellular component, phenotype and human disease;
-  WormBase adds anatomy (where the genes are expressed, from the Alliance expression file and the WBbt ontology);
+  mouse, zebrafish, fly, Xenopus and WormBase add anatomy (where the genes are expressed, from the Alliance
+  expression file's anatomy terms: EMAPA, ZFA, FBbt, XAO, WBbt);
   SGD adds transcriptional regulators, complexes, pathways and protein domains.
   - **Test:** each term is a hypergeometric test against the genes with any annotation of that kind, with
     Benjamini-Hochberg FDR and Bonferroni correction. Annotations count for each term's ancestors.
@@ -168,7 +169,8 @@ go = "GO"                         # required
 disease = "DOID"
 feature_type = "SO"
 phenotype = "APO"                 # fly: ["FBCV", "FBBT"]
-# anatomy = "WBBT"                # optional: anatomy enrichment from the expression file's anatomy terms
+# anatomy = "WBBT"                # anatomy ontology of the expression file (not needed when another kind
+                                  # already loads it: fly FBBT and zebrafish ZFA are phenotype ontologies)
 
 [phenotype]                       # optional: which of an annotation's terms is its phenotype term
 terms = ["FBcv:phenotypic_class", "FBbt"]   # "PREFIX" or "PREFIX:namespace", best first

@@ -267,16 +267,20 @@ def test_orthologs_of_a_list(inst):
     assert inst.orthologs_of(['SGD:S1'], 'Mus musculus', 'all') == []
 
 
-def test_anatomy_enrichment(tmp_path):
+@pytest.mark.parametrize('ontologies', ['anatomy = "WBBT"\n', 'phenotype = ["APO", "WBBT"]\n'])
+def test_anatomy_enrichment(tmp_path, ontologies):
     """With an anatomy ontology in [ontologies], the expression file's anatomy terms become an enrichment
-    category and a term list, counted for each term's parents (part_of as well as is_a)."""
+    category and a term list, counted for each term's parents (part_of as well as is_a). Fly and zebrafish load
+    their anatomy ontology as a phenotype ontology; their anatomy terms count all the same."""
     import json
     import os
     from conftest import CONFIG, TAXON, gz, tsv, write_release
     from gene_list import build
     root = str(tmp_path / 'wb')
     os.makedirs(os.path.join(root, 'raw'))
-    toml = open(CONFIG).read().replace('[ontologies]\n', '[ontologies]\nanatomy = "WBBT"\n')
+    toml = open(CONFIG).read().replace('phenotype = "APO"', '').replace('[ontologies]\n', '[ontologies]\n' + ontologies)
+    if 'anatomy' in ontologies:
+        toml = toml.replace('[ontologies]\n', '[ontologies]\nphenotype = "APO"\n')
     open(os.path.join(root, 'mod.toml'), 'w').write(toml)
     release = os.path.join(root, 'raw', '9.9.0')
     write_release(release)
@@ -309,3 +313,9 @@ def test_anatomy_enrichment(tmp_path):
 
 def test_no_anatomy_without_its_ontology(inst):
     assert 'anatomy' not in inst.categories and 'anatomy' not in inst.term_kinds
+
+
+def test_enrichment_counts_a_gene_once(inst):
+    once = inst.enrich(['SGD:S1', 'SGD:S2', 'SGD:S3'], 'go_process', fdr_cutoff=1)
+    twice = inst.enrich(['SGD:S1', 'SGD:S1', 'SGD:S2', 'SGD:S3'], 'go_process', fdr_cutoff=1)
+    assert twice == once

@@ -43,6 +43,7 @@ TERM_LINKS = {
     'GO': 'https://www.ebi.ac.uk/QuickGO/term/{id}',
     'DOID': 'https://www.alliancegenome.org/disease/{id}',
     'MP': 'https://www.informatics.jax.org/vocab/mp_ontology/{id}',
+    'EMAPA': 'https://www.informatics.jax.org/vocab/gxd/anatomy/{id}',
     'ZFA': 'https://zfin.org/{id}',
     'FBbt': 'https://flybase.org/reports/{id}',
     'WBbt': 'https://wormbase.org/species/all/anatomy_term/{id}',
@@ -152,8 +153,10 @@ class Instance:
             for g, t in con.execute('SELECT gene_id, term_id FROM disease'):
                 if t in self.terms:
                     disease[g].add(t)
+            # an expression row's term is its anatomy term or, without one, a GO cellular component; FlyBase's
+            # anatomy ontology (FBbt) is loaded as a phenotype ontology, so any loaded non-GO term counts
             for g, t in con.execute("SELECT DISTINCT e.gene_id, e.term_id FROM expression e JOIN terms t "
-                                    "ON t.id = e.term_id WHERE t.ontology = 'anatomy'"):
+                                    "ON t.id = e.term_id WHERE t.ontology <> 'go'"):
                 anatomy[g].add(t)
             self.ortholog_species = [r[0] for r in con.execute(
                 'SELECT species FROM orthologs GROUP BY species ORDER BY count(*) DESC')]
@@ -730,6 +733,7 @@ class Instance:
         a higher-ranked term's are folded into its 'also'."""
         sets = self.sets[category]
         bg = sets.background if background is None else sets.background & set(background)
+        ids = list(dict.fromkeys(ids))      # a gene listed twice (Keep duplicate genes) counts once
         listed = [g for g in ids if g in bg]
         M, N = len(bg), len(listed)
         result = {'category': category, 'label': self.categories[category], 'list_size': len(ids), 'annotated': N,
