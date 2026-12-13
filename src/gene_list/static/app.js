@@ -488,7 +488,7 @@ async function runEnrichment() {
 
 function netLink(t) {
   const b = el('button', { class: 'link small net-link', title: 'Show these genes in the network' }, '◉ network');
-  b.onclick = () => showInNetwork(t.name, t.genes);
+  b.onclick = () => openTermNetwork(t);
   return b;
 }
 
@@ -611,11 +611,9 @@ async function runNetwork() {
         'border-color': 'data(color)', 'border-width': 2, width: 'label', height: 22, padding: '4px',
         'font-size': 11, 'text-wrap': 'none' } },
       { selector: '.faded', style: { opacity: 0.12 } },
-      { selector: 'node.hl', style: { 'border-width': 4, 'border-color': '#d62728' } },
     ],
     layout: layoutOptions(),
   });
-  networkReady();
   network.on('tap', 'node', (evt) => {
     const n = evt.target;
     network.elements().addClass('faded');
@@ -638,35 +636,21 @@ function layoutOptions() {
 
 const shortLabel = (s) => (s.length > 32 ? s.slice(0, 30) + '…' : s);
 
-// "Show in network" from an enrichment row: open the network (drawn when needed) and pick out the term's genes
-let networkReady = () => {};
-function waitForNetwork() {
-  return new Promise((resolve) => {
-    if (network && drawn.network) resolve();
-    else networkReady = () => { networkReady = () => {}; resolve(); };
-  });
-}
+// "network" from an enrichment row: the term's list genes open as their own list on the Network tab, in one
+// browser tab that every such link reuses (this page keeps its list and results). localStorage, not
+// sessionStorage, since a tab that is already open does not see this page's sessionStorage.
+const NETWORK_TAB = 'gene-list-network';
+const NETWORK_HANDOFF = 'gene-list-network-handoff';
 
-async function showInNetwork(term, geneList) {
-  const ready = waitForNetwork();
-  showTab('network');
-  await ready;
-  const ids = new Set(geneList.map((g) => g.id));
-  network.elements().addClass('faded').removeClass('hl');
-  const picked = network.nodes().filter((n) => ids.has(n.id()));
-  picked.removeClass('faded').addClass('hl');
-  picked.edgesWith(picked).removeClass('faded');
-  const shown = picked.length;
-  $('#network-highlight').replaceChildren(`Showing the ${geneList.length} genes of "${term}"` +
-    (shown < geneList.length ? ` (${geneList.length - shown} have no connections drawn)` : '') +
-    '. Click the background to clear.');
-  network.one('tap', (evt) => {
-    if (evt.target === network) {
-      network.elements().removeClass('hl');
-      $('#network-highlight').replaceChildren();
-    }
-  });
-  $('#cy').scrollIntoView({ behavior: 'smooth', block: 'center' });
+function openTermNetwork(t) {
+  const note = `The ${t.genes.length} genes of your ${genes.length}-gene list annotated to "${t.name}" (${t.id}), `
+    + 'from the enrichment table.';
+  try {
+    localStorage.setItem(NETWORK_HANDOFF, JSON.stringify({ mod: cfg.key, text: t.genes.map((g) => g.id).join('\n'),
+      note }));
+  } catch (e) { /* storage off: the new tab opens with an empty box */ }
+  const w = window.open(`./?network=${Date.now()}`, NETWORK_TAB);   // a new URL, so a reused tab reloads
+  if (w) w.focus();
 }
 
 function edgeTip(e) {
@@ -949,6 +933,23 @@ async function openOrthologs(target, level) {
 // A list handed over by the landing page (species picked there, or one species' genes from Any species) or by
 // another species page's species pull-down
 function takeHandoff() {
+  if (new URLSearchParams(location.search).has('network')) {
+    history.replaceState(null, '', location.pathname);
+    let h = null;
+    try {
+      h = JSON.parse(localStorage.getItem(NETWORK_HANDOFF) || 'null');
+      localStorage.removeItem(NETWORK_HANDOFF);
+    } catch (e) { /* storage off */ }
+    if (h && h.mod === cfg.key && h.text) {
+      $('#genes').value = h.text;
+      sourceNote = [h.note, ' You can edit the list and analyze it again.'];
+      for (const b of document.querySelectorAll('.tabs button')) {
+        b.classList.toggle('active', b.dataset.tab === 'network');
+      }
+      analyze();
+      return;
+    }
+  }
   let h = null;
   try {
     h = JSON.parse(sessionStorage.getItem('gene-list-handoff') || 'null');

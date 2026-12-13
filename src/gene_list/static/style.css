@@ -275,7 +275,6 @@ footer { margin: 24px 0 40px; }
 #alliance-nav a, #masthead a, #alliance-footer a { text-decoration: none; }
 #alliance-nav a:hover, #alliance-footer a:hover { text-decoration: underline; }
 .net-link { padding: 0 2px; font-size: .78rem; white-space: nowrap; }
-#network-highlight:not(:empty) { background: var(--accent-soft); padding: 4px 10px; border-radius: 6px; margin-top: 6px; }
 
 .ortholog-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .ortholog-picker select { max-width: 100%; }
