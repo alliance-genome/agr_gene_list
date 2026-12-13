@@ -29,6 +29,8 @@ go = "GO"
 disease = "DOID"
 feature_type = "SO"
 phenotype = "WBPhenotype"
+# where genes are expressed (the expression file's anatomy terms): anatomy enrichment and term lists
+anatomy = "WBBT"
 
 # Files the Alliance release doesn't have (see gene_list.extras); {WS} is the newest WormBase release that has it
 [extra_files]

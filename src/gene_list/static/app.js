@@ -264,6 +264,7 @@ function showSource(name) {
     go: 'GO term (name or ID, e.g. autophagy or GO:0006914)',
     phenotype: 'Phenotype (name or ID)',
     disease: 'Human disease (name or DOID, e.g. Parkinson\'s disease)',
+    anatomy: 'Anatomy term where the genes are expressed (name or ID, e.g. pharynx)',
     complex: 'Macromolecular complex (name or Complex Portal ID)',
     pathway: 'Pathway (YeastPathways name)',
     regulator: 'Transcriptional regulator (gene name); the list is its targets',
@@ -273,7 +274,8 @@ function showSource(name) {
     paper: 'Paper (PubMed ID, or words from the citation such as author and title)',
     coexpression: 'Gene (its top co-expressed genes in SPELL)',
   }[name] || kind.label;
-  $('#term-descendants').parentElement.parentElement.hidden = !['go', 'phenotype', 'disease'].includes(name);
+  $('#term-descendants').parentElement.parentElement.hidden =
+    !['go', 'phenotype', 'disease', 'anatomy'].includes(name);
   $('#term-evidence').hidden = name !== 'go';
   $('#term-orthology').hidden = name !== 'disease';
   $('#term-top').hidden = name !== 'coexpression';

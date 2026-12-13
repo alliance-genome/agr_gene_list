@@ -63,7 +63,7 @@ CREATE INDEX complementation_gene ON complementation (gene_id);
 
 
 def _ontology_kind(cfg):
-    """{ontology file key: kind ('go', 'disease', 'phenotype')}."""
+    """{ontology file key: kind ('go', 'disease', 'phenotype', 'anatomy', ...)}."""
     return {'ONTOLOGY-' + name: kind for kind, name in config.ontology_names(cfg)}
 
 

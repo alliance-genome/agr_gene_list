@@ -265,3 +265,47 @@ def test_orthologs_of_a_list(inst):
     every = inst.orthologs_of(['SGD:S1'], 'Homo sapiens', 'all')
     assert [r['ortholog_symbol'] for r in every] == ['ULK1', 'ULK2', 'ULK3']
     assert inst.orthologs_of(['SGD:S1'], 'Mus musculus', 'all') == []
+
+
+def test_anatomy_enrichment(tmp_path):
+    """With an anatomy ontology in [ontologies], the expression file's anatomy terms become an enrichment
+    category and a term list, counted for each term's parents (part_of as well as is_a)."""
+    import json
+    import os
+    from conftest import CONFIG, TAXON, gz, tsv, write_release
+    from gene_list import build
+    root = str(tmp_path / 'wb')
+    os.makedirs(os.path.join(root, 'raw'))
+    toml = open(CONFIG).read().replace('[ontologies]\n', '[ontologies]\nanatomy = "WBBT"\n')
+    open(os.path.join(root, 'mod.toml'), 'w').write(toml)
+    release = os.path.join(root, 'raw', '9.9.0')
+    write_release(release)
+    gz(os.path.join(release, 'wbbt.obo.gz'), '[Term]\nid: WBbt:1\nname: organism\n\n'
+       '[Term]\nid: WBbt:2\nname: pharynx\nis_a: WBbt:1\n\n'
+       '[Term]\nid: WBbt:3\nname: pharyngeal muscle cell\nrelationship: part_of WBbt:2\n\n'
+       '[Term]\nid: WBbt:4\nname: intestine\nis_a: WBbt:1\n')
+    rows = [(g, 'WBbt:3') for g in ('S1', 'S2', 'S3')] + [(g, 'WBbt:4') for g in ('S4', 'S5', 'S6', 'S7', 'S8')]
+    tsv(os.path.join(release, 'expr.tsv.gz'),
+        ['Species', 'SpeciesID', 'GeneID', 'GeneSymbol', 'Location', 'StageTerm', 'AssayID', 'AssayTermName',
+         'CellularComponentID', 'AnatomyTermID', 'Source', 'Reference'],
+        [['x', TAXON, 'SGD:' + g, g, 'loc', '', 'MMO:1', 'assay', '', t, 'WB', 'PMID:1'] for g, t in rows]
+        + [['x', TAXON, 'SGD:S1', 'S1', 'patch', '', 'MMO:1', 'assay', 'GO:0005737', '', 'SGD', 'PMID:1']])
+    manifest = json.load(open(os.path.join(release, 'manifest.json')))
+    manifest['files']['ONTOLOGY-WBBT'] = {'file': 'wbbt.obo.gz', 'url': 'test://wbbt.obo.gz'}
+    json.dump(manifest, open(os.path.join(release, 'manifest.json'), 'w'))
+    p = config.paths(root)
+    build.build_instance(p, config.load(root), config.latest_release(p['raw']), log=lambda *a: None)
+    inst = analysis.Instance(root, config.load(root))
+    assert inst.categories['anatomy'] == inst.term_kinds['anatomy'] == 'Anatomy (expression)'
+    assert inst.sets['anatomy'].background == {'SGD:S%d' % n for n in range(1, 9)}     # GO CC rows left out
+    res = inst.enrich(['SGD:S1', 'SGD:S2', 'SGD:S3'], 'anatomy', fdr_cutoff=1)
+    top = res['terms'][0]
+    assert (top['count'], top['term_genes']) == (3, 3)
+    # the pharynx has the same genes as its muscle cells (via part_of), so the two share one row
+    assert {top['id']} | {a['id'] for a in top['also']} == {'WBbt:2', 'WBbt:3'}
+    assert [g['symbol'] for g in inst.term_genes('anatomy', 'WBbt:2')['genes']] == ['ATG1', 'ATG13', 'ATG17']
+    assert inst.term_url('WBbt:2') == 'https://wormbase.org/species/all/anatomy_term/WBbt:2'
+
+
+def test_no_anatomy_without_its_ontology(inst):
+    assert 'anatomy' not in inst.categories and 'anatomy' not in inst.term_kinds

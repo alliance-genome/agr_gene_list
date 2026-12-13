@@ -23,6 +23,8 @@ FAMILY_KINDS = {'panther', 'treefam', 'operon', 'homeolog'}
 GO_ASPECTS = {'go_process': ('P', 'GO biological process'), 'go_function': ('F', 'GO molecular function'),
               'go_component': ('C', 'GO cellular component')}
 CATEGORIES = {**{k: v[1] for k, v in GO_ASPECTS.items()}, 'phenotype': 'Phenotype', 'disease': 'Human disease'}
+# Where the genes are expressed: the expression file's anatomy terms, offered when the MOD lists an anatomy ontology
+ANATOMY = 'Anatomy (expression)'
 # Gene sets from a MOD's extra files (gene_sets table): enrichment category, list input and gene table column
 # labels (None: not offered) and the shared-term network kind (key, label, largest term counted, terms to share)
 SET_KINDS = {
@@ -43,6 +45,7 @@ TERM_LINKS = {
     'MP': 'https://www.informatics.jax.org/vocab/mp_ontology/{id}',
     'ZFA': 'https://zfin.org/{id}',
     'FBbt': 'https://flybase.org/reports/{id}',
+    'WBbt': 'https://wormbase.org/species/all/anatomy_term/{id}',
     'CPX': 'https://www.ebi.ac.uk/complexportal/complex/{id}',
     'IPR': 'https://www.ebi.ac.uk/interpro/entry/InterPro/{id}/',
     'PMID': 'https://pubmed.ncbi.nlm.nih.gov/{local}/',
@@ -142,18 +145,23 @@ class Instance:
             for g, t, aspect in con.execute("SELECT gene_id, term_id, aspect FROM go WHERE qualifier NOT LIKE 'NOT%'"):
                 if t in self.terms:
                     go[aspect][g].add(t)
-            pheno, disease = defaultdict(set), defaultdict(set)
+            pheno, disease, anatomy = defaultdict(set), defaultdict(set), defaultdict(set)
             for g, t in con.execute('SELECT gene_id, term_id FROM phenotype'):
                 if t in self.terms:
                     pheno[g].add(t)
             for g, t in con.execute('SELECT gene_id, term_id FROM disease'):
                 if t in self.terms:
                     disease[g].add(t)
+            for g, t in con.execute("SELECT DISTINCT e.gene_id, e.term_id FROM expression e JOIN terms t "
+                                    "ON t.id = e.term_id WHERE t.ontology = 'anatomy'"):
+                anatomy[g].add(t)
             self.ortholog_species = [r[0] for r in con.execute(
                 'SELECT species FROM orthologs GROUP BY species ORDER BY count(*) DESC')]
         self.sets = {k: TermSets(go[a], anc) for k, (a, _) in GO_ASPECTS.items()}
         self.sets['phenotype'] = TermSets(pheno, anc)
         self.sets['disease'] = TermSets(disease, anc)
+        if anatomy:
+            self.sets['anatomy'] = TermSets(anatomy, anc)
         all_go = defaultdict(set)
         for a in 'PFC':
             for g, ts in go[a].items():
@@ -177,8 +185,10 @@ class Instance:
         self.set_kinds = [k for k in SET_KINDS if members.get(k)]
         for kind in self.set_kinds:
             self.sets[kind] = TermSets(members[kind], {})
-        self.categories = {**CATEGORIES, **{k: SET_KINDS[k][0] for k in self.set_kinds if SET_KINDS[k][0]}}
-        self.term_kinds = {**TERM_KINDS, **{k: SET_KINDS[k][1] for k in self.set_kinds}}
+        anatomy_kind = {'anatomy': ANATOMY} if anatomy else {}
+        self.categories = {**CATEGORIES, **anatomy_kind,
+                           **{k: SET_KINDS[k][0] for k in self.set_kinds if SET_KINDS[k][0]}}
+        self.term_kinds = {**TERM_KINDS, **anatomy_kind, **{k: SET_KINDS[k][1] for k in self.set_kinds}}
         if 'literature' in self.tables:
             self.term_kinds['paper'] = 'Paper'
         if 'coexpression' in self.tables:
@@ -440,6 +450,9 @@ class Instance:
                                                   % q, chunk):
                         if orthology or 'orthology' not in assoc:
                             genes.add(gid)
+                elif kind == 'anatomy':
+                    genes.update(r[0] for r in con.execute(
+                        'SELECT gene_id FROM expression WHERE term_id IN (%s)' % q, chunk))
                 else:
                     raise ValueError('unknown kind %s' % kind)
         ordered = sorted(genes, key=lambda g: self.genes[g]['symbol'].upper())
