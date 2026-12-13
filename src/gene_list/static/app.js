@@ -84,7 +84,10 @@ function fail(target, err) {
 
 const geneIds = () => genes.map((g) => g.id);
 const geneLink = (g) => el('a', { href: g.url, target: 'gene' }, g.symbol);
-const fmtP = (p) => (p < 0.001 ? p.toExponential(1) : p.toPrecision(2));
+// A p-value below the smallest double (~1e-308) comes back as 0; show it as a bound, not as zero
+const P_FLOOR = '<1e-300';
+const fmtP = (p) => (p === 0 ? P_FLOOR : p < 0.001 ? p.toExponential(1) : p.toPrecision(2));
+const tsvP = (p) => (p === 0 ? P_FLOOR : p);
 
 // ----- start-up
 
@@ -500,8 +503,9 @@ function enrichmentTable(r) {
   tsvButton.onclick = () => saveTsv(`${cfg.key}_${r.category}_enrichment.tsv`,
     ['Term ID', 'Term', 'List genes', 'List genes annotated', 'Term genes', 'Background', 'Fold', 'P', 'Bonferroni',
       'FDR', 'Genes', 'Same genes'],
-    r.terms.map((t) => [t.id, t.name, t.count, t.list_annotated, t.term_genes, t.background, t.fold, t.p,
-      t.p_bonferroni, t.fdr, t.genes.map((g) => g.symbol).join(','), t.also.map((a) => a.name).join('; ')]));
+    r.terms.map((t) => [t.id, t.name, t.count, t.list_annotated, t.term_genes, t.background, t.fold, tsvP(t.p),
+      tsvP(t.p_bonferroni), tsvP(t.fdr), t.genes.map((g) => g.symbol).join(','),
+      t.also.map((a) => a.name).join('; ')]));
   const box = el('div', { class: 'enrich-grid' });
   const section = el('section', { class: 'enrich' }, title, tsvButton, box);
   const num = { flex: 0, filter: 'agNumberColumnFilter', cellClass: 'ag-right-aligned-cell',
