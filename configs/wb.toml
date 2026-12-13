@@ -36,5 +36,9 @@ phenotype = "WBPhenotype"
 refseq = "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/002/985/GCF_000002985.6_WBcel235/GCF_000002985.6_WBcel235_genomic.gff.gz"
 # each C. elegans gene's top 100 co-expressed genes in WormBase SPELL
 coexpression = "https://www.alliancegenome.org/spell/wb/api/downloads/coexpression_genes_Caenorhabditis_elegans.tsv.gz"
+# WormBase SimpleMine's own source file (Wen Chen, Caltech): one row per gene with every SimpleMine field; adds the
+# fields the Alliance files lack (transcripts, operons, TreeFam, RNAi clones, real genetic map positions, balancers,
+# transcription factors, RNAi/allele phenotypes, expression pattern/genomic study, expression clusters, references)
+simplemine = "https://caltech-curation.textpressolab.com/files/pub/wen/simplemine/sourceFile/c_elegans/SimpleMineSourceData.csv"
 # every variant with its public name and the genes VEP says it affects
 variants = "https://ftp.ebi.ac.uk/pub/databases/wormbase/releases/{WS}/species/c_elegans/PRJNA13758/c_elegans.PRJNA13758.{WS}.variations.vcf.gz"

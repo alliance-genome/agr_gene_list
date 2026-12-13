@@ -17,7 +17,7 @@ from .fetch import TIMEOUT, download, retry
 
 # The extra kinds a build knows how to read; each kind's reader is below
 KINDS = ('regulation', 'complex', 'pathway', 'domain', 'ptm', 'literature', 'complementation', 'protein_properties',
-         'refseq', 'variants', 'goslim', 'chemical', 'coexpression', 'features')
+         'refseq', 'variants', 'goslim', 'chemical', 'coexpression', 'features', 'simplemine')
 WORMBASE_RELEASES = 'https://ftp.ebi.ac.uk/pub/databases/wormbase/releases/'
 
 
@@ -309,6 +309,65 @@ def read_feature_status(path, gene):
         g, status = gene(_cell(c, 0), _cell(c, 3)), _cell(c, 2)
         if g and status:
             yield g, 'status', status
+
+
+# WormBase SimpleMine's own source file (one row per gene, a column per SimpleMine field, from Wen Chen at Caltech):
+# the fields our Alliance-based columns don't cover, or cover differently, as (file column, prop, column label)
+SIMPLEMINE_COLUMNS = [
+    ('Transcript', 'sm:transcript', 'Transcripts'),
+    ('Operon', 'sm:operon', 'Operon'),
+    ('Protein Domain', 'sm:protein_domain', 'Protein domains'),
+    ('Reference UniProt ID', 'sm:reference_uniprot', 'Reference UniProt ID'),
+    ('TreeFam', 'sm:treefam', 'TreeFam'),
+    ('RefSeq_mRNA', 'sm:refseq_mrna', 'RefSeq mRNA'),
+    ('RefSeq_protein', 'sm:refseq_protein', 'RefSeq protein'),
+    ('RNAi Clone', 'sm:rnai_clone', 'RNAi clones'),
+    ('Genetic Map Position', 'sm:map_position', 'Genetic map position'),
+    ('Balancer', 'sm:balancer', 'Balancers'),
+    ('Transcription Factors', 'sm:transcription_factors', 'Transcription factors'),
+    ('RNAi Phenotype Observed', 'sm:rnai_phenotype', 'RNAi phenotype observed'),
+    ('Allele Phenotype Observed', 'sm:allele_phenotype', 'Allele phenotype observed'),
+    ('Coding_exon Non_silent Allele', 'sm:coding_allele', 'Coding exon non-silent alleles'),
+    ('Interacting Gene', 'sm:interacting', 'Interacting genes'),
+    ('Interacting Gene Exclude High-throughput', 'sm:interacting_lt', 'Interacting genes (excluding high-throughput)'),
+    ('Expr_pattern Tissue', 'sm:expr_tissue', 'Expression pattern tissue'),
+    ('Genomic Study Tissue', 'sm:study_tissue', 'Genomic study tissue'),
+    ('Expr_pattern LifeStage', 'sm:expr_stage', 'Expression pattern life stage'),
+    ('Genomic Study LifeStage', 'sm:study_stage', 'Genomic study life stage'),
+    ('Expression Cluster Summary', 'sm:expression_clusters', 'Expression cluster summary'),
+    ('Reference', 'sm:reference', 'References'),
+]
+# SimpleMine identifiers a list can use, as a name kind: a transcript, protein or RNAi clone names its gene, an
+# operon or TreeFam family stands for all its genes. RefSeq IDs also go in without their version.
+SIMPLEMINE_NAMES = {'Transcript': 'transcript', 'WormPep': 'wormpep', 'RefSeq_mRNA': 'refseq',
+                    'RefSeq_protein': 'refseq', 'RNAi Clone': 'rnai_clone', 'Operon': 'operon', 'TreeFam': 'treefam'}
+
+
+def read_simplemine(path, gene):
+    """WormBase SimpleMine's source file: (gene id, prop, value) for SIMPLEMINE_COLUMNS, and (gene id, name, name
+    kind) for SIMPLEMINE_NAMES, as two lists."""
+    props, names = [], set()
+    with _open(path) as fh:
+        header = fh.readline().rstrip('\n').split('\t')
+        col = {h: i for i, h in enumerate(header)}
+        wanted = [(col[h], prop) for h, prop, _ in SIMPLEMINE_COLUMNS if h in col]
+        named = [(col[h], kind) for h, kind in SIMPLEMINE_NAMES.items() if h in col]
+        for line in fh:
+            c = line.rstrip('\n').split('\t')
+            g = gene(_cell(c, 0))
+            if not g:
+                continue
+            for i, prop in wanted:
+                v = _cell(c, i).replace('\\/', '/').replace('\\;', ';')
+                if v and v != 'N.A.':
+                    props.append((g, prop, v))
+            for i, kind in named:
+                for n in re.split(r',\s*', _cell(c, i)):
+                    if n and n != 'N.A.':
+                        names.add((n.upper(), g, kind))
+                        if kind == 'refseq':
+                            names.add((n.split('.')[0].upper(), g, kind))
+    return props, names
 
 
 SET_READERS = {'complex': read_complexes, 'pathway': read_pathways, 'domain': read_domains, 'goslim': read_go_slim,

@@ -10,7 +10,7 @@ species**, which looks a list up in every species at once.
 | Page | Species | Data beyond the Alliance release |
 |---|---|---|
 | `/sgd/` | *Saccharomyces cerevisiae* | SGD download files, SGD SPELL, NCBI RefSeq |
-| `/wb/` | *Caenorhabditis elegans* | WormBase variants, WormBase SPELL, NCBI RefSeq |
+| `/wb/` | *Caenorhabditis elegans* | WormBase SimpleMine fields, WormBase variants, WormBase SPELL, NCBI RefSeq |
 | `/mgi/` | *Mus musculus* | — |
 | `/rgd/` | *Rattus norvegicus* | — |
 | `/zfin/` | *Danio rerio* | — |
@@ -29,7 +29,8 @@ The development site is https://genelist.dev.yeastgenome.org.
   pathway, protein domain, GO slim term, chemical and paper; SGD and WormBase add a gene's top co-expressed genes in
   SPELL.
   - A PANTHER family ID stands for every gene in the family.
-  - On the *X. laevis* page, a name without `.L`/`.S` stands for both homeologs.
+  - On the *X. laevis* page, a name without `.L`/`.S` stands for both homeologs; on the WormBase page an operon or
+    TreeFam ID stands for all its genes.
   - Matching can be case-sensitive, which tells human ATG5 from mouse Atg5. Duplicates can be kept.
 - **Genes.** One row per input, with the columns you choose (AG Grid, 10 rows per page, TSV download). The columns
   cover:
@@ -198,6 +199,7 @@ Extra-file kinds, and what each adds:
 | `coexpression` | SPELL `/api/downloads/coexpression_genes*.tsv.gz` (top 100 per gene) | co-expressed genes input, co-expression edges, column, download |
 | `refseq` | NCBI RefSeq genome annotation GFF | RefSeq IDs (column and input) |
 | `variants` | WormBase `c_elegans.PRJNA13758.{WS}.variations.vcf.gz` | variants with the genes they affect |
+| `simplemine` | WormBase SimpleMine's source file (Wen Chen, Caltech `.../sourceFile/c_elegans/SimpleMineSourceData.csv`) | the *WormBase SimpleMine* columns (transcripts, operons, protein domains, TreeFam, RefSeq mRNA/protein, RNAi clones, genetic map, balancers, transcription factors, RNAi/allele phenotypes, non-silent alleles, interacting genes, expression pattern/genomic study tissue and stage, expression clusters, references); transcript, WormPep, RefSeq, RNAi clone, operon and TreeFam IDs as input |
 
 `{WS}` in a URL becomes the newest WormBase release on ftp.ebi.ac.uk that has the file.
 

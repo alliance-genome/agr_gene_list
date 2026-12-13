@@ -229,3 +229,24 @@ def test_term_nodes_and_feature_status(inst):
     assert [t['symbol'] for t in terms] == ['cytoskeleton organization', 'biological_process']
     assert sorted((e['source'], e['target']) for e in net['edges'])[0] == ('SGD:S4', 'term:shared_go:GO:0007010')
     assert inst.gene_table(['SGD:S1'], ['status'])[0]['status'] == 'Verified'
+
+
+def test_wormbase_simplemine_fields(instance_extras):
+    inst = analysis.Instance(instance_extras, config.load(instance_extras))
+    cols = {k: (label, group) for k, label, group in inst.columns()}
+    assert cols['sm:map_position'] == ('Genetic map position', 'WormBase SimpleMine')
+    assert 'sm:balancer' not in cols                      # not in this file: no column
+    rows = inst.gene_table(['SGD:S1', 'SGD:S2'], ['sm:transcript', 'sm:map_position', 'sm:expression_clusters'])
+    assert rows[0]['sm:transcript'] == 'YGL180W.1, YGL180W.2' and rows[0]['sm:map_position'] == 'VII -1.5 +/- 0.0'
+    assert rows[0]['sm:expression_clusters'] == 'Enriched in neurons; and gut'
+    assert rows[1]['sm:map_position'] == ''               # N.A. is no data
+    # transcripts and RNAi clones name their gene; an operon or TreeFam family stands for all its genes
+    res = inst.resolve('ygl180w.2\nMV_YGL180W\nCEOP9\nTF105', keep_duplicates=True)
+    assert [(m['input'], m['gene_id'], m['matched_by']) for m in res['matches']] == [
+        ('ygl180w.2', 'SGD:S1', 'transcript'), ('MV_YGL180W', 'SGD:S1', 'rnai_clone'),
+        ('CEOP9', 'SGD:S1', 'operon'), ('CEOP9', 'SGD:S2', 'operon'),
+        ('TF105', 'SGD:S1', 'treefam'), ('TF105', 'SGD:S2', 'treefam')]
+    assert not res['ambiguous']
+    # WormPep and RefSeq IDs from the file; a RefSeq ID matches whatever its version
+    res = inst.resolve('CE99\nNM_1.4\nnp_2.1')
+    assert [m['gene_id'] for m in res['matches']] == ['SGD:S1', 'SGD:S1', 'SGD:S2'] and not res['unknown']

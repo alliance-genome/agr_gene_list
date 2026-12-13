@@ -267,6 +267,14 @@ def write_extras(raw):
         'coexpression': 'query_systematic\tquery_name\trank\tgene_systematic\tgene_name\tscore\n'
                         'YGL180W\tATG1\t1\tYPR185W\tATG13\t5.1\nYGL180W\tATG1\t2\tYLR423C\tATG17\t4.0\n'
                         'YGL180W\tATG1\t3\tYFL039C\tACT1\t1.0\nYPR185W\tATG13\t1\tYGL180W\tATG1\t5.1\n',
+        # WormBase SimpleMine's source file (tab-separated, N.A. for no data, \\/ and \\; escaped)
+        'simplemine': 'WormBase Gene ID\tPublic Name\tTranscript\tOperon\tWormPep\tTreeFam\tRefSeq_mRNA\t'
+                      'RefSeq_protein\tRNAi Clone\tGenetic Map Position\tConcise Description\t'
+                      'Expression Cluster Summary\n'
+                      'SGD:S1\tATG1\tYGL180W.1, YGL180W.2\tCEOP9\tCE99\tTF105\tNM_1.3\tN.A.\tmv_YGL180W\t'
+                      'VII -1.5 +\\/- 0.0\tx\tEnriched in neurons\\; and gut\n'
+                      'SGD:S2\tATG13\tYPR185W.1\tCEOP9\tN.A.\tTF105\tN.A.\tNP_2.1\tN.A.\tN.A.\tx\tN.A.\n'
+                      'WBGene0\tnope\tN.A.\tN.A.\tN.A.\tN.A.\tN.A.\tN.A.\tN.A.\tN.A.\tx\tN.A.\n',
     }
     for kind, text in files.items():
         with open(os.path.join(d, kind + '.tab'), 'w') as fh:

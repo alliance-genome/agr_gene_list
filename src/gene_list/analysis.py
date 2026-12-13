@@ -8,14 +8,18 @@ import threading
 import urllib.parse
 from collections import defaultdict
 
+from . import extras
+
 MAX_LIST = 5000             # genes analysed at once (the gene table takes the whole genome)
 SPLIT = re.compile(r'[\s,;]+')
 # Best kind of match first; a name that matches several genes at its best kind is ambiguous
 NAME_RANK = {'id': 0, 'symbol': 1, 'systematic': 2, 'secondary': 3, 'ncbi': 4, 'uniprot': 4, 'ensembl': 4,
-             'refseq': 4, 'synonym': 5, 'homeolog': 6, 'panther': 7}
-# A PANTHER family ID stands for every gene in the family (as in SimpleMine), and an X. laevis name without its
-# .L/.S suffix for both homeologs; neither is an ambiguous name
-FAMILY_KINDS = {'panther', 'homeolog'}
+             'refseq': 4, 'transcript': 4, 'wormpep': 4, 'synonym': 5, 'rnai_clone': 5, 'homeolog': 6, 'panther': 7, 'treefam': 7,
+             'operon': 7}
+REFSEQ_VERSION = re.compile(r'^[A-Z]{2}_\d+\.\d+$', re.I)
+# A PANTHER or TreeFam family ID stands for every gene in the family and a WormBase operon for its genes (as in
+# SimpleMine), and an X. laevis name without its .L/.S suffix for both homeologs; none is an ambiguous name
+FAMILY_KINDS = {'panther', 'treefam', 'operon', 'homeolog'}
 GO_ASPECTS = {'go_process': ('P', 'GO biological process'), 'go_function': ('F', 'GO molecular function'),
               'go_component': ('C', 'GO cellular component')}
 CATEGORIES = {**{k: v[1] for k, v in GO_ASPECTS.items()}, 'phenotype': 'Phenotype', 'disease': 'Human disease'}
@@ -261,6 +265,10 @@ class Instance:
                 if not rows and ':' in tok:
                     rows = con.execute('SELECT gene_id, kind FROM names WHERE name = ?',
                                        (tok.split(':', 1)[1].upper(),)).fetchall()
+                if not rows and REFSEQ_VERSION.match(tok):
+                    # another version of a RefSeq ID (NM_059707.6 when NCBI's file has .7)
+                    rows = con.execute("SELECT gene_id, kind FROM names WHERE name = ? AND kind = 'refseq'",
+                                       (tok.rsplit('.', 1)[0].upper(),)).fetchall()
                 if case_sensitive:
                     rows = [r for r in rows if self._same_case(r['gene_id'], r['kind'], tok)]
                 if not rows:
@@ -452,6 +460,7 @@ class Instance:
         if self.has_refseq:
             cols.append(('refseq', 'RefSeq ID', 'Identifiers'))
         cols += [(p, PROP_LABELS.get(p, p), 'Identifiers') for p in PROP_LABELS if p in self.props]
+        cols += [(p, label, 'WormBase SimpleMine') for _, p, label in extras.SIMPLEMINE_COLUMNS if p in self.props]
         cols += [('synonyms', 'Synonyms', 'Identifiers'),
                 ('go_process', 'GO biological process', 'Annotations'),
                 ('go_function', 'GO molecular function', 'Annotations'),

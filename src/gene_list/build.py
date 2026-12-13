@@ -245,6 +245,10 @@ def load_extras(con, extras_dir, log=print):
              'functional complementation')
     if 'features' in have:
         load('gene_props', 3, extras.read_feature_status(have['features'], gene), 'feature status')
+    if 'simplemine' in have:
+        props, names = extras.read_simplemine(have['simplemine'], gene)
+        load('gene_props', 3, props, 'WormBase SimpleMine fields')
+        con.executemany('INSERT INTO names VALUES (?, ?, ?)', names)
     if 'coexpression' in have:
         load('coexpression', 4, extras.read_coexpression(have['coexpression'], gene), 'SPELL co-expression')
     if 'refseq' in have:
