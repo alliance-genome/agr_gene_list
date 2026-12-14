@@ -426,3 +426,20 @@ def test_go_files_from_the_go_site(instance, tmp_path):
         fh.write(toml.replace('gaf = "https://current.geneontology.org/annotations/gaf/YEAST-mod.gaf.gz"\n', ''))
     with pytest.raises(ValueError, match='GAF'):
         config.load(instance)
+
+
+def test_update_holds_go_files_until_a_new_release(instance, monkeypatch, capsys):
+    # the daily update takes the GO site's files again only with a new Alliance release (or --force)
+    from gene_list import extras, fetch
+    holds = []
+    monkeypatch.setattr(extras, 'fetch_extras', lambda *a, **k: (holds.append(k.get('hold')), (None, False))[1])
+    monkeypatch.setattr(fetch, 'current_release', lambda: '9.9.0')
+    toml = open(instance + '/mod.toml').read().replace('PARALOGY = "SGD"\n', '')   # the toy release has none
+    open(instance + '/mod.toml', 'w').write(toml)
+    assert cli.main(['update', instance]) == 0 and 'already built' in capsys.readouterr().out
+    assert set(holds[-1]) == set(extras.GO_KINDS)
+    monkeypatch.setattr(fetch, 'current_release', lambda: '9.10.0')
+    monkeypatch.setattr(fetch, 'fetch', lambda *a, **k: (_ for _ in ()).throw(RuntimeError('stop before download')))
+    with pytest.raises(RuntimeError):
+        cli.main(['update', instance])
+    assert holds[-1] == ()

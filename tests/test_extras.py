@@ -261,3 +261,20 @@ def test_browse_gene_sets(inst):
         top = inst.term_children(kind)
         assert {t['id'] for t in top} == set(inst.sets[kind].term_genes) and all(t['children'] == 0 for t in top)
         assert inst.term_children(kind, top[0]['id']) == []
+
+
+def test_held_extras_wait_for_the_next_alliance_release(tmp_path, monkeypatch):
+    # the GO site's files are downloaded the first time, then kept while held, however often GO changes them
+    cfg = {'extra_files': {'gaf': 'https://go.org/YEAST-mod.gaf.gz', 'regulation': 'https://sgd.org/regulation.tab'}}
+    etags, got = {'https://go.org/YEAST-mod.gaf.gz': '"1"', 'https://sgd.org/regulation.tab': '"1"'}, []
+    monkeypatch.setattr(extras, '_head', lambda url: {'etag': etags[url]})
+    monkeypatch.setattr(extras, 'download', lambda url, path: (got.append(url), open(path, 'w').write('x')))
+    hold = tuple(extras.GO_KINDS)
+    d, changed = extras.fetch_extras(str(tmp_path), cfg, log=lambda *a: None, hold=hold)
+    assert changed and len(got) == 2                                    # nothing to keep yet: both downloaded
+    etags = {u: '"2"' for u in etags}
+    assert extras.fetch_extras(str(tmp_path), cfg, log=lambda *a: None, hold=hold)[1]
+    assert got[2:] == ['https://sgd.org/regulation.tab']                # the GAF waits
+    assert json.load(open(os.path.join(d, 'manifest.json')))['gaf']['etag'] == '"1"'
+    extras.fetch_extras(str(tmp_path), cfg, log=lambda *a: None)       # a new Alliance release: nothing held
+    assert got[-1] == 'https://go.org/YEAST-mod.gaf.gz'

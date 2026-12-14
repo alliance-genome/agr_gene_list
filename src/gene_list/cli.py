@@ -86,7 +86,10 @@ def cmd_update(args):
     cfg, p = config.load(args.root), config.paths(args.root)
     release = fetch.current_release()
     info = current_info(p)
-    _, extras_changed = extras.fetch_extras(p['raw'], cfg) if cfg.get('extra_files') else (None, False)
+    # the GO site's files are taken again only for a new Alliance release (or --force), so GO stays in step with it
+    new_release = not info or info.get('release') != release
+    hold = () if new_release or args.force else tuple(extras.GO_KINDS)
+    _, extras_changed = extras.fetch_extras(p['raw'], cfg, hold=hold) if cfg.get('extra_files') else (None, False)
     if info and info.get('release') == release and not extras_changed and not args.force \
             and not missing_files(p, cfg, release):
         print('already built from release %s and the current extra files' % release)

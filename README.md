@@ -200,8 +200,8 @@ Extra-file kinds, and what each adds:
 
 | Kind | File | Adds |
 |---|---|---|
-| `gaf` | GO site `annotations/gaf/<CODE>-mod.gaf.gz` (YEAST, CAEEL, MOUSE, RAT, DANRE, DROME, XENLA, XENTR) | GO annotations, in place of the Alliance release's GAF (same files, updated with each GO release); human keeps the Alliance file, which RGD makes with HGNC IDs and RNA genes |
-| `go_ontology` | GO site `ontology/go-basic.obo` | the GO ontology, in place of the Alliance release's |
+| `gaf` | GO site `annotations/gaf/<CODE>-mod.gaf.gz` (YEAST, CAEEL, MOUSE, RAT, DANRE, DROME, XENLA, XENTR) | GO annotations, in place of the Alliance release's GAF (the same files); taken again only when a new Alliance release is built (or with `update --force`), so GO data changes in step with the release; human keeps the Alliance file, which RGD makes with HGNC IDs and RNA genes |
+| `go_ontology` | GO site `ontology/go-basic.obo` | the GO ontology, in place of the Alliance release's; taken again with the GAF |
 | `regulation` | SGD `literature/regulation.tab` | regulator enrichment and input; directed regulation edges; columns; download |
 | `complex` | SGD `literature/molecularComplexes.tab` | enrichment, input, shared-complex edges, column, download |
 | `pathway` | SGD `literature/biochemical_pathways.tab` | enrichment, input, shared-pathway edges, column, download |

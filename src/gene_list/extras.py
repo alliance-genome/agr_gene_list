@@ -19,7 +19,8 @@ from .fetch import TIMEOUT, download, retry
 KINDS = ('regulation', 'complex', 'pathway', 'domain', 'ptm', 'literature', 'complementation', 'protein_properties',
          'refseq', 'variants', 'goslim', 'chemical', 'coexpression', 'features', 'simplemine', 'gaf', 'go_ontology')
 # GO annotations and the GO ontology from the GO Consortium's site; a build uses them in place of the Alliance
-# release's GAF and GO ontology (GO releases come out between Alliance releases)
+# release's GAF and GO ontology. They are taken again only with a new Alliance release (fetch_extras(hold=...)),
+# so GO data changes in step with the rest of the release.
 GO_KINDS = {'gaf': 'GAF', 'go_ontology': 'ONTOLOGY-GO'}
 WORMBASE_RELEASES = 'https://ftp.ebi.ac.uk/pub/databases/wormbase/releases/'
 
@@ -68,8 +69,9 @@ def _resolve(url):
     return latest_wormbase_release(url.split('/releases/', 1)[1] if '/releases/' in url else url)
 
 
-def fetch_extras(raw_dir, cfg, log=print):
-    """Download changed extra files into raw_dir/extras/; return (directory, whether anything changed)."""
+def fetch_extras(raw_dir, cfg, log=print, hold=()):
+    """Download changed extra files into raw_dir/extras/; return (directory, whether anything changed). Kinds in
+    hold keep the copy already downloaded, if there is one, without asking the server."""
     wanted = dict(cfg.get('extra_files', {}))
     base = wanted.pop('base', '')
     wanted = {k: v if re.match(r'https?://', v) else base + v for k, v in wanted.items()}
@@ -85,6 +87,10 @@ def fetch_extras(raw_dir, cfg, log=print):
     manifest, changed = {}, False
     for kind, url in sorted(wanted.items()):
         prev = old.get(kind, {})
+        if kind in hold and prev and os.path.exists(os.path.join(out_dir, prev['file'])):
+            log('  keeping %s from %s until the next Alliance release' % (kind, prev.get('last_modified') or 'before'))
+            manifest[kind] = prev
+            continue
         try:
             url = _resolve(url)
             name = kind + ('.gz' if url.endswith('.gz') else '.tab')
