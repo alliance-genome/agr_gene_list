@@ -70,6 +70,7 @@ class EnrichmentRequest(GenesRequest):
     categories: list[str] | None = Field(None, max_length=20, description='default: every category')
     fdr: float = Field(0.05, gt=0, le=1)
     min_count: int = Field(2, ge=1, le=50)
+    tea: bool = Field(False, description='test only the terms the WormBase Enrichment Suite filters keep')
 
 
 class ValuesRequest(BaseModel):
@@ -218,7 +219,7 @@ def mod_routes(app, inst):
         for c in req.categories or list(inst.categories):
             if c not in inst.categories:
                 raise HTTPException(422, 'unknown category %s' % c)
-            res = inst.enrich(ids, c, fdr_cutoff=req.fdr, min_count=req.min_count)
+            res = inst.enrich(ids, c, fdr_cutoff=req.fdr, min_count=req.min_count, tea=req.tea)
             for t in res['terms']:
                 t['genes'] = [{'id': g, 'symbol': inst.genes[g]['symbol']} for g in t['genes']]
             out.append(res)

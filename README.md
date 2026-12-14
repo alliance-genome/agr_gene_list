@@ -55,6 +55,10 @@ The development site is https://genelist.dev.yeastgenome.org.
     Benjamini-Hochberg FDR and Bonferroni correction over every term that has genes in the background (not only
     the terms the list shares). Annotations count for each term's ancestors (not for qualified phenotypes).
   - **Folding:** terms with exactly the same list genes as a better term are folded into it.
+  - **WormBase Enrichment Suite filters (option):** test only the terms WormBase's TEA/PEA/GEA would (Angeles-Albores
+    et al. 2016; microPublication Biology 2018): at least 33 genes (50 for phenotypes), no set of sister terms where
+    one has more than 95% of their genes together, and no parent whose children all stay. Same rule for every
+    species; GO, phenotype and anatomy only (`analysis.tea_terms`).
   - **Links:** term names link to the term's page.
 - **Network.** Connections among the list genes:
   - protein-protein, genetic and other molecular interactions, and SGD regulation;

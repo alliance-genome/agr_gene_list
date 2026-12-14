@@ -80,6 +80,11 @@ GO_EVIDENCE = {
     'author': ('TAS', 'NAS', 'IC', 'ND'),
 }
 MAX_TERM_HITS = 25
+# The WormBase Enrichment Suite's filters (tea_terms): minimum genes per term by category, the sister redundancy
+# threshold ('any' method) and the fewest genes a term needs to be considered at all
+TEA_CUTOFF = {'anatomy': 33, 'phenotype': 50, 'go_process': 33, 'go_function': 33, 'go_component': 33}
+TEA_SIMILARITY = 0.95
+TEA_NODE_MIN = 2
 MIN_DEFAULT_INTERACTIONS = 10_000    # interactions of a kind for the network to draw that kind by default
 # map_position: WormBase's interpolated genetic map position, which the GFF has only for genes not mapped directly
 PROP_LABELS = {'sequence_name': 'Sequence name', 'map_position': 'Interpolated map position', 'wormpep': 'WormPep ID',
@@ -106,6 +111,32 @@ def phenotype_qualifier(statement, name):
     chemicals' for the term 'resistance to chemicals'); '' when the statement is just the term name."""
     statement = statement or ''
     return statement[:-len(name)].strip() if statement.endswith(' ' + name) else ''
+
+
+def tea_terms(term_genes, children, cutoff, threshold=None, node_min=None):
+    """The terms the WormBase Enrichment Suite's filters keep for testing (TEA: Angeles-Albores et al. 2016,
+    BMC Bioinformatics; GO and phenotype: microPublication Biology 2018). term_genes counts each term's genes with
+    its more specific terms'; terms with fewer than node_min genes are left out from the start.
+      1. annotation: drop terms with fewer than `cutoff` genes;
+      2. redundancy: a term's children are sisters; if any sister has more than `threshold` of the genes of all
+         the sisters together, the sisters add nothing over their parent and all of them are dropped;
+      3. ceiling: drop a parent whose children all passed 1 and 2 (they say everything it says, more precisely).
+    Returns the set of terms kept."""
+    threshold = TEA_SIMILARITY if threshold is None else threshold
+    node_min = TEA_NODE_MIN if node_min is None else node_min
+    nodes = {t for t, genes in term_genes.items() if len(genes) >= node_min}
+    dropped = {t for t in nodes if len(term_genes[t]) < cutoff}
+    families = {}
+    for parent in nodes:
+        sisters = [c for c in set(children.get(parent, ())) if c in nodes]
+        if sisters:
+            families[parent] = sisters
+    for sisters in families.values():
+        together = len(set().union(*(term_genes[c] for c in sisters)))
+        if any(len(term_genes[c]) > threshold * together for c in sisters):
+            dropped.update(sisters)
+    ceiling = {p for p, sisters in families.items() if not any(c in dropped for c in sisters)}
+    return nodes - dropped - ceiling
 
 
 def ancestors(parents):
@@ -139,6 +170,8 @@ class TermSets:
         self.background = set(self.gene_terms)
         # terms a test could find enriched: not every annotated gene has them
         self.testable = sum(len(gs) < len(self.background) for gs in self.term_genes.values())
+        self.tea = None           # the terms the WormBase Enrichment Suite's filters keep (tea_terms), if they apply
+        self.tea_testable = 0
 
 
 class Instance:
@@ -196,6 +229,11 @@ class Instance:
         self.sets['disease'] = TermSets(disease, anc)
         if anatomy:
             self.sets['anatomy'] = TermSets(anatomy, anc)
+        for kind, cutoff in TEA_CUTOFF.items():
+            if kind in self.sets:
+                sets = self.sets[kind]
+                sets.tea = tea_terms(sets.term_genes, self.children, cutoff)
+                sets.tea_testable = sum(len(sets.term_genes[t]) < len(sets.background) for t in sets.tea)
         all_go = defaultdict(set)
         for a in 'PFC':
             for g, ts in go[a].items():
@@ -796,19 +834,21 @@ class Instance:
 
     # ----- enrichment
 
-    def enrich(self, ids, category, fdr_cutoff=0.05, min_count=2, max_results=100, background=None):
+    def enrich(self, ids, category, fdr_cutoff=0.05, min_count=2, max_results=100, background=None, tea=False):
         """Hypergeometric test of each term with at least min_count list genes against the genes with any
         annotation of this kind (or the given background), Benjamini-Hochberg FDR; terms whose list genes equal
         a higher-ranked term's are folded into its 'also'. The corrections count every term with genes in the
         background, not only the ones with min_count list genes: choosing the tests by the list's own overlaps
-        would make a small list's few shared terms look significant."""
+        would make a small list's few shared terms look significant. With tea, only the terms the WormBase
+        Enrichment Suite's filters keep are tested (and counted), for the categories they apply to."""
         sets = self.sets[category]
         bg = sets.background if background is None else sets.background & set(background)
         ids = list(dict.fromkeys(ids))      # a gene listed twice (Keep duplicate genes) counts once
         listed = [g for g in ids if g in bg]
         M, N = len(bg), len(listed)
+        keep = sets.tea if tea else None
         result = {'category': category, 'label': self.categories[category], 'list_size': len(ids), 'annotated': N,
-                  'background': M, 'terms': [], 'tested': 0}
+                  'background': M, 'terms': [], 'tested': 0, 'tea': keep is not None}
         if N == 0:
             return result
         hits = defaultdict(list)
@@ -817,11 +857,16 @@ class Instance:
                 hits[t].append(g)
         tested = []
         for t, genes in hits.items():
+            if keep is not None and t not in keep:
+                continue
             K = len(sets.term_genes[t] & bg) if background is not None else len(sets.term_genes[t])
             if len(genes) < min_count or K >= M:
                 continue
             tested.append((hypergeom_sf(len(genes), M, K, N), t, genes, K))
-        n = sets.testable if background is None else sum(0 < len(gs & bg) < M for gs in sets.term_genes.values())
+        if background is None:
+            n = sets.tea_testable if keep is not None else sets.testable
+        else:
+            n = sum(0 < len(gs & bg) < M for t, gs in sets.term_genes.items() if keep is None or t in keep)
         tested.sort(key=lambda x: (x[0], -len(x[2]), x[1]))
         fdrs, prev = [0.0] * len(tested), 1.0
         for i in range(len(tested) - 1, -1, -1):

@@ -443,3 +443,30 @@ def test_update_holds_go_files_until_a_new_release(instance, monkeypatch, capsys
     with pytest.raises(RuntimeError):
         cli.main(['update', instance])
     assert holds[-1] == ()
+
+
+def test_tea_terms_filters():
+    # the WormBase Enrichment Suite's three filters on a small tree (counts include more specific terms)
+    def g(n, start=0):
+        return set(range(start, start + n))
+    term_genes = {'root': g(110), 'big': g(60), 'small': g(20, 60), 'other': g(30, 80),
+                  'L': g(40), 'R': g(39)}           # a left/right pair: R is nearly all of L and R together
+    children = {'root': ['big', 'small', 'other'], 'big': ['L', 'R']}
+    kept = analysis.tea_terms(term_genes, children, cutoff=25)
+    assert 'small' not in kept                                    # 1. under the annotation cutoff
+    assert not {'L', 'R'} & kept and 'big' in kept                # 2. redundant sisters go, their parent stays
+    assert {'root', 'other'} <= kept                              # 3. a child (small) went, so root stays
+    children['root'] = ['big', 'other']
+    assert 'root' not in analysis.tea_terms(term_genes, children, cutoff=25)   # every child stays: ceiling
+
+def test_enrichment_with_tea_filters(inst, monkeypatch):
+    # only the kept terms are tested and counted; categories the filters don't cover are unchanged
+    sets = inst.sets['go_process']
+    assert sets.tea is not None and inst.sets['disease'].tea is None
+    ids = ['SGD:S1', 'SGD:S2', 'SGD:S3']
+    plain = inst.enrich(ids, 'go_process', fdr_cutoff=1)
+    sets.tea, sets.tea_testable = {'GO:0006914'}, 1
+    res = inst.enrich(ids, 'go_process', fdr_cutoff=1, tea=True)
+    assert res['tea'] and res['tested'] == 1 and [t['id'] for t in res['terms']] == ['GO:0006914']
+    assert res['terms'][0]['also'] == [] and plain['tested'] > 1
+    assert inst.enrich(ids, 'disease', fdr_cutoff=1, tea=True)['tea'] is False

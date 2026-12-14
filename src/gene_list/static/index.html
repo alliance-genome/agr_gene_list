@@ -103,6 +103,13 @@
           <option>5</option></select> list genes per term</label>
         <button id="run-enrichment">Run</button>
       </div>
+      <div class="row">
+        <label title="Leaves out terms with few genes (fewer than 33; 50 for phenotypes), sets of sister terms that
+          say almost the same thing, and parents whose children all stay, as WormBase's Tissue, Phenotype and Gene
+          Enrichment Analysis do (Angeles-Albores et al. 2016, 2018). Applies to GO, phenotype and anatomy terms.">
+          <input type="checkbox" id="tea"> Test only well-annotated, non-redundant terms (WormBase Enrichment Suite
+          filters: GO, phenotype and anatomy)</label>
+      </div>
       <p class="note">Each term is tested with the hypergeometric distribution against the genes that have any
         annotation of that kind (Benjamini-Hochberg FDR; Bonferroni shown too). Annotations count for each term's
         ancestors. Terms with exactly the same list genes as a better term are folded into it.</p>

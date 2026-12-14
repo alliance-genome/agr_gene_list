@@ -121,6 +121,7 @@ async function init() {
   $('#table-tsv').onclick = () => download('table', { ...tableRequest(), format: 'tsv' },
     `${cfg.key}_gene_table.tsv`).catch((e) => alert(e.message));
   $('#run-enrichment').onclick = runEnrichment;
+  $('#tea').onchange = () => drawn.enrichment && runEnrichment();
   $('#run-network').onclick = runNetwork;
   $('#layout').onchange = () => network && network.layout(layoutOptions()).run();
   $('#show-alone').onchange = runNetwork;
@@ -547,7 +548,7 @@ async function runEnrichment() {
   let res;
   try {
     res = await json('enrichment', { genes: geneIds(), categories, fdr: +$('#fdr').value,
-      min_count: +$('#min-count').value });
+      min_count: +$('#min-count').value, tea: $('#tea').checked });
   } catch (e) {
     fail(box, e);
     return;
@@ -564,12 +565,13 @@ function netLink(t) {
 function enrichmentTable(r) {
   const title = el('h3', {}, r.label, el('span', { class: 'count' },
     ` ${r.terms.length} terms · ${r.annotated} of ${r.list_size} list genes annotated · ` +
-    `${r.background} genes in the background · ${r.tested} terms tested`));
+    `${r.background} genes in the background · ${r.tested} terms tested` +
+    (r.tea ? ' (WormBase Enrichment Suite filters)' : '')));
   if (!r.terms.length) {
     return el('section', { class: 'enrich' }, title, el('p', { class: 'note' }, 'No enriched terms.'));
   }
   const tsvButton = el('button', { class: 'link small' }, 'Download TSV');
-  tsvButton.onclick = () => saveTsv(`${cfg.key}_${r.category}_enrichment.tsv`,
+  tsvButton.onclick = () => saveTsv(`${cfg.key}_${r.category}_enrichment${r.tea ? '_tea' : ''}.tsv`,
     ['Term ID', 'Term', 'List genes', 'List genes annotated', 'Term genes', 'Background', 'Fold', 'P', 'Bonferroni',
       'FDR', 'Genes', 'Same genes'],
     r.terms.map((t) => [t.id, t.name, t.count, t.list_annotated, t.term_genes, t.background, t.fold, tsvP(t.p),
