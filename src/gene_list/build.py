@@ -96,6 +96,13 @@ def build(release_dir, out_path, cfg, extras_dir=None, log=print):
     with open(os.path.join(release_dir, 'manifest.json')) as fh:
         manifest = json.load(fh)
     files = {k: os.path.join(release_dir, v['file']) for k, v in manifest['files'].items()}
+    # the GO site's GAF and GO ontology, when the config downloads them, replace the Alliance release's
+    extra = extras.load_manifest(os.path.dirname(extras_dir)) if extras_dir else {}
+    for kind, key in extras.GO_KINDS.items():
+        if kind in extra:
+            files[key] = os.path.join(extras_dir, extra[kind]['file'])
+    if 'GAF' not in files:
+        raise ValueError('no GO annotation file: [files] GAF or [extra_files] gaf')
     mod = cfg['mod']
     if os.path.exists(out_path):
         os.remove(out_path)

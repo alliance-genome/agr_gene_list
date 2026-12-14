@@ -79,6 +79,7 @@ textarea {
   color: var(--text);
   margin: 4px 0 8px;
 }
+[hidden] { display: none !important; }    /* the hidden attribute wins over display rules such as .row's */
 .row { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 8px 0; }
 button, select {
   font: inherit;
@@ -159,6 +160,14 @@ footer { margin: 24px 0 40px; }
 .source-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
 .source-tabs button { border-radius: 16px; padding: 4px 14px; }
 .source-tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.term-browse { max-height: 360px; overflow: auto; border: 1px solid var(--border); border-radius: 6px;
+  padding: 6px 8px; margin: 6px 0; background: var(--bg); }
+.term-browse ul { list-style: none; margin: 0; padding-left: 18px; }
+.term-browse > ul { padding-left: 0; }
+.term-browse li { margin: 2px 0; }
+.term-browse .twist { display: inline-block; width: 18px; border: 0; background: none; padding: 0; cursor: pointer;
+  color: var(--muted); }
+.term-browse button.link { padding: 0; text-align: left; }
 .start-from { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 6px 0 10px; }
 .start-from button { border-radius: 16px; padding: 3px 12px; font-size: 13px; }
 .start-from .note { margin-right: 4px; }

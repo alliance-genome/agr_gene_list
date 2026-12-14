@@ -12,7 +12,6 @@ example = "daf-2\ndaf-16\nage-1\npdk-1\nakt-1\nakt-2\nsgk-1\ndaf-18\nskn-1\nhsf-
 [files]
 BGI = "WB"
 GENE-DESCRIPTION-TSV = "WB"
-GAF = "WB"
 PHENOTYPE = "WB"
 DISEASE-ALLIANCE = "WB"
 EXPRESSION-ALLIANCE = "WB"
@@ -34,6 +33,10 @@ anatomy = "WBBT"
 
 # Files the Alliance release doesn't have (see gene_list.extras); {WS} is the newest WormBase release that has it
 [extra_files]
+# GO annotations and the GO ontology from the GO Consortium's site (current release), in place of the
+# Alliance release's copies
+gaf = "https://current.geneontology.org/annotations/gaf/CAEEL-mod.gaf.gz"
+go_ontology = "https://current.geneontology.org/ontology/go-basic.obo"
 # RefSeq transcripts by NCBI Gene ID, from NCBI's RefSeq annotation of the genome
 refseq = "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/002/985/GCF_000002985.6_WBcel235/GCF_000002985.6_WBcel235_genomic.gff.gz"
 # each C. elegans gene's top 100 co-expressed genes in WormBase SPELL

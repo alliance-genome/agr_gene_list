@@ -11,7 +11,6 @@ example = "atg5\natg7\natg12\natg16l1\nbecn1\nulk1b\nmap1lc3b\nsqstm1\natg3\natg
 [files]
 BGI = "ZFIN"
 GENE-DESCRIPTION-TSV = "ZFIN"
-GAF = "ZFIN"
 PHENOTYPE = "ZFIN"
 DISEASE-ALLIANCE = "ZFIN"
 EXPRESSION-ALLIANCE = "ZFIN"
@@ -31,3 +30,10 @@ phenotype = "ZFA"
 # An annotation's phenotype term: the anatomy affected (pronephros in "pronephros quality, abnormal")
 [phenotype]
 terms = ["ZFA"]
+
+# Files from outside the Alliance release (see gene_list.extras)
+[extra_files]
+# GO annotations and the GO ontology from the GO Consortium's site (current release), in place of the
+# Alliance release's copies
+gaf = "https://current.geneontology.org/annotations/gaf/DANRE-mod.gaf.gz"
+go_ontology = "https://current.geneontology.org/ontology/go-basic.obo"

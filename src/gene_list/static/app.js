@@ -255,7 +255,11 @@ function buildSourceTabs() {
       if (first) first.click();
     }
   });
-  for (const id of ['#term-descendants', '#term-ortho', '#top-n']) $(id).onchange = countTermGenes;
+  for (const id of ['#term-descendants', '#term-ortho', '#top-n', '#term-qual']) $(id).onchange = countTermGenes;
+  // SGD phenotypes can be limited to one qualifier; by default "normal" (no phenotype observed) is left out
+  $('#term-qual').append(el('option', { value: '!normal' }, 'Any except normal (no phenotype observed)'),
+    ...cfg.phenotype_qualifiers.map((q) => el('option', { value: q }, q)));
+  $('#browse-terms').onclick = toggleBrowse;
   $('#term-evidence').onchange = countTermGenes;
   $('#term-genes').onclick = analyzeTerm;
 }
@@ -286,6 +290,10 @@ function showSource(name) {
   $('#term-evidence').hidden = name !== 'go';
   $('#term-orthology').hidden = name !== 'disease';
   $('#term-top').hidden = name !== 'coexpression';
+  $('#term-qualifier').hidden = !(name === 'phenotype' && cfg.phenotype_qualifiers.length);
+  $('#browse-terms').hidden = !cfg.browse_kinds.includes(name);
+  $('#browse-terms').textContent = 'Browse the terms';
+  $('#term-browse').hidden = true;
   $('#term-q').value = '';
   $('#term-hits').hidden = true;
   chooseTerm(null);
@@ -319,6 +327,58 @@ async function searchTerms() {
   hits.hidden = false;
 }
 
+// Browsing instead of searching: ontologies as a tree opened a level at a time, other term sets as one list
+function toggleBrowse() {
+  const box = $('#term-browse');
+  box.hidden = !box.hidden;
+  $('#browse-terms').textContent = box.hidden ? 'Browse the terms' : 'Hide the terms';
+  if (!box.hidden && box.dataset.kind !== source) {
+    box.dataset.kind = source;
+    box.replaceChildren();
+    browseLevel(box, null);
+  }
+}
+
+async function browseLevel(box, term) {
+  const kind = source;
+  box.append(el('p', { class: 'busy' }, 'Loading…'));
+  let res;
+  try {
+    res = await json(`term-children?kind=${kind}` + (term ? `&term=${encodeURIComponent(term)}` : ''));
+  } catch (e) {
+    box.replaceChildren(el('p', { class: 'error' }, e.message));
+    return;
+  }
+  if (kind !== source) return;
+  const ul = el('ul', {}, res.terms.map((t) => {
+    const li = el('li', {});
+    const pick = el('button', { class: 'link', title: t.id }, t.name);
+    pick.onclick = () => {
+      $('#term-q').value = t.name;
+      $('#term-hits').hidden = true;
+      chooseTerm(t);
+    };
+    const where = t.namespace && !term ? ` · ${t.namespace}` : '';
+    const count = el('span', { class: 'note' }, ` ${t.genes} genes${where}`);
+    if (t.children) {
+      const sub = el('div', { hidden: true });
+      const open = el('button', { class: 'twist', 'aria-label': 'Show the more specific terms' }, '▸');
+      open.onclick = () => {
+        sub.hidden = !sub.hidden;
+        open.textContent = sub.hidden ? '▸' : '▾';
+        if (!sub.hidden && !sub.childElementCount) browseLevel(sub, t.id);
+      };
+      li.append(open, pick, count, sub);
+    } else {
+      li.append(el('span', { class: 'twist' }), pick, count);
+    }
+    return li;
+  }));
+  box.replaceChildren(ul);
+  // a single top term (the ontology's root) opens at once
+  if (!term && res.terms.length === 1 && res.terms[0].children) ul.querySelector('.twist').click();
+}
+
 function termParams() {
   const p = new URLSearchParams({ kind: source, term: chosenTerm.id,
     descendants: $('#term-descendants').checked });
@@ -327,6 +387,7 @@ function termParams() {
   }
   if (source === 'disease') p.set('orthology', $('#term-ortho').checked);
   if (source === 'coexpression') p.set('top', $('#top-n').value);
+  if (!$('#term-qualifier').hidden) p.set('qualifier', $('#term-qual').value);
   return p;
 }
 
@@ -372,6 +433,10 @@ async function analyzeTerm() {
     }
   }
   if (source === 'disease' && !$('#term-ortho').checked) parts.push('without associations via orthology');
+  if (!$('#term-qualifier').hidden) {
+    const q = $('#term-qual').value;
+    parts.push(q === '!normal' ? 'any qualifier except normal' : `qualifier: ${q}`);
+  }
   showSource('paste');
   const total = termResult.genes.length;
   const what = {

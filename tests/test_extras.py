@@ -250,3 +250,14 @@ def test_wormbase_simplemine_fields(instance_extras):
     # WormPep and RefSeq IDs from the file; a RefSeq ID matches whatever its version
     res = inst.resolve('CE99\nNM_1.4\nnp_2.1')
     assert [m['gene_id'] for m in res['matches']] == ['SGD:S1', 'SGD:S1', 'SGD:S2'] and not res['unknown']
+
+
+def test_browse_gene_sets(inst):
+    # gene sets with no hierarchy (complexes, pathways, GO slim...) browse as one list at the top
+    for kind in inst.set_kinds:
+        if kind not in inst.term_kinds:
+            continue
+        assert kind in inst.browse_kinds()
+        top = inst.term_children(kind)
+        assert {t['id'] for t in top} == set(inst.sets[kind].term_genes) and all(t['children'] == 0 for t in top)
+        assert inst.term_children(kind, top[0]['id']) == []

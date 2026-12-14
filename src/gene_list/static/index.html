@@ -40,7 +40,12 @@
             <input id="term-q" type="search" autocomplete="off" spellcheck="false">
             <ul id="term-hits" class="term-hits" hidden></ul>
           </div>
+          <button id="browse-terms" class="link small" hidden>Browse the terms</button>
+          <div id="term-browse" class="term-browse" hidden></div>
           <div id="term-chosen" class="note"></div>
+          <div class="row" id="term-qualifier" hidden>
+            <label>Qualifier <select id="term-qual"></select></label>
+          </div>
           <div class="row">
             <label><input type="checkbox" id="term-descendants" checked> Include genes annotated to more specific
               terms</label>

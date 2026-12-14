@@ -360,3 +360,69 @@ def test_no_qualified_phenotypes_without_qualifiers(instance):
     db.close()
     inst = analysis.Instance(instance, config.load(instance))
     assert 'phenotype_qualifier' not in inst.categories and 'phenotype_qualifier' not in inst.sets
+
+
+def test_phenotype_list_by_qualifier(instance):
+    # starting a list from an SGD phenotype: one qualifier, or all but "normal" (SGD's default)
+    db = sqlite3.connect('%s/current/gene_list.sqlite' % instance)
+    db.execute("INSERT INTO phenotype VALUES ('SGD:S3', 'APO:0000087', 'normal resistance to chemicals', 'PMID:2')")
+    db.commit()
+    db.close()
+    inst = analysis.Instance(instance, config.load(instance))
+    assert inst.phenotype_qualifiers == ['decreased', 'normal']
+
+    def genes(qualifier):
+        return [g['id'] for g in inst.term_genes('phenotype', 'APO:0000087', qualifier=qualifier)['genes']]
+
+    assert genes(None) == ['SGD:S1', 'SGD:S3']
+    assert genes(analysis.NOT_NORMAL) == ['SGD:S1'] == genes('decreased')
+    assert genes('normal') == ['SGD:S3'] and genes('increased') == []
+    assert [g['id'] for g in inst.term_genes('phenotype', 'APO:0000001', qualifier='normal')['genes']] == ['SGD:S3']
+
+
+def test_browse_terms(inst):
+    # ontologies open a level at a time from their top terms; counts include the more specific terms
+    assert {'go', 'phenotype', 'disease'} <= set(inst.browse_kinds())
+    top = inst.term_children('phenotype')
+    assert [t['id'] for t in top] == ['APO:0000001'] and top[0]['children'] == 2
+    below = inst.term_children('phenotype', 'APO:0000001')
+    assert [t['name'] for t in below] == ['inviable', 'resistance to chemicals']
+    assert all(t['children'] == 0 and t['genes'] == len(inst.sets['phenotype'].term_genes[t['id']]) for t in below)
+    assert inst.term_children('phenotype', 'APO:0000087') == []
+    with pytest.raises(ValueError):
+        inst.term_children('paper')
+
+
+def test_go_files_from_the_go_site(instance, tmp_path):
+    # [extra_files] gaf and go_ontology replace the Alliance release's GAF and GO ontology in a build
+    import gzip
+    import json
+    import os
+    from conftest import OBO
+    from gene_list import build, fetch
+    cfg = config.load(instance)
+    p = config.paths(instance)
+    d = os.path.join(p['raw'], 'extras')
+    os.makedirs(d, exist_ok=True)
+    with gzip.open(os.path.join(d, 'gaf.gz'), 'wt') as fh:
+        fh.write('!gaf-version: 2.2\nSGD\tS2\tX\tenables\tGO:0099999\tPMID:9\tIDA\t\tF\tn\t\tprotein\t'
+                 'taxon:559292\t20260805\tSGD\t\t\n')
+    with open(os.path.join(d, 'go_ontology.tab'), 'w') as fh:
+        fh.write(OBO + '\n[Term]\nid: GO:0099999\nname: newer term\nnamespace: molecular_function\n'
+                 'is_a: GO:0003674\n')
+    with open(os.path.join(d, 'manifest.json'), 'w') as fh:
+        json.dump({'gaf': {'url': 'test://gaf', 'file': 'gaf.gz'},
+                   'go_ontology': {'url': 'test://go', 'file': 'go_ontology.tab'}}, fh)
+    build.build_instance(p, cfg, config.latest_release(p['raw']), log=lambda *a: None)
+    db = sqlite3.connect('%s/current/gene_list.sqlite' % instance)
+    assert db.execute('SELECT gene_id, term_id FROM go').fetchall() == [('SGD:S2', 'GO:0099999')]
+    assert db.execute("SELECT name FROM terms WHERE id = 'GO:0099999'").fetchone() == ('newer term',)
+    assert dict(db.execute('SELECT key, value FROM build_info'))['extra_gaf'].startswith('test://gaf')
+    # nor is the Alliance GO ontology downloaded when the GO site's is used
+    assert 'ONTOLOGY-GO' not in [w[0] for w in fetch.wanted(cfg)] and 'GAF' not in [w[0] for w in fetch.wanted(cfg)]
+    # a config needs a GAF from one place or the other
+    toml = open(os.path.join(instance, 'mod.toml')).read()
+    with open(os.path.join(instance, 'mod.toml'), 'w') as fh:
+        fh.write(toml.replace('gaf = "https://current.geneontology.org/annotations/gaf/YEAST-mod.gaf.gz"\n', ''))
+    with pytest.raises(ValueError, match='GAF'):
+        config.load(instance)

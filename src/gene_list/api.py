@@ -133,6 +133,7 @@ def mod_routes(app, inst):
                 'categories': [{'key': k, 'label': v} for k, v in inst.categories.items()],
                 'spell': bool(mod.get('spell_url')), 'spell_url': mod.get('spell_url'), 'max_list': MAX_LIST,
                 'term_kinds': [{'key': k, 'label': v} for k, v in inst.term_kinds.items()],
+                'browse_kinds': inst.browse_kinds(), 'phenotype_qualifiers': inst.phenotype_qualifiers,
                 'network_kinds': [{'key': k, 'label': v} for k, v in inst.network_kinds.items()],
                 'network_defaults': inst.network_defaults,
                 'go_evidence': list(GO_EVIDENCE), 'ortholog_species': inst.ortholog_species,
@@ -157,14 +158,23 @@ def mod_routes(app, inst):
             raise HTTPException(422, 'unknown kind')
         return {'terms': inst.search_terms(kind, q)}
 
+    @app.get(p + '/api/term-children')
+    def term_children(kind: str, term: str | None = None):
+        """Browsing terms: the terms just below term, or the top terms without one."""
+        try:
+            return {'terms': inst.term_children(kind, term or None)}
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+
     @app.get(p + '/api/term-genes')
     def term_genes(kind: str, term: str, descendants: bool = True, evidence: str | None = None,
-                   orthology: bool = True, top: int = Query(25, ge=1, le=100)):
+                   orthology: bool = True, top: int = Query(25, ge=1, le=100),
+                   qualifier: str | None = Query(None, max_length=100)):
         if kind not in inst.term_kinds:
             raise HTTPException(422, 'unknown kind')
         groups = None if evidence is None else [g for g in evidence.split(',') if g in GO_EVIDENCE]
         try:
-            return inst.term_genes(kind, term, descendants, groups, orthology, top)
+            return inst.term_genes(kind, term, descendants, groups, orthology, top, qualifier or None)
         except ValueError as e:
             raise HTTPException(404, str(e))
 

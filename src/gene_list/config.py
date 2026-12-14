@@ -8,7 +8,7 @@
 import os
 import tomllib
 
-REQUIRED = {'mod': ('key', 'name', 'title', 'species', 'taxon', 'gene_url'), 'files': ('BGI', 'GAF'),
+REQUIRED = {'mod': ('key', 'name', 'title', 'species', 'taxon', 'gene_url'), 'files': ('BGI',),
             'ontologies': ('go',)}
 
 
@@ -26,6 +26,9 @@ def load(root):
         for key in keys:
             if key not in cfg.get(section, {}):
                 raise ValueError('mod.toml needs [%s] %s' % (section, key))
+    # GO annotations: the GO site's file ([extra_files] gaf) or the Alliance release's ([files] GAF)
+    if 'GAF' not in cfg['files'] and 'gaf' not in cfg.get('extra_files', {}):
+        raise ValueError('mod.toml needs [files] GAF or [extra_files] gaf')
     return cfg
 
 

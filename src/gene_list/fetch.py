@@ -19,6 +19,11 @@ FMS = 'https://fms.alliancegenome.org/api'
 SITE_RELEASE = 'https://www.alliancegenome.org/api/releaseInfo'
 TIMEOUT = 300
 RETRIES = (5, 20, 60)      # seconds to wait before each retry; some servers (EBI) refuse connections now and then
+# Every download says who it is: the GO site refuses Python's default User-Agent (Python-urllib) with a 403
+USER_AGENT = 'gene-list/1.0 (Alliance Gene List Explorer; https://github.com/alliance-genome/agr_gene_list)'
+_opener = urllib.request.build_opener()
+_opener.addheaders = [('User-Agent', USER_AGENT)]
+urllib.request.install_opener(_opener)
 
 
 def retry(fn, *args):
@@ -70,6 +75,9 @@ def wanted(cfg):
     """[(key, data type, sub type)] for the config: [files] by type, ontologies as ONTOLOGY/<name>."""
     out = [(t, t, sub) for t, sub in cfg['files'].items()]
     out += [('ONTOLOGY-' + name, 'ONTOLOGY', name) for name in sorted({n for _, n in config.ontology_names(cfg)})]
+    # the GO ontology comes from the GO site when [extra_files] go_ontology names it
+    if 'go_ontology' in cfg.get('extra_files', {}):
+        out = [w for w in out if w[0] != 'ONTOLOGY-GO']
     return out
 
 

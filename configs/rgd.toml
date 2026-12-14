@@ -11,7 +11,6 @@ example = "Atg5\nAtg7\nAtg12\nAtg16l1\nBecn1\nUlk1\nMap1lc3b\nSqstm1\nAtg3\nAtg1
 [files]
 BGI = "RGD"
 GENE-DESCRIPTION-TSV = "RGD"
-GAF = "RGD"
 PHENOTYPE = "RGD"
 DISEASE-ALLIANCE = "RGD"
 EXPRESSION-ALLIANCE = "RGD"
@@ -26,3 +25,10 @@ go = "GO"
 disease = "DOID"
 feature_type = "SO"
 phenotype = "MP"
+
+# Files from outside the Alliance release (see gene_list.extras)
+[extra_files]
+# GO annotations and the GO ontology from the GO Consortium's site (current release), in place of the
+# Alliance release's copies
+gaf = "https://current.geneontology.org/annotations/gaf/RAT-mod.gaf.gz"
+go_ontology = "https://current.geneontology.org/ontology/go-basic.obo"

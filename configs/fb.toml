@@ -11,7 +11,6 @@ example = "Atg1\nAtg13\nAtg17\nAtg101\nAtg5\nAtg7\nAtg12\nAtg16\nAtg3\nAtg8a\nAt
 [files]
 BGI = "FB"
 GENE-DESCRIPTION-TSV = "FB"
-GAF = "FB"
 PHENOTYPE = "FB"
 DISEASE-ALLIANCE = "FB"
 EXPRESSION-ALLIANCE = "FB"
@@ -31,3 +30,10 @@ phenotype = ["FBCV", "FBBT"]
 # An annotation's phenotype term: its FBcv phenotypic class (not qualifiers such as recessive), else its anatomy
 [phenotype]
 terms = ["FBcv:phenotypic_class", "FBbt"]
+
+# Files from outside the Alliance release (see gene_list.extras)
+[extra_files]
+# GO annotations and the GO ontology from the GO Consortium's site (current release), in place of the
+# Alliance release's copies
+gaf = "https://current.geneontology.org/annotations/gaf/DROME-mod.gaf.gz"
+go_ontology = "https://current.geneontology.org/ontology/go-basic.obo"

@@ -11,7 +11,6 @@ example = "atg5\natg7\natg12\natg16l1\nbecn1\nulk1\nmap1lc3b\nsqstm1\natg3\natg1
 [files]
 BGI = "XBXT"
 GENE-DESCRIPTION-TSV = "XBXT"
-GAF = "XBXT"
 PHENOTYPE = "XBXT"
 DISEASE-ALLIANCE = "XBXT"
 EXPRESSION-ALLIANCE = "XBXT"
@@ -27,3 +26,10 @@ feature_type = "SO"
 phenotype = "XPO"
 # where genes are expressed (Xenopus anatomy): anatomy enrichment and term lists
 anatomy = "XAO"
+
+# Files from outside the Alliance release (see gene_list.extras)
+[extra_files]
+# GO annotations and the GO ontology from the GO Consortium's site (current release), in place of the
+# Alliance release's copies
+gaf = "https://current.geneontology.org/annotations/gaf/XENTR-mod.gaf.gz"
+go_ontology = "https://current.geneontology.org/ontology/go-basic.obo"

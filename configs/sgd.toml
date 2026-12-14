@@ -13,7 +13,6 @@ example = "ATG1\nATG13\nATG17\nATG29\nATG31\nATG8\nATG5\nATG12\nATG16\nATG7\nATG
 [files]
 BGI = "SGD"
 GENE-DESCRIPTION-TSV = "SGD"
-GAF = "SGD"
 PHENOTYPE = "SGD"
 DISEASE-ALLIANCE = "SGD"
 EXPRESSION-ALLIANCE = "SGD"
@@ -31,6 +30,10 @@ phenotype = "APO"
 
 # SGD download files with data the Alliance files don't have (updated weekly; see gene_list.extras)
 [extra_files]
+# GO annotations and the GO ontology from the GO Consortium's site (current release), in place of the
+# Alliance release's copies
+gaf = "https://current.geneontology.org/annotations/gaf/YEAST-mod.gaf.gz"
+go_ontology = "https://current.geneontology.org/ontology/go-basic.obo"
 base = "https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/"
 regulation = "literature/regulation.tab"
 complex = "literature/molecularComplexes.tab"

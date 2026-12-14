@@ -17,7 +17,10 @@ from .fetch import TIMEOUT, download, retry
 
 # The extra kinds a build knows how to read; each kind's reader is below
 KINDS = ('regulation', 'complex', 'pathway', 'domain', 'ptm', 'literature', 'complementation', 'protein_properties',
-         'refseq', 'variants', 'goslim', 'chemical', 'coexpression', 'features', 'simplemine')
+         'refseq', 'variants', 'goslim', 'chemical', 'coexpression', 'features', 'simplemine', 'gaf', 'go_ontology')
+# GO annotations and the GO ontology from the GO Consortium's site; a build uses them in place of the Alliance
+# release's GAF and GO ontology (GO releases come out between Alliance releases)
+GO_KINDS = {'gaf': 'GAF', 'go_ontology': 'ONTOLOGY-GO'}
 WORMBASE_RELEASES = 'https://ftp.ebi.ac.uk/pub/databases/wormbase/releases/'
 
 

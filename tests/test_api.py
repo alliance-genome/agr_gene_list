@@ -159,3 +159,15 @@ def test_orthologs(client):
     assert [r['ortholog_id'] for r in res['rows']] == ['HGNC:12558', 'HGNC:1771']
     assert client.post('/sgd/api/orthologs', json={'genes': ['SGD:S1'], 'species': 'Homo sapiens',
                                                    'level': 'bogus'}).status_code == 422
+
+
+def test_browse_and_phenotype_qualifier(client):
+    cfg = client.get('/sgd/api/config').json()
+    assert 'phenotype' in cfg['browse_kinds'] and cfg['phenotype_qualifiers'] == ['decreased']
+    top = client.get('/sgd/api/term-children?kind=phenotype').json()['terms']
+    below = client.get('/sgd/api/term-children', params={'kind': 'phenotype', 'term': top[0]['id']}).json()['terms']
+    assert 'resistance to chemicals' in [t['name'] for t in below]
+    assert client.get('/sgd/api/term-children?kind=paper').status_code == 422
+    res = client.get('/sgd/api/term-genes', params={'kind': 'phenotype', 'term': 'APO:0000087',
+                                                    'qualifier': '!normal'}).json()
+    assert [g['id'] for g in res['genes']] == ['SGD:S1']

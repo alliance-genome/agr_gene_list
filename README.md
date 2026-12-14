@@ -29,6 +29,10 @@ The development site is https://genelist.dev.yeastgenome.org.
   specific terms, GO evidence groups and associations inferred via orthology. SGD adds regulator targets, complex,
   pathway, protein domain, GO slim term, chemical and paper; SGD and WormBase add a gene's top co-expressed genes in
   SPELL.
+  - Terms can be searched or browsed: ontologies as a tree opened a level at a time, other term sets (complexes,
+    pathways, GO slim…, up to 2,000 terms) as one list.
+  - An SGD phenotype can be limited to one qualifier (decreased, increased, normal…); by default "normal" (no
+    phenotype observed) is left out, as in SGD's Gene List Analysis.
   - A PANTHER family ID stands for every gene in the family.
   - On the *X. laevis* page, a name without `.L`/`.S` stands for both homeologs; on the WormBase page an operon or
     TreeFam ID stands for all its genes.
@@ -77,7 +81,8 @@ MOD's SPELL.
    - the Alliance release's files, listed by the Alliance file management system (`fms.alliancegenome.org`). The
      current release is the one the Alliance website serves, once the FMS has its files; the FMS's own current
      release can lag the website by days;
-   - the species' *extra files*: MOD downloads, SPELL's precomputed co-expression and NCBI RefSeq.
+   - the species' *extra files*: the GO Consortium's GAF and GO ontology (every species but human), MOD downloads,
+     SPELL's precomputed co-expression and NCBI RefSeq.
 2. `gene-list build` loads them into one SQLite database per species and switches the site to it. Builds take
    seconds to a minute.
 3. `gene-list serve` serves every species from one FastAPI process. Each species keeps its enrichment term sets in
@@ -156,7 +161,7 @@ example = "ATG1\nATG13\n..."      # the Example button
 
 [files]                           # Alliance release files: data type = sub type, as the FMS lists them
 BGI = "SGD"                       # required
-GAF = "SGD"                       # required
+# GAF = "HUMAN"                   # GO annotations: needed unless [extra_files] gaf gives the GO site's file
 GENE-DESCRIPTION-TSV = "SGD"
 PHENOTYPE = "SGD"
 DISEASE-ALLIANCE = "SGD"
@@ -181,6 +186,8 @@ terms = ["FBcv:phenotypic_class", "FBbt"]   # "PREFIX" or "PREFIX:namespace", be
                                             # default: the first term that is not a qualifier
 
 [extra_files]                     # optional: files the Alliance release does not have (gene_list/extras.py)
+gaf = "https://current.geneontology.org/annotations/gaf/YEAST-mod.gaf.gz"    # GO annotations from the GO site
+go_ontology = "https://current.geneontology.org/ontology/go-basic.obo"       # and the GO ontology to match
 base = "https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/"
 regulation = "literature/regulation.tab"     # relative URLs are joined to base
 refseq = "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/146/045/GCF_000146045.2_R64/GCF_000146045.2_R64_genomic.gff.gz"
@@ -193,6 +200,8 @@ Extra-file kinds, and what each adds:
 
 | Kind | File | Adds |
 |---|---|---|
+| `gaf` | GO site `annotations/gaf/<CODE>-mod.gaf.gz` (YEAST, CAEEL, MOUSE, RAT, DANRE, DROME, XENLA, XENTR) | GO annotations, in place of the Alliance release's GAF (same files, updated with each GO release); human keeps the Alliance file, which RGD makes with HGNC IDs and RNA genes |
+| `go_ontology` | GO site `ontology/go-basic.obo` | the GO ontology, in place of the Alliance release's |
 | `regulation` | SGD `literature/regulation.tab` | regulator enrichment and input; directed regulation edges; columns; download |
 | `complex` | SGD `literature/molecularComplexes.tab` | enrichment, input, shared-complex edges, column, download |
 | `pathway` | SGD `literature/biochemical_pathways.tab` | enrichment, input, shared-pathway edges, column, download |

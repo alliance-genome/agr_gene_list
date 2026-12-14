@@ -26,6 +26,12 @@ CATEGORIES = {**{k: v[1] for k, v in GO_ASPECTS.items()}, 'phenotype': 'Phenotyp
 # SGD's phenotype statements put a qualifier before the observable ("decreased resistance to chemicals"); its
 # Gene List Analysis enriches each observable and qualifier pair (leaving out "normal"), without parent terms
 QUALIFIED_PHENOTYPE = 'Phenotype (with qualifier)'
+# Starting a list from a phenotype: '!normal' (SGD's default) leaves out "normal" (no phenotype observed) results
+NOT_NORMAL = '!normal'
+# Browsing terms to start a list: ontologies as a tree opened a level at a time; gene sets with no hierarchy as one
+# list, when they have at most this many terms (SGD's InterPro domains have too many)
+TREE_KINDS = ('go', 'phenotype', 'disease', 'anatomy')
+BROWSE_MAX_FLAT = 2000
 # Where the genes are expressed: the expression file's anatomy terms, offered when the MOD lists an anatomy ontology
 ANATOMY = 'Anatomy (expression)'
 # Gene sets from a MOD's extra files (gene_sets table): enrichment category, list input and gene table column
@@ -95,6 +101,13 @@ def hypergeom_sf(k, M, K, N):
     return min(1.0, math.exp(top) * sum(math.exp(x - top) for x in logs))
 
 
+def phenotype_qualifier(statement, name):
+    """The qualifier before the observable in an SGD phenotype statement ('decreased' in 'decreased resistance to
+    chemicals' for the term 'resistance to chemicals'); '' when the statement is just the term name."""
+    statement = statement or ''
+    return statement[:-len(name)].strip() if statement.endswith(' ' + name) else ''
+
+
 def ancestors(parents):
     """{term: set of the term and all its ancestors} from {term: [parent ids]}."""
     memo = {}
@@ -142,23 +155,24 @@ class Instance:
                 'SELECT id, local_id, symbol, name, systematic, biotype, synonyms FROM genes')}
             self.terms = {r['id']: (r['name'], r['ontology'], r['namespace'])
                           for r in con.execute('SELECT * FROM terms')}
-            parents, self.children = defaultdict(list), defaultdict(list)
+            self.parents, self.children = defaultdict(list), defaultdict(list)
             for t, p in con.execute('SELECT term_id, parent_id FROM term_parents'):
-                parents[t].append(p)
+                self.parents[t].append(p)
                 self.children[p].append(t)
-            anc = ancestors(parents)
+            anc = ancestors(self.parents)
             go = {a: defaultdict(set) for a in 'PFC'}
             for g, t, aspect in con.execute("SELECT gene_id, term_id, aspect FROM go WHERE qualifier NOT LIKE 'NOT%'"):
                 if t in self.terms:
                     go[aspect][g].add(t)
             pheno, disease, anatomy = defaultdict(set), defaultdict(set), defaultdict(set)
-            qualified, self.qualified_names = defaultdict(set), {}
+            qualified, self.qualified_names, qualifiers = defaultdict(set), {}, defaultdict(int)
             for g, t, statement in con.execute('SELECT gene_id, term_id, statement FROM phenotype'):
                 if t in self.terms:
                     pheno[g].add(t)
                     name = self.terms[t][0]
-                    statement = statement or ''
-                    qualifier = statement[:-len(name)].strip() if statement.endswith(' ' + name) else ''
+                    qualifier = phenotype_qualifier(statement, name)
+                    if qualifier:
+                        qualifiers[qualifier] += 1
                     if qualifier and qualifier != 'normal':
                         key = '%s|%s' % (t, qualifier)
                         qualified[g].add(key)
@@ -175,6 +189,8 @@ class Instance:
                 'SELECT species FROM orthologs GROUP BY species ORDER BY count(*) DESC')]
         self.sets = {k: TermSets(go[a], anc) for k, (a, _) in GO_ASPECTS.items()}
         self.sets['phenotype'] = TermSets(pheno, anc)
+        # the qualifiers a phenotype list can be limited to, most used first (SGD only)
+        self.phenotype_qualifiers = sorted(qualifiers, key=lambda q: (-qualifiers[q], q)) if qualified else []
         if qualified:
             self.sets['phenotype_qualifier'] = TermSets(qualified, {})
         self.sets['disease'] = TermSets(disease, anc)
@@ -426,10 +442,11 @@ class Instance:
                  'url': self.gene_url(g)}
                 for g in ids[:MAX_TERM_HITS]]
 
-    def term_genes(self, kind, term, descendants=True, evidence=None, orthology=True, top=25):
+    def term_genes(self, kind, term, descendants=True, evidence=None, orthology=True, top=25, qualifier=None):
         """Genes annotated to a term (and, with descendants, to its more specific terms). For GO, evidence limits
         the annotations to some GO_EVIDENCE groups; for disease, orthology=False leaves out associations inferred
-        via orthology. NOT annotations never count."""
+        via orthology; for a phenotype, qualifier keeps one qualifier's annotations (NOT_NORMAL: all but
+        "normal"). NOT annotations never count."""
         if kind == 'coexpression':           # the gene and its top co-expressed genes, best first
             if term not in self.genes:
                 raise ValueError('unknown gene %s' % term)
@@ -466,8 +483,13 @@ class Instance:
                         if codes is None or code in codes:
                             genes.add(gid)
                 elif kind == 'phenotype':
-                    genes.update(r[0] for r in con.execute(
-                        'SELECT gene_id FROM phenotype WHERE term_id IN (%s)' % q, chunk))
+                    for gid, tid, statement in con.execute(
+                            'SELECT gene_id, term_id, statement FROM phenotype WHERE term_id IN (%s)' % q, chunk):
+                        if qualifier:
+                            found = phenotype_qualifier(statement, self.term_name(tid))
+                            if found == 'normal' if qualifier == NOT_NORMAL else found != qualifier:
+                                continue
+                        genes.add(gid)
                 elif kind == 'disease':
                     for gid, assoc in con.execute('SELECT gene_id, association FROM disease WHERE term_id IN (%s)'
                                                   % q, chunk):
@@ -481,6 +503,32 @@ class Instance:
         ordered = sorted(genes, key=lambda g: self.genes[g]['symbol'].upper())
         return {'term': {'id': term, 'name': self.term_name(term)}, 'kind': kind, 'descendants': descendants,
                 'genes': [self.brief(g) for g in ordered]}
+
+    def browse_kinds(self):
+        """The term kinds whose terms can be browsed instead of searched."""
+        return [k for k in self.term_kinds if k in TREE_KINDS and k in self.sets
+                or k in self.set_kinds and len(self.sets[k].term_genes) <= BROWSE_MAX_FLAT]
+
+    def term_children(self, kind, term=None):
+        """Browsing: the terms of this kind with annotated genes just below term (the top terms without one), by
+        name, each with its genes (counted with its more specific terms) and how many such terms are below it.
+        Gene sets with no hierarchy give all their terms at the top."""
+        if kind not in self.browse_kinds():
+            raise ValueError('terms of kind %s cannot be browsed' % kind)
+        have = self.sets[kind].term_genes
+        if kind not in TREE_KINDS:
+            ids = list(have) if term is None else []
+        elif term is None:
+            ids = [t for t in have if not any(p in have for p in self.parents.get(t, ()))]
+        else:
+            ids = [c for c in set(self.children.get(term, ())) if c in have]
+
+        def below(t):
+            return sum(c in have for c in set(self.children.get(t, ()))) if kind in TREE_KINDS else 0
+
+        out = [{'id': t, 'name': self.term_name(t), 'namespace': self.terms.get(t, ('', '', ''))[2].replace('_', ' '),
+                'genes': len(have[t]), 'children': below(t), 'url': self.term_url(t, self.term_name(t))} for t in ids]
+        return sorted(out, key=lambda x: (x['namespace'], x['name'].lower()))
 
     # ----- the gene table (SimpleMine columns)
 
