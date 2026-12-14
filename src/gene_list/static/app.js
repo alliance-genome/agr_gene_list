@@ -941,6 +941,13 @@ async function openOrthologs(target, level) {
 // A list handed over by the landing page (species picked there, or one species' genes from Any species) or by
 // another species page's species pull-down
 function takeHandoff() {
+  // the landing page's "start from a term" buttons open the page at that term search
+  const start = new URLSearchParams(location.search).get('source');
+  if (start) {
+    history.replaceState(null, '', location.pathname);
+    if (cfg.term_kinds.some((k) => k.key === start)) showSource(start);
+    return;
+  }
   if (new URLSearchParams(location.search).has('network')) {
     history.replaceState(null, '', location.pathname);
     let h = null;

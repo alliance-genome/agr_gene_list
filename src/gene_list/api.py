@@ -20,6 +20,16 @@ HEATMAP_MAX_GENES = 1000    # list genes the heatmap shows
 URL_GENES = 100             # genes per SPELL GET request: the Alliance CloudFront refuses URLs over ~2,000 characters
 
 
+class RevalidatedStatic(StaticFiles):
+    """Static files the browser checks again on every load (a 304 when unchanged), so a deploy's app.js and
+    style.css reach everyone at once instead of after the browser's own cache guess."""
+
+    def file_response(self, *args, **kwargs):
+        resp = super().file_response(*args, **kwargs)
+        resp.headers['Cache-Control'] = 'no-cache'
+        return resp
+
+
 class ResolveRequest(BaseModel):
     text: str = Field(..., max_length=2_000_000)
     keep_duplicates: bool = False
@@ -317,7 +327,9 @@ def create_app(roots):
         """The species served, for the landing page's pull-down, with the gene table columns for Any species."""
         return {'species': [{'key': i.key, 'name': i.cfg['mod']['name'], 'title': i.cfg['mod']['title'],
                              'species': i.cfg['mod']['species'], 'release': i.info.get('release'),
-                             'genes': len(i.genes), 'example': i.cfg['mod'].get('example', '')} for i in instances],
+                             'genes': len(i.genes), 'example': i.cfg['mod'].get('example', ''),
+                             'term_kinds': [{'key': k, 'label': v} for k, v in i.term_kinds.items()]}
+                            for i in instances],
                 'columns': any_columns(), 'max_list': MAX_LIST}
 
     @app.post('/api/any/resolve')
@@ -382,5 +394,5 @@ def create_app(roots):
     def landing():
         return FileResponse(os.path.join(STATIC_DIR, 'landing.html'), headers={'Cache-Control': 'no-cache'})
 
-    app.mount('/static', StaticFiles(directory=STATIC_DIR), name='static')
+    app.mount('/static', RevalidatedStatic(directory=STATIC_DIR), name='static')
     return app

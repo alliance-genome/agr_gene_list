@@ -159,6 +159,10 @@ footer { margin: 24px 0 40px; }
 .source-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
 .source-tabs button { border-radius: 16px; padding: 4px 14px; }
 .source-tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.start-from { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 6px 0 10px; }
+.start-from button { border-radius: 16px; padding: 3px 12px; font-size: 13px; }
+.start-from .note { margin-right: 4px; }
+.start-from p.note { margin: 0; }
 .term-search { position: relative; margin: 4px 0 8px; }
 .term-search input {
   width: 100%;

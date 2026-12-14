@@ -5,7 +5,8 @@ where a SPELL exists, how they are expressed. It combines SGD's Gene List Analys
 SimpleMine, for every species of the [Alliance of Genome Resources](https://www.alliancegenome.org).
 
 Each species has its own page. A landing page at `/` has a species pull-down like SimpleMine's, plus **Any
-species**, which looks a list up in every species at once.
+species**, which looks a list up in every species at once. With one species picked, its "start from" buttons (GO
+term, phenotype, disease, anatomy, …) open that species' page with the term search ready.
 
 | Page | Species | Data beyond the Alliance release |
 |---|---|---|

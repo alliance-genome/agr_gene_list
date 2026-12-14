@@ -19,6 +19,11 @@ def test_config_and_pages(client):
     assert client.get('/sgd', follow_redirects=False).headers['location'] == '/sgd/'
     assert '<title>Gene List Explorer</title>' in client.get('/').text
     assert client.get('/health/sgd').json() == {'ok': True} and client.get('/health/xx').status_code == 404
+    # app.js is checked again on every load, so a deploy reaches browsers at once
+    js = client.get('/static/app.js')
+    assert js.headers['cache-control'] == 'no-cache'
+    again = client.get('/static/app.js', headers={'If-None-Match': js.headers['etag']})
+    assert again.status_code == 304 and again.headers['cache-control'] == 'no-cache'
 
 
 def test_resolve_table_and_downloads(client):
@@ -117,6 +122,8 @@ def test_landing_and_species_list(two_species):
     info = two_species.get('/api/species').json()
     assert [s['key'] for s in info['species']] == ['sgd', 'other']       # MOD_ORDER first, others after
     assert info['species'][0]['genes'] == 8 and 'ATG1' in info['species'][0]['example']
+    kinds = [k['key'] for k in info['species'][0]['term_kinds']]       # the landing page's "start from" buttons
+    assert kinds[:3] == ['go', 'phenotype', 'disease']
     assert ('id', 'Gene ID', 'Identifiers') in [tuple(c) for c in info['columns']]
 
 

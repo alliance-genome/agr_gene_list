@@ -69,6 +69,8 @@ async function init() {
   select.append(el('option', { value: ANY }, 'Any species'));
   select.size = info.species.length + 1;
   select.value = info.species[0].key;
+  select.onchange = showStartFrom;
+  showStartFrom();
   $('#release').textContent = `Data: Alliance release ${releases.join(', ')}.`;
   buildColumns();
   $('#example').onclick = () => {
@@ -87,6 +89,24 @@ async function init() {
   $('#analyze').onclick = analyze;
   $('#show-table').onclick = showTable;
   $('#table-tsv').onclick = downloadTsv;
+}
+
+// Besides pasting genes, a list can start from a term (GO, phenotype, disease…), which needs one species: each
+// button opens that species' page with its term search ready
+function showStartFrom() {
+  const box = $('#start-from');
+  const s = info.species.find((x) => x.key === $('#species').value);
+  if (!s) {
+    box.replaceChildren(el('p', { class: 'note' },
+      'To start from a GO term, phenotype, disease or other term instead of a list, pick one species.'));
+    return;
+  }
+  box.replaceChildren(el('span', { class: 'note' }, `Or start a ${s.species} list from:`),
+    ...s.term_kinds.map((k) => {
+      const b = el('button', {}, k.label);
+      b.onclick = () => { location.href = `${s.key}/?source=${encodeURIComponent(k.key)}`; };
+      return b;
+    }));
 }
 
 // A list handed over by a species page's species pull-down (Any species)
