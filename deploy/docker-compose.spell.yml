@@ -1,0 +1,13 @@
+# On a host that also runs SPELL (the Alliance SPELL server): the app joins SPELL's Docker network, so SPELL's
+# nginx proxy (agr_spell deploy/nginx/spell.conf) reaches it as gene-list:8000 and serves it at
+# /gene-list-explorer/ (www.alliancegenome.org/gene-list-explorer/ through the Alliance website's rewrite).
+# Turn it on in deploy/.env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.spell.yml
+services:
+  gene-list:
+    networks: [default, spell]
+
+networks:
+  spell:
+    external: true
+    name: ${SPELL_NETWORK:-deploy_default}     # SPELL's compose project is "deploy"

@@ -16,7 +16,7 @@ def test_config_and_pages(client):
     cfg = client.get('/sgd/api/config').json()
     assert cfg['release'] == '9.9.0' and cfg['gene_count'] == 8 and cfg['spell']
     assert client.get('/sgd/').status_code == 200
-    assert client.get('/sgd', follow_redirects=False).headers['location'] == '/sgd/'
+    assert client.get('/sgd', follow_redirects=False).headers['location'] == 'sgd/'     # relative: works under a prefix
     assert '<title>Gene List Explorer</title>' in client.get('/').text
     assert client.get('/health/sgd').json() == {'ok': True} and client.get('/health/xx').status_code == 404
     # app.js is checked again on every load, so a deploy reaches browsers at once

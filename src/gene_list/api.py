@@ -285,9 +285,10 @@ def mod_routes(app, inst):
     def page():
         return FileResponse(os.path.join(STATIC_DIR, 'index.html'), headers={'Cache-Control': 'no-cache'})
 
+    # A relative redirect (/sgd -> sgd/), so it also holds under a path prefix (/gene-list-explorer/sgd)
     @app.get(p, include_in_schema=False)
     def page_redirect():
-        return Response(status_code=308, headers={'Location': p + '/'})
+        return Response(status_code=308, headers={'Location': p.rsplit('/', 1)[1] + '/'})
 
 
 # The MOD logos in the Alliance masthead (static/img) and the MODs' home pages; [mod] logo and homepage override
