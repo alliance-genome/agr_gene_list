@@ -124,6 +124,10 @@ async function init() {
   $('#run-network').onclick = runNetwork;
   $('#layout').onchange = () => network && network.layout(layoutOptions()).run();
   $('#show-alone').onchange = runNetwork;
+  // a changed connection kind or setting redraws the network at once (Draw does it again)
+  for (const id of ['#edge-kinds', '#min-evidence', '#neighbors']) {
+    $(id).addEventListener('change', () => drawn.network && runNetwork());
+  }
   $('#term-nodes').onchange = runNetwork;
   $('#heat-order').onchange = () => lastHeat && drawHeatmap();
   $('#heat-tsv').onclick = heatTsv;
@@ -544,9 +548,11 @@ function buildEdgePicker() {
 }
 
 let lastNetwork = null;
+let networkRun = 0;          // ticking several boxes quickly starts several runs: only the last one draws
 
 async function runNetwork() {
   drawn.network = true;
+  const run = ++networkRun;
   const info = $('#network-info');
   const kinds = [...$('#edge-kinds').querySelectorAll('input:checked')].map((i) => i.value);
   busy(info, 'Collecting connections…');
@@ -555,7 +561,7 @@ async function runNetwork() {
     res = await json('network', { genes: geneIds(), kinds, min_evidence: +$('#min-evidence').value,
       neighbors: +$('#neighbors').value, term_nodes: $('#term-nodes').checked });
   } catch (e) {
-    fail(info, e);
+    if (run === networkRun) fail(info, e);
     return;
   }
   // Nothing connects the genes by the chosen kinds: try shared GO terms, which connect most lists, and say so
@@ -574,6 +580,7 @@ async function runNetwork() {
       }
     } catch (e) { /* keep the empty network */ }
   }
+  if (run !== networkRun) return;
   lastNetwork = res;
   const connected = new Set(res.edges.flatMap((e) => [e.source, e.target]));
   const alone = res.nodes.filter((n) => !connected.has(n.id) && !n.term);
@@ -759,11 +766,12 @@ function drawHeatmap() {
     }
   };
   const names = el('div', { class: 'heat-names' }, rows.map((r) => el('div', {}, symbol[r.gene_id])));
-  const missing = res.rows.length - rows.length;
+  const shown = new Set(rows.map((r) => r.gene_id));
+  const unmeasured = res.rows.filter((r) => !shown.has(r.gene_id)).map((r) => symbol[r.gene_id]);
   box.replaceChildren(
     el('h3', {}, d.title),
     el('p', { class: 'note' }, `${rows.length} genes × ${res.conditions.length} conditions` +
-      (missing ? ` (${missing} genes not measured)` : '') + '. ',
+      (unmeasured.length ? `; not measured in this dataset: ${unmeasured.join(', ')}` : '') + '. ',
     el('a', { href: `${cfg.spell_url}/#/dataset/${d.id}`, target: 'spell' }, 'Open in SPELL')),
     el('div', { class: 'heat' }, names, el('div', { class: 'heat-canvas' }, canvas)),
     el('div', { class: 'heat-legend' }, el('span', { style: `background:${heatColor(-scale, scale)}` }),

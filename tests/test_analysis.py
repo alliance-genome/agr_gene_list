@@ -319,3 +319,44 @@ def test_enrichment_counts_a_gene_once(inst):
     once = inst.enrich(['SGD:S1', 'SGD:S2', 'SGD:S3'], 'go_process', fdr_cutoff=1)
     twice = inst.enrich(['SGD:S1', 'SGD:S1', 'SGD:S2', 'SGD:S3'], 'go_process', fdr_cutoff=1)
     assert twice == once
+
+
+def test_fdr_counts_every_term_in_the_background(inst):
+    # Benjamini-Hochberg over all the terms a list could hit, as SGD's Gene List Analysis does, not only the
+    # ones the list happens to share: a small list's one shared term must not pass on a correction of 1
+    res = inst.enrich(['SGD:S1', 'SGD:S2', 'SGD:S3'], 'go_process', fdr_cutoff=1)
+    sets = inst.sets['go_process']
+    assert res['tested'] == sets.testable == sum(len(g) < len(sets.background) for g in sets.term_genes.values())
+    assert res['tested'] > len(res['terms']) + sum(len(t['also']) for t in res['terms'])
+    top = res['terms'][0]
+    assert top['p_bonferroni'] == pytest.approx(min(1, top['p'] * res['tested']))
+    assert top['fdr'] >= top['p'] * res['tested'] / len(res['terms'] + [a for t in res['terms'] for a in t['also']])
+    custom = inst.enrich(['SGD:S1', 'SGD:S2', 'SGD:S3'], 'go_process', fdr_cutoff=1, background=list(inst.genes))
+    assert custom['tested'] == res['tested']
+
+
+def test_qualified_phenotype_enrichment(instance):
+    # SGD's statements put the qualifier before the observable: each pair is its own term, "normal" left out
+    db = sqlite3.connect('%s/current/gene_list.sqlite' % instance)
+    db.execute("INSERT INTO phenotype VALUES ('SGD:S3', 'APO:0000087', 'normal resistance to chemicals', 'PMID:2')")
+    db.commit()
+    db.close()
+    inst = analysis.Instance(instance, config.load(instance))
+    assert list(inst.categories).index('phenotype_qualifier') == list(inst.categories).index('phenotype') + 1
+    sets = inst.sets['phenotype_qualifier']
+    assert sets.gene_terms == {'SGD:S1': {'APO:0000087|decreased'}}
+    assert 'SGD:S3' in inst.sets['phenotype'].term_genes['APO:0000087']      # the observable still counts it
+    assert inst.term_name('APO:0000087|decreased') == 'resistance to chemicals: decreased'
+    assert inst.term_url('APO:0000087|decreased') == inst.term_url('APO:0000087')
+    res = inst.enrich(['SGD:S1'], 'phenotype_qualifier', fdr_cutoff=1, min_count=1)
+    assert res['label'] == 'Phenotype (with qualifier)' and res['annotated'] == 1
+
+
+def test_no_qualified_phenotypes_without_qualifiers(instance):
+    # statements that are just the term name (WormBase, MGI, RGD) give no qualified category
+    db = sqlite3.connect('%s/current/gene_list.sqlite' % instance)
+    db.execute('UPDATE phenotype SET statement = (SELECT name FROM terms WHERE id = term_id)')
+    db.commit()
+    db.close()
+    inst = analysis.Instance(instance, config.load(instance))
+    assert 'phenotype_qualifier' not in inst.categories and 'phenotype_qualifier' not in inst.sets

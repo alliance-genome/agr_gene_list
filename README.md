@@ -43,9 +43,12 @@ The development site is https://genelist.dev.yeastgenome.org.
 - **Enrichment.** GO biological process, molecular function and cellular component, phenotype and human disease;
   mouse, zebrafish, fly, Xenopus and WormBase add anatomy (where the genes are expressed, from the Alliance
   expression file's anatomy terms: EMAPA, ZFA, FBbt, XAO, WBbt);
-  SGD adds transcriptional regulators, complexes, pathways and protein domains.
+  SGD adds phenotypes with their qualifier (each observable and qualifier pair, such as "resistance to chemicals:
+  decreased", as SGD's Gene List Analysis enriches them, "normal" left out), transcriptional regulators, complexes,
+  pathways and protein domains.
   - **Test:** each term is a hypergeometric test against the genes with any annotation of that kind, with
-    Benjamini-Hochberg FDR and Bonferroni correction. Annotations count for each term's ancestors.
+    Benjamini-Hochberg FDR and Bonferroni correction over every term that has genes in the background (not only
+    the terms the list shares). Annotations count for each term's ancestors (not for qualified phenotypes).
   - **Folding:** terms with exactly the same list genes as a better term are folded into it.
   - **Links:** term names link to the term's page.
 - **Network.** Connections among the list genes:

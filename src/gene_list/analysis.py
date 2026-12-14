@@ -23,6 +23,9 @@ FAMILY_KINDS = {'panther', 'treefam', 'operon', 'homeolog'}
 GO_ASPECTS = {'go_process': ('P', 'GO biological process'), 'go_function': ('F', 'GO molecular function'),
               'go_component': ('C', 'GO cellular component')}
 CATEGORIES = {**{k: v[1] for k, v in GO_ASPECTS.items()}, 'phenotype': 'Phenotype', 'disease': 'Human disease'}
+# SGD's phenotype statements put a qualifier before the observable ("decreased resistance to chemicals"); its
+# Gene List Analysis enriches each observable and qualifier pair (leaving out "normal"), without parent terms
+QUALIFIED_PHENOTYPE = 'Phenotype (with qualifier)'
 # Where the genes are expressed: the expression file's anatomy terms, offered when the MOD lists an anatomy ontology
 ANATOMY = 'Anatomy (expression)'
 # Gene sets from a MOD's extra files (gene_sets table): enrichment category, list input and gene table column
@@ -121,6 +124,8 @@ class TermSets:
             for t in ts:
                 self.term_genes[t].add(g)
         self.background = set(self.gene_terms)
+        # terms a test could find enriched: not every annotated gene has them
+        self.testable = sum(len(gs) < len(self.background) for gs in self.term_genes.values())
 
 
 class Instance:
@@ -147,9 +152,17 @@ class Instance:
                 if t in self.terms:
                     go[aspect][g].add(t)
             pheno, disease, anatomy = defaultdict(set), defaultdict(set), defaultdict(set)
-            for g, t in con.execute('SELECT gene_id, term_id FROM phenotype'):
+            qualified, self.qualified_names = defaultdict(set), {}
+            for g, t, statement in con.execute('SELECT gene_id, term_id, statement FROM phenotype'):
                 if t in self.terms:
                     pheno[g].add(t)
+                    name = self.terms[t][0]
+                    statement = statement or ''
+                    qualifier = statement[:-len(name)].strip() if statement.endswith(' ' + name) else ''
+                    if qualifier and qualifier != 'normal':
+                        key = '%s|%s' % (t, qualifier)
+                        qualified[g].add(key)
+                        self.qualified_names[key] = '%s: %s' % (name, qualifier)
             for g, t in con.execute('SELECT gene_id, term_id FROM disease'):
                 if t in self.terms:
                     disease[g].add(t)
@@ -162,6 +175,8 @@ class Instance:
                 'SELECT species FROM orthologs GROUP BY species ORDER BY count(*) DESC')]
         self.sets = {k: TermSets(go[a], anc) for k, (a, _) in GO_ASPECTS.items()}
         self.sets['phenotype'] = TermSets(pheno, anc)
+        if qualified:
+            self.sets['phenotype_qualifier'] = TermSets(qualified, {})
         self.sets['disease'] = TermSets(disease, anc)
         if anatomy:
             self.sets['anatomy'] = TermSets(anatomy, anc)
@@ -189,7 +204,12 @@ class Instance:
         for kind in self.set_kinds:
             self.sets[kind] = TermSets(members[kind], {})
         anatomy_kind = {'anatomy': ANATOMY} if anatomy else {}
-        self.categories = {**CATEGORIES, **anatomy_kind,
+        base = {}
+        for k, label in CATEGORIES.items():
+            base[k] = label
+            if k == 'phenotype' and qualified:       # the qualified phenotypes right after the phenotypes
+                base['phenotype_qualifier'] = QUALIFIED_PHENOTYPE
+        self.categories = {**base, **anatomy_kind,
                            **{k: SET_KINDS[k][0] for k in self.set_kinds if SET_KINDS[k][0]}}
         self.term_kinds = {**TERM_KINDS, **anatomy_kind, **{k: SET_KINDS[k][1] for k in self.set_kinds}}
         if 'literature' in self.tables:
@@ -615,13 +635,14 @@ class Instance:
 
     def term_name(self, tid):
         t = self.terms.get(tid)
-        return t[0] if t else tid
+        return t[0] if t else self.qualified_names.get(tid, tid)
 
     def term_url(self, tid, name=None):
         """A page for the term: its gene's page for a regulator, else by ID prefix (TERM_LINKS, the MOD's own pages
         and [links] in mod.toml first, then the Ontology Lookup Service for OBO IDs); None if there is none."""
         if tid in self.genes:
             return self.gene_url(tid)
+        tid = tid.split('|')[0]                        # a qualified phenotype links to its observable
         prefix, _, local = tid.partition(':')
         if not local:                                  # IPR000719, CPX-1676
             m = re.match(r'[A-Za-z]+', tid)
@@ -730,7 +751,9 @@ class Instance:
     def enrich(self, ids, category, fdr_cutoff=0.05, min_count=2, max_results=100, background=None):
         """Hypergeometric test of each term with at least min_count list genes against the genes with any
         annotation of this kind (or the given background), Benjamini-Hochberg FDR; terms whose list genes equal
-        a higher-ranked term's are folded into its 'also'."""
+        a higher-ranked term's are folded into its 'also'. The corrections count every term with genes in the
+        background, not only the ones with min_count list genes: choosing the tests by the list's own overlaps
+        would make a small list's few shared terms look significant."""
         sets = self.sets[category]
         bg = sets.background if background is None else sets.background & set(background)
         ids = list(dict.fromkeys(ids))      # a gene listed twice (Keep duplicate genes) counts once
@@ -750,10 +773,10 @@ class Instance:
             if len(genes) < min_count or K >= M:
                 continue
             tested.append((hypergeom_sf(len(genes), M, K, N), t, genes, K))
-        n = len(tested)
+        n = sets.testable if background is None else sum(0 < len(gs & bg) < M for gs in sets.term_genes.values())
         tested.sort(key=lambda x: (x[0], -len(x[2]), x[1]))
-        fdrs, prev = [0.0] * n, 1.0
-        for i in range(n - 1, -1, -1):
+        fdrs, prev = [0.0] * len(tested), 1.0
+        for i in range(len(tested) - 1, -1, -1):
             prev = min(prev, tested[i][0] * n / (i + 1))
             fdrs[i] = prev
         out, by_genes = [], {}
