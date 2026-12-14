@@ -90,11 +90,31 @@ def md5(path):
     return h.hexdigest()
 
 
+class IncompleteDownload(ConnectionError):
+    """The connection closed before the whole file arrived (EBI's FTP server cuts some downloads short)."""
+
+
 def download(url, path):
+    """Download url to path, only replacing path once the whole file has arrived: its size matches the
+    Content-Length, and a .gz file decompresses to the end. A cut-off download is retried like a refused
+    connection."""
     def get():
         tmp = path + '.part'
         with urllib.request.urlopen(url, timeout=TIMEOUT) as resp, open(tmp, 'wb') as fh:
+            expected = resp.headers.get('Content-Length')
             shutil.copyfileobj(resp, fh)
+        size = os.path.getsize(tmp)
+        if expected and expected.isdigit() and size != int(expected):
+            os.remove(tmp)
+            raise IncompleteDownload('%s: got %d of %s bytes' % (url, size, expected))
+        if url.endswith('.gz'):
+            try:
+                with gzip.open(tmp, 'rb') as fh:
+                    while fh.read(1 << 20):
+                        pass
+            except (EOFError, OSError) as e:
+                os.remove(tmp)
+                raise IncompleteDownload('%s: %s' % (url, e))
         os.replace(tmp, path)
     retry(get)
 

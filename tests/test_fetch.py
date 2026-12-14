@@ -64,3 +64,34 @@ def test_current_release_follows_the_website(monkeypatch):
     assert fetch.current_release() == '9.2.0'
     answers[fetch.SITE_RELEASE] = {'releaseVersion': '9.1.0'}
     assert fetch.current_release() == '9.2.0'
+
+
+def test_download_refuses_a_cut_off_file(tmp_path, monkeypatch):
+    # EBI's FTP server sometimes closes the connection early: a short or broken .gz never replaces the file
+    import io
+    whole = gzip.compress(b'x' * 100000)
+
+    class Resp(io.BytesIO):
+        def __init__(self, body, length):
+            super().__init__(body)
+            self.headers = {'Content-Length': str(length)}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(fetch, 'RETRIES', ())
+    target = tmp_path / 'v.gz'
+    target.write_bytes(whole)
+    monkeypatch.setattr(fetch.urllib.request, 'urlopen', lambda *a, **k: Resp(whole[:50], len(whole)))
+    with pytest.raises(fetch.IncompleteDownload, match='got 50 of'):
+        fetch.download('https://ebi.example/v.gz', str(target))
+    monkeypatch.setattr(fetch.urllib.request, 'urlopen', lambda *a, **k: Resp(whole[:50], 50))   # no true length
+    with pytest.raises(fetch.IncompleteDownload):
+        fetch.download('https://ebi.example/v.gz', str(target))
+    assert target.read_bytes() == whole and not (tmp_path / 'v.gz.part').exists()       # the old copy stays
+    monkeypatch.setattr(fetch.urllib.request, 'urlopen', lambda *a, **k: Resp(whole, len(whole)))
+    fetch.download('https://ebi.example/v.gz', str(target))
+    assert target.read_bytes() == whole
