@@ -267,11 +267,9 @@ def test_orthologs_of_a_list(inst):
     assert inst.orthologs_of(['SGD:S1'], 'Mus musculus', 'all') == []
 
 
-@pytest.mark.parametrize('ontologies', ['anatomy = "WBBT"\n', 'phenotype = ["APO", "WBBT"]\n'])
-def test_anatomy_enrichment(tmp_path, ontologies):
-    """With an anatomy ontology in [ontologies], the expression file's anatomy terms become an enrichment
-    category and a term list, counted for each term's parents (part_of as well as is_a). Fly and zebrafish load
-    their anatomy ontology as a phenotype ontology; their anatomy terms count all the same."""
+def _anatomy_instance(tmp_path, ontologies, extra_toml=''):
+    """A toy WormBase-like instance whose expression file has WBbt anatomy terms (S1-S3 in the pharynx's muscle
+    cells, S4-S8 in the intestine), with the given [ontologies] lines and extra mod.toml text."""
     import json
     import os
     from conftest import CONFIG, TAXON, gz, tsv, write_release
@@ -281,7 +279,7 @@ def test_anatomy_enrichment(tmp_path, ontologies):
     toml = open(CONFIG).read().replace('phenotype = "APO"', '').replace('[ontologies]\n', '[ontologies]\n' + ontologies)
     if 'anatomy' in ontologies:
         toml = toml.replace('[ontologies]\n', '[ontologies]\nphenotype = "APO"\n')
-    open(os.path.join(root, 'mod.toml'), 'w').write(toml)
+    open(os.path.join(root, 'mod.toml'), 'w').write(toml + extra_toml)
     release = os.path.join(root, 'raw', '9.9.0')
     write_release(release)
     gz(os.path.join(release, 'wbbt.obo.gz'), '[Term]\nid: WBbt:1\nname: organism\n\n'
@@ -299,6 +297,15 @@ def test_anatomy_enrichment(tmp_path, ontologies):
     json.dump(manifest, open(os.path.join(release, 'manifest.json'), 'w'))
     p = config.paths(root)
     build.build_instance(p, config.load(root), config.latest_release(p['raw']), log=lambda *a: None)
+    return root
+
+
+@pytest.mark.parametrize('ontologies', ['anatomy = "WBBT"\n', 'phenotype = ["APO", "WBBT"]\n'])
+def test_anatomy_enrichment(tmp_path, ontologies):
+    """With an anatomy ontology in [ontologies], the expression file's anatomy terms become an enrichment
+    category and a term list, counted for each term's parents (part_of as well as is_a). Fly and zebrafish load
+    their anatomy ontology as a phenotype ontology; their anatomy terms count all the same."""
+    root = _anatomy_instance(tmp_path, ontologies)
     inst = analysis.Instance(root, config.load(root))
     assert inst.categories['anatomy'] == inst.term_kinds['anatomy'] == 'Anatomy (expression)'
     assert inst.sets['anatomy'].background == {'SGD:S%d' % n for n in range(1, 9)}     # GO CC rows left out
@@ -470,3 +477,18 @@ def test_enrichment_with_tea_filters(inst, monkeypatch):
     assert res['tea'] and res['tested'] == 1 and [t['id'] for t in res['terms']] == ['GO:0006914']
     assert res['terms'][0]['also'] == [] and plain['tested'] > 1
     assert inst.enrich(ids, 'disease', fdr_cutoff=1, tea=True)['tea'] is False
+
+
+def test_anatomy_counts_tissues_from_a_gene_field(tmp_path):
+    # WormBase: SimpleMine's "Genomic Study Tissue" names count as anatomy annotations, matched by exact term name
+    extra = '\n[anatomy]\ngene_props = ["sm:study_tissue"]\nprefix = "WBbt"\nlabel = "Anatomy (all)"\n'
+    root = _anatomy_instance(tmp_path, 'anatomy = "WBBT"\n', extra)
+    db = sqlite3.connect('%s/current/gene_list.sqlite' % root)
+    db.execute("INSERT INTO gene_props VALUES ('SGD:S5', 'sm:study_tissue', 'Pharynx, nowhere')")
+    db.commit()
+    db.close()
+    inst = analysis.Instance(root, config.load(root))
+    assert inst.categories['anatomy'] == 'Anatomy (all)'
+    assert inst.sets['anatomy'].gene_terms['SGD:S5'] == {'WBbt:1', 'WBbt:2', 'WBbt:4'}      # 'nowhere' is no term
+    assert 'SGD:S5' in [g['id'] for g in inst.term_genes('anatomy', 'WBbt:2')['genes']]
+    assert 'SGD:S5' not in [g['id'] for g in inst.term_genes('anatomy', 'WBbt:3')['genes']]   # nor its muscle cells

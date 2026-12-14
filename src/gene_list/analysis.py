@@ -218,6 +218,27 @@ class Instance:
             for g, t in con.execute("SELECT DISTINCT e.gene_id, e.term_id FROM expression e JOIN terms t "
                                     "ON t.id = e.term_id WHERE t.ontology <> 'go'"):
                 anatomy[g].add(t)
+            # [anatomy] gene_props: gene fields that list tissue names, also counted as anatomy annotations (WormBase:
+            # SimpleMine's "Genomic Study Tissue", the tissues of its high-throughput expression clusters, as
+            # WormBase's TEA counts them); a name counts when it is exactly one term's name with the given prefix
+            self.anatomy_extra = defaultdict(set)          # term -> genes, for lists made from an anatomy term
+            extra_cfg = cfg.get('anatomy', {})
+            if extra_cfg.get('gene_props') and anatomy and con.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name = 'gene_props'").fetchone():
+                prefix = extra_cfg.get('prefix', '') + ':'
+                by_name = defaultdict(set)
+                for tid, (name, _, _) in self.terms.items():
+                    if tid.startswith(prefix):
+                        by_name[name.lower()].add(tid)
+                q = ','.join('?' * len(extra_cfg['gene_props']))
+                for g, value in con.execute('SELECT gene_id, value FROM gene_props WHERE prop IN (%s)' % q,
+                                            extra_cfg['gene_props']):
+                    for name in value.split(', '):
+                        ids = by_name.get(name.strip().lower(), ())
+                        if len(ids) == 1:
+                            t = next(iter(ids))
+                            anatomy[g].add(t)
+                            self.anatomy_extra[t].add(g)
             self.ortholog_species = [r[0] for r in con.execute(
                 'SELECT species FROM orthologs GROUP BY species ORDER BY count(*) DESC')]
         self.sets = {k: TermSets(go[a], anc) for k, (a, _) in GO_ASPECTS.items()}
@@ -257,7 +278,7 @@ class Instance:
         self.set_kinds = [k for k in SET_KINDS if members.get(k)]
         for kind in self.set_kinds:
             self.sets[kind] = TermSets(members[kind], {})
-        anatomy_kind = {'anatomy': ANATOMY} if anatomy else {}
+        anatomy_kind = {'anatomy': cfg.get('anatomy', {}).get('label', ANATOMY)} if anatomy else {}
         base = {}
         for k, label in CATEGORIES.items():
             base[k] = label
@@ -536,6 +557,8 @@ class Instance:
                 elif kind == 'anatomy':
                     genes.update(r[0] for r in con.execute(
                         'SELECT gene_id FROM expression WHERE term_id IN (%s)' % q, chunk))
+                    for t in chunk:
+                        genes.update(self.anatomy_extra.get(t, ()))
                 else:
                     raise ValueError('unknown kind %s' % kind)
         ordered = sorted(genes, key=lambda g: self.genes[g]['symbol'].upper())

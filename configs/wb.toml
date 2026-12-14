@@ -47,3 +47,11 @@ coexpression = "https://www.alliancegenome.org/spell/wb/api/downloads/coexpressi
 simplemine = "https://caltech-curation.textpressolab.com/files/pub/wen/simplemine/sourceFile/c_elegans/SimpleMineSourceData.csv"
 # every variant with its public name and the genes VEP says it affects
 variants = "https://ftp.ebi.ac.uk/pub/databases/wormbase/releases/{WS}/species/c_elegans/PRJNA13758/c_elegans.PRJNA13758.{WS}.variations.vcf.gz"
+
+# Anatomy also counts the tissues of WormBase's high-throughput expression clusters (SimpleMine's "Genomic Study
+# Tissue", from the simplemine extra file), as WormBase's Tissue Enrichment Analysis does: about 22,800 genes with
+# anatomy annotations instead of the 6,400 curated ones in the Alliance expression file
+[anatomy]
+gene_props = ["sm:study_tissue"]
+prefix = "WBbt"
+label = "Anatomy (expression, incl. high-throughput)"

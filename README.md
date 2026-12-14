@@ -47,7 +47,9 @@ The development site is https://genelist.dev.yeastgenome.org.
   The table can also be downloaded for every gene of the species.
 - **Enrichment.** GO biological process, molecular function and cellular component, phenotype and human disease;
   mouse, zebrafish, fly, Xenopus and WormBase add anatomy (where the genes are expressed, from the Alliance
-  expression file's anatomy terms: EMAPA, ZFA, FBbt, XAO, WBbt);
+  expression file's anatomy terms: EMAPA, ZFA, FBbt, XAO, WBbt; WormBase also counts the tissues of its
+  high-throughput expression clusters, SimpleMine's "Genomic Study Tissue", as WormBase's TEA does, via
+  `[anatomy] gene_props`);
   SGD adds phenotypes with their qualifier (each observable and qualifier pair, such as "resistance to chemicals:
   decreased", as SGD's Gene List Analysis enriches them, "normal" left out), transcriptional regulators, complexes,
   pathways and protein domains.
@@ -184,6 +186,11 @@ feature_type = "SO"
 phenotype = "APO"                 # fly: ["FBCV", "FBBT"]
 # anatomy = "WBBT"                # anatomy ontology of the expression file (not needed when another kind
                                   # already loads it: fly FBBT and zebrafish ZFA are phenotype ontologies)
+
+[anatomy]                         # optional: gene fields whose tissue names also count as anatomy annotations
+# gene_props = ["sm:study_tissue"]  # WormBase SimpleMine's Genomic Study Tissue (names matched exactly to terms)
+# prefix = "WBbt"                   # the anatomy terms the names are matched to
+# label = "Anatomy (expression, incl. high-throughput)"
 
 [phenotype]                       # optional: which of an annotation's terms is its phenotype term
 terms = ["FBcv:phenotypic_class", "FBbt"]   # "PREFIX" or "PREFIX:namespace", best first
