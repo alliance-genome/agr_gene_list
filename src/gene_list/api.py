@@ -406,5 +406,10 @@ def create_app(roots):
     def landing():
         return FileResponse(os.path.join(STATIC_DIR, 'landing.html'), headers={'Cache-Control': 'no-cache'})
 
+    @app.get('/data-sources', include_in_schema=False)
+    def data_sources():
+        """Where each species' data comes from (a page to share, also outside the Alliance)."""
+        return FileResponse(os.path.join(STATIC_DIR, 'data-sources.html'), headers={'Cache-Control': 'no-cache'})
+
     app.mount('/static', RevalidatedStatic(directory=STATIC_DIR), name='static')
     return app

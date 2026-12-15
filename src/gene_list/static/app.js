@@ -100,7 +100,9 @@ async function init() {
   $('#release').textContent = `Data: Alliance release ${cfg.release} (${cfg.species}).`;
   $('#gene-count').textContent = cfg.gene_count.toLocaleString();
   $('#footer').textContent = `Built ${cfg.built} from Alliance release ${cfg.release}. ` +
-    'Gene List Explorer includes SGD\'s Gene List Analysis and WormBase and Alliance SimpleMine.';
+    'Gene List Explorer includes SGD\'s Gene List Analysis and WormBase and Alliance SimpleMine. ';
+  $('#footer').append(Object.assign(document.createElement('a'),
+    {href: '../data-sources', textContent: 'Where the data comes from'}), '.');
   buildSourceTabs();
   buildColumnPicker();
   buildCategoryPicker();

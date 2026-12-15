@@ -6,7 +6,8 @@ SimpleMine, for every species of the [Alliance of Genome Resources](https://www.
 
 Each species has its own page. A landing page at `/` has a species pull-down like SimpleMine's, plus **Any
 species**, which looks a list up in every species at once. With one species picked, its "start from" buttons (GO
-term, phenotype, disease, anatomy, …) open that species' page with the term search ready.
+term, phenotype, disease, anatomy, …) open that species' page with the term search ready. `/data-sources`
+lists where each species' data comes from (static/data-sources.html; edit it when a source changes).
 
 | Page | Species | Data beyond the Alliance release |
 |---|---|---|

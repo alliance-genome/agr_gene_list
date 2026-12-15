@@ -18,6 +18,7 @@ def test_config_and_pages(client):
     assert client.get('/sgd/').status_code == 200
     assert client.get('/sgd', follow_redirects=False).headers['location'] == 'sgd/'     # relative: works under a prefix
     assert '<title>Gene List Explorer</title>' in client.get('/').text
+    assert 'Where the data comes from' in client.get('/data-sources').text
     assert client.get('/health/sgd').json() == {'ok': True} and client.get('/health/xx').status_code == 404
     # app.js is checked again on every load, so a deploy reaches browsers at once
     js = client.get('/static/app.js')

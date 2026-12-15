@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gene List Explorer Data Sources</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400&display=swap">
+<style>
+/* Layout: one reading column; the species matrix and file tables scroll sideways inside their own boxes */
+:root {
+  --bg: #fbfcfc;
+  --surface: #eef3f4;
+  --fg: #1b2528;
+  --muted: #5a6a70;
+  --line: #d3dde0;
+  --accent: #1f6f78;
+  --yes: #1f6f78;
+  --no: #b3bec2;
+  --display: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121a1c; --surface: #1b2629; --fg: #e3ebed; --muted: #9db0b5; --line: #2e3d41;
+    --accent: #6cc3cc; --yes: #6cc3cc; --no: #4b5b60; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121a1c; --surface: #1b2629; --fg: #e3ebed; --muted: #9db0b5; --line: #2e3d41;
+  --accent: #6cc3cc; --yes: #6cc3cc; --no: #4b5b60; color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font: 15px/1.6 var(--body); }
+main { max-width: 980px; margin: 0 auto; padding: 40px 20px 64px; display: grid; gap: 36px; }
+h1, h2 { font-family: var(--display); font-weight: 600; text-wrap: balance; margin: 0; }
+h1 { font-size: 2rem; line-height: 1.2; }
+h2 { font-size: 1.35rem; }
+h3 { font-size: 1rem; margin: 0; }
+p { margin: 0; max-width: 68ch; }
+section { display: grid; gap: 14px; min-width: 0; }
+.eyebrow { font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { font-size: 1.05rem; }
+.note { color: var(--muted); font-size: 0.9rem; }
+code, .mono { font-family: var(--mono); font-size: 0.85em; }
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.summary { display: grid; gap: 10px; padding: 18px 20px; background: var(--surface); border-radius: 8px; }
+.summary ul { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { padding: 8px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+thead th { background: var(--surface); font-weight: 600; white-space: nowrap; }
+.matrix td.c, .matrix th.c { text-align: center; width: 54px; }
+.yes { color: var(--yes); font-weight: 600; }
+.no { color: var(--no); }
+.go { color: var(--accent); font-size: 0.75rem; font-weight: 600; }
+.file { white-space: nowrap; font-family: var(--mono); font-size: 0.82rem; }
+.src { word-break: break-all; font-family: var(--mono); font-size: 0.8rem; color: var(--muted); }
+.mods { display: grid; gap: 22px; }
+.url-lists { display: grid; gap: 8px; }
+details { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+details > summary { cursor: pointer; padding: 10px 14px; font-weight: 600; }
+details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
+.src a { color: var(--accent); }
+.mod { display: grid; gap: 10px; }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:grid;gap:10px">
+    <div class="eyebrow">Gene List Explorer · <a href="./">Back to Gene List Explorer</a></div>
+    <h1>Where the data comes from</h1>
+    <p class="lede">Every species page is built from the Alliance release files, with GO annotations taken straight
+      from the GO Consortium. Only SGD and WormBase add files of their own, which they already publish and maintain.
+      All nine species currently run on Alliance release 9.3.0.</p>
+  </header>
+
+  <div class="summary">
+    <h3>In short</h3>
+    <ul>
+      <li><b>Mouse, rat, zebrafish, fly, both Xenopus species and human:</b> Alliance release files, plus GO
+        annotations from the GO Consortium. These MODs have nothing to supply or maintain.</li>
+      <li><b>GO annotations:</b> from the GO Consortium's current release for the eight MOD species (the same files
+        the Alliance carries), taken with each new Alliance release so GO stays in step with the rest; human uses the
+        Alliance's RGD-made file.</li>
+      <li><b>SGD:</b> Alliance files, plus SGD's public download files for data the Alliance files don't carry
+        (regulation, complexes, pathways, protein domains, GO slim and more).</li>
+      <li><b>WormBase:</b> Alliance files, plus WormBase SimpleMine's source file, a WormBase variant file and
+        NCBI RefSeq IDs. Anatomy enrichment also counts the tissues of WormBase's high-throughput expression
+        clusters from the SimpleMine file, as WormBase's TEA does (22,808 genes instead of 6,423).</li>
+      <li><b>Expression (SGD and WormBase):</b> read from SGD SPELL and WormBase SPELL, which the Alliance hosts.</li>
+    </ul>
+  </div>
+
+  <section>
+    <div class="eyebrow">1 · All species</div>
+    <h2>Alliance release files</h2>
+    <p>"GO" in the table means the species takes that data from the GO Consortium instead (section 1b).
+      Downloaded from the Alliance file management system for each release, by data type and the species' sub
+      type, and checked against the published MD5. The full file list for this release is the 9.3.0 snapshot:
+      <a href="https://fms.alliancegenome.org/api/snapshot/release/9.3.0">https://fms.alliancegenome.org/api/snapshot/release/9.3.0</a>. All download URLs are in section 1d. A dash means the
+      release has no such file for that species.</p>
+    <div class="scroll">
+      <table class="matrix">
+        <thead>
+          <tr><th>Alliance file</th><th>Used for</th>
+            <th class="c">SGD</th><th class="c">WB</th><th class="c">MGI</th><th class="c">RGD</th>
+            <th class="c">ZFIN</th><th class="c">FB</th><th class="c">X. laevis</th><th class="c">X. trop.</th>
+            <th class="c">Human</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="file">BGI</td><td>Genes, symbols, names, synonyms, coordinates, cross-references (NCBI, UniProt,
+            Ensembl, PANTHER; RefSeq for Xenbase)</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+          <tr><td class="file">GENE-DESCRIPTION-TSV</td><td>Automated gene descriptions</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+          <tr><td class="file">GAF</td><td>GO annotations for human only (made by RGD, with HGNC IDs and RNA genes); the other species take theirs from the GO Consortium (section 1b)</td><td class="c go">GO</td><td class="c go">GO</td><td class="c go">GO</td><td class="c go">GO</td><td class="c go">GO</td><td class="c go">GO</td><td class="c go">GO</td><td class="c go">GO</td><td class="c yes">✓</td></tr>
+          <tr><td class="file">PHENOTYPE</td><td>Phenotypes: columns, enrichment, start from a phenotype</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+          <tr><td class="file">DISEASE-ALLIANCE</td><td>Human disease associations: columns, enrichment</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+          <tr><td class="file">EXPRESSION-ALLIANCE</td><td>Expression columns; anatomy enrichment for WB, MGI, ZFIN, FB and Xenbase (SGD and RGD
+            files have only GO cellular components)</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c no">–</td></tr>
+          <tr><td class="file">INTERACTION-MOL</td><td>Protein-protein and other molecular interactions (network)</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+          <tr><td class="file">INTERACTION-GEN</td><td>Genetic interactions (network)</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c no">–</td><td class="c yes">✓</td></tr>
+          <tr><td class="file">VARIANT-ALLELE</td><td>Alleles and variants columns</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+          <tr><td class="file">ORTHOLOGY-ALLIANCE</td><td>Orthologs (the combined file): columns, moving a list to another species</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+          <tr><td class="file">PARALOGY</td><td>Paralogs: column, network edges</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c no">–</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+          <tr><td class="file">GFF</td><td>Genetic map positions, sequence names, WormPep IDs</td>
+            <td class="c no">–</td><td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">1b · Eight MOD species</div>
+    <h2>GO annotations from the GO Consortium</h2>
+    <p>GO annotations and the GO ontology come straight from the GO Consortium's current release. They are
+      downloaded when a new Alliance release is built and then kept until the next one, so GO data changes in step
+      with the Alliance release and never in between. These are the same files the Alliance release carries
+      (identical content for release 9.3.0; the current ones date from GO's 2026-08-05 release). Human is the exception: GO's human file
+      names proteins by UniProt accession and has no RNA genes, so human keeps the Alliance file, which RGD makes.</p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Species</th><th>GO annotation file</th></tr></thead>
+        <tbody>
+<tr><td>SGD</td><td class="src"><a href="https://current.geneontology.org/annotations/gaf/YEAST-mod.gaf.gz">https://current.geneontology.org/annotations/gaf/YEAST-mod.gaf.gz</a></td></tr>
+<tr><td>WormBase</td><td class="src"><a href="https://current.geneontology.org/annotations/gaf/CAEEL-mod.gaf.gz">https://current.geneontology.org/annotations/gaf/CAEEL-mod.gaf.gz</a></td></tr>
+<tr><td>MGI</td><td class="src"><a href="https://current.geneontology.org/annotations/gaf/MOUSE-mod.gaf.gz">https://current.geneontology.org/annotations/gaf/MOUSE-mod.gaf.gz</a></td></tr>
+<tr><td>RGD</td><td class="src"><a href="https://current.geneontology.org/annotations/gaf/RAT-mod.gaf.gz">https://current.geneontology.org/annotations/gaf/RAT-mod.gaf.gz</a></td></tr>
+<tr><td>ZFIN</td><td class="src"><a href="https://current.geneontology.org/annotations/gaf/DANRE-mod.gaf.gz">https://current.geneontology.org/annotations/gaf/DANRE-mod.gaf.gz</a></td></tr>
+<tr><td>FlyBase</td><td class="src"><a href="https://current.geneontology.org/annotations/gaf/DROME-mod.gaf.gz">https://current.geneontology.org/annotations/gaf/DROME-mod.gaf.gz</a></td></tr>
+<tr><td>Xenbase (X. laevis)</td><td class="src"><a href="https://current.geneontology.org/annotations/gaf/XENLA-mod.gaf.gz">https://current.geneontology.org/annotations/gaf/XENLA-mod.gaf.gz</a></td></tr>
+<tr><td>Xenbase (X. tropicalis)</td><td class="src"><a href="https://current.geneontology.org/annotations/gaf/XENTR-mod.gaf.gz">https://current.geneontology.org/annotations/gaf/XENTR-mod.gaf.gz</a></td></tr>
+          <tr><td>GO ontology (all eight)</td><td class="src"><a href="https://current.geneontology.org/ontology/go-basic.obo">https://current.geneontology.org/ontology/go-basic.obo</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">1c · All species</div>
+    <h2>Ontologies</h2>
+    <p>Also from the Alliance release (the <span class="mono">ONTOLOGY</span> files), so term names and the term
+      hierarchy match the annotations. Every species uses GO (from the GO Consortium, section 1b; human: the Alliance copy), the Disease Ontology (DOID, <a href="https://download.alliancegenome.org/9.3.0/ONTOLOGY/DOID/ONTOLOGY_DOID_0.obo.gz">ONTOLOGY_DOID_0.obo.gz</a>) and the Sequence
+      Ontology (SO, for gene types, <a href="https://download.alliancegenome.org/9.1.0/ONTOLOGY/SO/ONTOLOGY_SO_0.obo.gz">ONTOLOGY_SO_0.obo.gz</a>).</p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Species</th><th>Phenotype terms</th><th>Anatomy terms (where genes are expressed)</th></tr></thead>
+<tbody>
+<tr><td>SGD</td><td>APO (Ascomycete phenotype)<div class="src"><a href="https://download.alliancegenome.org/9.3.0/ONTOLOGY/APO/ONTOLOGY_APO_0.obo.gz">ONTOLOGY_APO_0.obo.gz</a></div></td><td>–</td></tr>
+<tr><td>WormBase</td><td>WBPhenotype<div class="src"><a href="https://download.alliancegenome.org/9.0.0/ONTOLOGY/WBPhenotype/ONTOLOGY_WBPhenotype_0.obo.gz">ONTOLOGY_WBPhenotype_0.obo.gz</a></div></td><td>WBbt<div class="src"><a href="https://download.alliancegenome.org/8.2.0/ONTOLOGY/WBBT/ONTOLOGY_WBBT_0.obo.gz">ONTOLOGY_WBBT_0.obo.gz</a></div></td></tr>
+<tr><td>MGI</td><td>MP (Mammalian phenotype)<div class="src"><a href="https://download.alliancegenome.org/9.3.0/ONTOLOGY/MP/ONTOLOGY_MP_0.obo.gz">ONTOLOGY_MP_0.obo.gz</a></div></td><td>EMAPA<div class="src"><a href="https://download.alliancegenome.org/9.2.0/ONTOLOGY/EMAPA/ONTOLOGY_EMAPA_1.obo.gz">ONTOLOGY_EMAPA_1.obo.gz</a></div></td></tr>
+<tr><td>RGD</td><td>MP (Mammalian phenotype)<div class="src"><a href="https://download.alliancegenome.org/9.3.0/ONTOLOGY/MP/ONTOLOGY_MP_0.obo.gz">ONTOLOGY_MP_0.obo.gz</a></div></td><td>–</td></tr>
+<tr><td>ZFIN</td><td>ZFA (the anatomy entity in each phenotype statement)<div class="src"><a href="https://download.alliancegenome.org/9.1.0/ONTOLOGY/ZFA/ONTOLOGY_ZFA_1.obo.gz">ONTOLOGY_ZFA_1.obo.gz</a></div></td><td>ZFA<div class="src"><a href="https://download.alliancegenome.org/9.1.0/ONTOLOGY/ZFA/ONTOLOGY_ZFA_1.obo.gz">ONTOLOGY_ZFA_1.obo.gz</a></div></td></tr>
+<tr><td>FlyBase</td><td>FBcv phenotypic classes and FBbt anatomy<div class="src"><a href="https://download.alliancegenome.org/9.3.0/ONTOLOGY/FBCV/ONTOLOGY_FBCV_0.obo.gz">ONTOLOGY_FBCV_0.obo.gz</a><br><a href="https://download.alliancegenome.org/9.3.0/ONTOLOGY/FBBT/ONTOLOGY_FBBT_0.obo.gz">ONTOLOGY_FBBT_0.obo.gz</a></div></td><td>FBbt<div class="src"><a href="https://download.alliancegenome.org/9.3.0/ONTOLOGY/FBBT/ONTOLOGY_FBBT_0.obo.gz">ONTOLOGY_FBBT_0.obo.gz</a></div></td></tr>
+<tr><td>Xenbase (both species)</td><td>XPO<div class="src"><a href="https://download.alliancegenome.org/8.2.0/ONTOLOGY/XPO/ONTOLOGY_XPO_0.obo.gz">ONTOLOGY_XPO_0.obo.gz</a></div></td><td>XAO<div class="src"><a href="https://download.alliancegenome.org/7.4.0/ONTOLOGY/XAO/ONTOLOGY_XAO_1.obo.gz">ONTOLOGY_XAO_1.obo.gz</a></div></td></tr>
+<tr><td>Human</td><td>HP (Human Phenotype)<div class="src"><a href="https://download.alliancegenome.org/9.2.0/ONTOLOGY/HP/ONTOLOGY_HP_0.obo.gz">ONTOLOGY_HP_0.obo.gz</a></div></td><td>–</td></tr>
+</tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">1d · All species</div>
+    <h2>Alliance download URLs (release 9.3.0)</h2>
+    <p>Every Alliance file the nine pages are built from, as listed in the 9.3.0 snapshot. The version in a URL is
+      the release in which that file was last submitted; a file that hasn't changed keeps its older URL in newer
+      releases (the paralogy files, for example, date from 6.0.0).</p>
+    <div class="url-lists">
+<details open><summary>Shared by several species</summary><div class="scroll"><table class="urls"><thead><tr><th>File</th><th>Species</th><th>URL</th></tr></thead><tbody>
+<tr><td class="file">ONTOLOGY-DOID</td><td>All nine</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/ONTOLOGY/DOID/ONTOLOGY_DOID_0.obo.gz">https://download.alliancegenome.org/9.3.0/ONTOLOGY/DOID/ONTOLOGY_DOID_0.obo.gz</a></td></tr>
+<tr><td class="file">ONTOLOGY-MP</td><td>MGI, RGD</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/ONTOLOGY/MP/ONTOLOGY_MP_0.obo.gz">https://download.alliancegenome.org/9.3.0/ONTOLOGY/MP/ONTOLOGY_MP_0.obo.gz</a></td></tr>
+<tr><td class="file">ONTOLOGY-SO</td><td>All nine</td><td class="src"><a href="https://download.alliancegenome.org/9.1.0/ONTOLOGY/SO/ONTOLOGY_SO_0.obo.gz">https://download.alliancegenome.org/9.1.0/ONTOLOGY/SO/ONTOLOGY_SO_0.obo.gz</a></td></tr>
+<tr><td class="file">ONTOLOGY-XAO</td><td>X. laevis, X. trop.</td><td class="src"><a href="https://download.alliancegenome.org/7.4.0/ONTOLOGY/XAO/ONTOLOGY_XAO_1.obo.gz">https://download.alliancegenome.org/7.4.0/ONTOLOGY/XAO/ONTOLOGY_XAO_1.obo.gz</a></td></tr>
+<tr><td class="file">ONTOLOGY-XPO</td><td>X. laevis, X. trop.</td><td class="src"><a href="https://download.alliancegenome.org/8.2.0/ONTOLOGY/XPO/ONTOLOGY_XPO_0.obo.gz">https://download.alliancegenome.org/8.2.0/ONTOLOGY/XPO/ONTOLOGY_XPO_0.obo.gz</a></td></tr>
+<tr><td class="file">ORTHOLOGY-ALLIANCE</td><td>All nine</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/ORTHOLOGY-ALLIANCE/COMBINED/ORTHOLOGY-ALLIANCE_COMBINED_13.tsv.gz">https://download.alliancegenome.org/9.0.0/ORTHOLOGY-ALLIANCE/COMBINED/ORTHOLOGY-ALLIANCE_COMBINED_13.tsv.gz</a></td></tr>
+</tbody></table></div></details>
+<details><summary>SGD (Saccharomyces cerevisiae) · 10 files</summary><div class="scroll"><table class="urls"><thead><tr><th>File</th><th>URL</th></tr></thead><tbody>
+<tr><td class="file">BGI</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/BGI/SGD/1.0.2.5_BGI_SGD_0.json.gz">https://download.alliancegenome.org/9.2.0/BGI/SGD/1.0.2.5_BGI_SGD_0.json.gz</a></td></tr>
+<tr><td class="file">DISEASE-ALLIANCE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/DISEASE-ALLIANCE/SGD/DISEASE-ALLIANCE_SGD_13.tsv.gz">https://download.alliancegenome.org/9.0.0/DISEASE-ALLIANCE/SGD/DISEASE-ALLIANCE_SGD_13.tsv.gz</a></td></tr>
+<tr><td class="file">EXPRESSION-ALLIANCE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/EXPRESSION-ALLIANCE/SGD/EXPRESSION-ALLIANCE_SGD_1.tsv.gz">https://download.alliancegenome.org/9.0.0/EXPRESSION-ALLIANCE/SGD/EXPRESSION-ALLIANCE_SGD_1.tsv.gz</a></td></tr>
+<tr><td class="file">GENE-DESCRIPTION-TSV</td><td class="src"><a href="https://download.alliancegenome.org/9.1.0/GENE-DESCRIPTION-TSV/SGD/GENE-DESCRIPTION-TSV_SGD_16.tsv.gz">https://download.alliancegenome.org/9.1.0/GENE-DESCRIPTION-TSV/SGD/GENE-DESCRIPTION-TSV_SGD_16.tsv.gz</a></td></tr>
+<tr><td class="file">INTERACTION-GEN</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/INTERACTION-GEN/SGD/INTERACTION-GEN_SGD_0.tsv.gz">https://download.alliancegenome.org/9.2.0/INTERACTION-GEN/SGD/INTERACTION-GEN_SGD_0.tsv.gz</a></td></tr>
+<tr><td class="file">INTERACTION-MOL</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/INTERACTION-MOL/SGD/INTERACTION-MOL_SGD_0.tsv.gz">https://download.alliancegenome.org/9.2.0/INTERACTION-MOL/SGD/INTERACTION-MOL_SGD_0.tsv.gz</a></td></tr>
+<tr><td class="file">ONTOLOGY-APO</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/ONTOLOGY/APO/ONTOLOGY_APO_0.obo.gz">https://download.alliancegenome.org/9.3.0/ONTOLOGY/APO/ONTOLOGY_APO_0.obo.gz</a></td></tr>
+<tr><td class="file">PARALOGY</td><td class="src"><a href="https://download.alliancegenome.org/6.0.0/PARALOGY/SGD/1.0.2.3_PARALOGY_SGD_6.json.gz">https://download.alliancegenome.org/6.0.0/PARALOGY/SGD/1.0.2.3_PARALOGY_SGD_6.json.gz</a></td></tr>
+<tr><td class="file">PHENOTYPE</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/PHENOTYPE/SGD/1.0.2.5_PHENOTYPE_SGD_0.json.gz">https://download.alliancegenome.org/9.2.0/PHENOTYPE/SGD/1.0.2.5_PHENOTYPE_SGD_0.json.gz</a></td></tr>
+<tr><td class="file">VARIANT-ALLELE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/VARIANT-ALLELE/NCBITaxon559292/VARIANT-ALLELE_NCBITaxon559292_13.tsv.gz">https://download.alliancegenome.org/9.0.0/VARIANT-ALLELE/NCBITaxon559292/VARIANT-ALLELE_NCBITaxon559292_13.tsv.gz</a></td></tr>
+</tbody></table></div></details>
+<details><summary>WormBase (Caenorhabditis elegans) · 12 files</summary><div class="scroll"><table class="urls"><thead><tr><th>File</th><th>URL</th></tr></thead><tbody>
+<tr><td class="file">BGI</td><td class="src"><a href="https://download.alliancegenome.org/8.3.0/BGI/WB/1.0.2.5_BGI_WB_4.json.gz">https://download.alliancegenome.org/8.3.0/BGI/WB/1.0.2.5_BGI_WB_4.json.gz</a></td></tr>
+<tr><td class="file">DISEASE-ALLIANCE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/DISEASE-ALLIANCE/WB/DISEASE-ALLIANCE_WB_13.tsv.gz">https://download.alliancegenome.org/9.0.0/DISEASE-ALLIANCE/WB/DISEASE-ALLIANCE_WB_13.tsv.gz</a></td></tr>
+<tr><td class="file">EXPRESSION-ALLIANCE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/EXPRESSION-ALLIANCE/WB/EXPRESSION-ALLIANCE_WB_1.tsv.gz">https://download.alliancegenome.org/9.0.0/EXPRESSION-ALLIANCE/WB/EXPRESSION-ALLIANCE_WB_1.tsv.gz</a></td></tr>
+<tr><td class="file">GENE-DESCRIPTION-TSV</td><td class="src"><a href="https://download.alliancegenome.org/9.1.0/GENE-DESCRIPTION-TSV/WB/GENE-DESCRIPTION-TSV_WB_16.tsv.gz">https://download.alliancegenome.org/9.1.0/GENE-DESCRIPTION-TSV/WB/GENE-DESCRIPTION-TSV_WB_16.tsv.gz</a></td></tr>
+<tr><td class="file">GFF</td><td class="src"><a href="https://download.alliancegenome.org/8.3.0/GFF/WB/GFF_WB_4.gff.gz">https://download.alliancegenome.org/8.3.0/GFF/WB/GFF_WB_4.gff.gz</a></td></tr>
+<tr><td class="file">INTERACTION-GEN</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/INTERACTION-GEN/WB/INTERACTION-GEN_WB_0.tsv.gz">https://download.alliancegenome.org/9.2.0/INTERACTION-GEN/WB/INTERACTION-GEN_WB_0.tsv.gz</a></td></tr>
+<tr><td class="file">INTERACTION-MOL</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/INTERACTION-MOL/WB/INTERACTION-MOL_WB_0.tsv.gz">https://download.alliancegenome.org/9.2.0/INTERACTION-MOL/WB/INTERACTION-MOL_WB_0.tsv.gz</a></td></tr>
+<tr><td class="file">ONTOLOGY-WBBT</td><td class="src"><a href="https://download.alliancegenome.org/8.2.0/ONTOLOGY/WBBT/ONTOLOGY_WBBT_0.obo.gz">https://download.alliancegenome.org/8.2.0/ONTOLOGY/WBBT/ONTOLOGY_WBBT_0.obo.gz</a></td></tr>
+<tr><td class="file">ONTOLOGY-WBPhenotype</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/ONTOLOGY/WBPhenotype/ONTOLOGY_WBPhenotype_0.obo.gz">https://download.alliancegenome.org/9.0.0/ONTOLOGY/WBPhenotype/ONTOLOGY_WBPhenotype_0.obo.gz</a></td></tr>
+<tr><td class="file">PARALOGY</td><td class="src"><a href="https://download.alliancegenome.org/6.0.0/PARALOGY/WB/1.0.2.3_PARALOGY_WB_6.json.gz">https://download.alliancegenome.org/6.0.0/PARALOGY/WB/1.0.2.3_PARALOGY_WB_6.json.gz</a></td></tr>
+<tr><td class="file">PHENOTYPE</td><td class="src"><a href="https://download.alliancegenome.org/8.3.0/PHENOTYPE/WB/1.0.2.5_PHENOTYPE_WB_2.json.gz">https://download.alliancegenome.org/8.3.0/PHENOTYPE/WB/1.0.2.5_PHENOTYPE_WB_2.json.gz</a></td></tr>
+<tr><td class="file">VARIANT-ALLELE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/VARIANT-ALLELE/NCBITaxon6239/VARIANT-ALLELE_NCBITaxon6239_13.tsv.gz">https://download.alliancegenome.org/9.0.0/VARIANT-ALLELE/NCBITaxon6239/VARIANT-ALLELE_NCBITaxon6239_13.tsv.gz</a></td></tr>
+</tbody></table></div></details>
+<details><summary>MGI (Mus musculus) · 10 files</summary><div class="scroll"><table class="urls"><thead><tr><th>File</th><th>URL</th></tr></thead><tbody>
+<tr><td class="file">BGI</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/BGI/MGI/1.0.2.5_BGI_MGI_0.json.gz">https://download.alliancegenome.org/9.0.0/BGI/MGI/1.0.2.5_BGI_MGI_0.json.gz</a></td></tr>
+<tr><td class="file">DISEASE-ALLIANCE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/DISEASE-ALLIANCE/MGI/DISEASE-ALLIANCE_MGI_13.tsv.gz">https://download.alliancegenome.org/9.0.0/DISEASE-ALLIANCE/MGI/DISEASE-ALLIANCE_MGI_13.tsv.gz</a></td></tr>
+<tr><td class="file">EXPRESSION-ALLIANCE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/EXPRESSION-ALLIANCE/MGI/EXPRESSION-ALLIANCE_MGI_1.tsv.gz">https://download.alliancegenome.org/9.0.0/EXPRESSION-ALLIANCE/MGI/EXPRESSION-ALLIANCE_MGI_1.tsv.gz</a></td></tr>
+<tr><td class="file">GENE-DESCRIPTION-TSV</td><td class="src"><a href="https://download.alliancegenome.org/9.1.0/GENE-DESCRIPTION-TSV/MGI/GENE-DESCRIPTION-TSV_MGI_16.tsv.gz">https://download.alliancegenome.org/9.1.0/GENE-DESCRIPTION-TSV/MGI/GENE-DESCRIPTION-TSV_MGI_16.tsv.gz</a></td></tr>
+<tr><td class="file">INTERACTION-GEN</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/INTERACTION-GEN/MGI/INTERACTION-GEN_MGI_0.tsv.gz">https://download.alliancegenome.org/9.2.0/INTERACTION-GEN/MGI/INTERACTION-GEN_MGI_0.tsv.gz</a></td></tr>
+<tr><td class="file">INTERACTION-MOL</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/INTERACTION-MOL/MGI/INTERACTION-MOL_MGI_0.tsv.gz">https://download.alliancegenome.org/9.2.0/INTERACTION-MOL/MGI/INTERACTION-MOL_MGI_0.tsv.gz</a></td></tr>
+<tr><td class="file">ONTOLOGY-EMAPA</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/ONTOLOGY/EMAPA/ONTOLOGY_EMAPA_1.obo.gz">https://download.alliancegenome.org/9.2.0/ONTOLOGY/EMAPA/ONTOLOGY_EMAPA_1.obo.gz</a></td></tr>
+<tr><td class="file">PARALOGY</td><td class="src"><a href="https://download.alliancegenome.org/6.0.0/PARALOGY/MGI/1.0.2.3_PARALOGY_MGI_6.json.gz">https://download.alliancegenome.org/6.0.0/PARALOGY/MGI/1.0.2.3_PARALOGY_MGI_6.json.gz</a></td></tr>
+<tr><td class="file">PHENOTYPE</td><td class="src"><a href="https://download.alliancegenome.org/9.1.0/PHENOTYPE/MGI/1.0.2.5_PHENOTYPE_MGI_0.json.gz">https://download.alliancegenome.org/9.1.0/PHENOTYPE/MGI/1.0.2.5_PHENOTYPE_MGI_0.json.gz</a></td></tr>
+<tr><td class="file">VARIANT-ALLELE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/VARIANT-ALLELE/NCBITaxon10090/VARIANT-ALLELE_NCBITaxon10090_13.tsv.gz">https://download.alliancegenome.org/9.0.0/VARIANT-ALLELE/NCBITaxon10090/VARIANT-ALLELE_NCBITaxon10090_13.tsv.gz</a></td></tr>
+</tbody></table></div></details>
+<details><summary>RGD (Rattus norvegicus) · 9 files</summary><div class="scroll"><table class="urls"><thead><tr><th>File</th><th>URL</th></tr></thead><tbody>
+<tr><td class="file">BGI</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/BGI/RGD/1.0.2.5_BGI_RGD_0.json.gz">https://download.alliancegenome.org/9.0.0/BGI/RGD/1.0.2.5_BGI_RGD_0.json.gz</a></td></tr>
+<tr><td class="file">DISEASE-ALLIANCE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/DISEASE-ALLIANCE/RGD/DISEASE-ALLIANCE_RGD_13.tsv.gz">https://download.alliancegenome.org/9.0.0/DISEASE-ALLIANCE/RGD/DISEASE-ALLIANCE_RGD_13.tsv.gz</a></td></tr>
+<tr><td class="file">EXPRESSION-ALLIANCE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/EXPRESSION-ALLIANCE/RGD/EXPRESSION-ALLIANCE_RGD_1.tsv.gz">https://download.alliancegenome.org/9.0.0/EXPRESSION-ALLIANCE/RGD/EXPRESSION-ALLIANCE_RGD_1.tsv.gz</a></td></tr>
+<tr><td class="file">GENE-DESCRIPTION-TSV</td><td class="src"><a href="https://download.alliancegenome.org/9.1.0/GENE-DESCRIPTION-TSV/RGD/GENE-DESCRIPTION-TSV_RGD_16.tsv.gz">https://download.alliancegenome.org/9.1.0/GENE-DESCRIPTION-TSV/RGD/GENE-DESCRIPTION-TSV_RGD_16.tsv.gz</a></td></tr>
+<tr><td class="file">INTERACTION-GEN</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/INTERACTION-GEN/RGD/INTERACTION-GEN_RGD_0.tsv.gz">https://download.alliancegenome.org/9.2.0/INTERACTION-GEN/RGD/INTERACTION-GEN_RGD_0.tsv.gz</a></td></tr>
+<tr><td class="file">INTERACTION-MOL</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/INTERACTION-MOL/RGD/INTERACTION-MOL_RGD_0.tsv.gz">https://download.alliancegenome.org/9.2.0/INTERACTION-MOL/RGD/INTERACTION-MOL_RGD_0.tsv.gz</a></td></tr>
+<tr><td class="file">PARALOGY</td><td class="src"><a href="https://download.alliancegenome.org/6.0.0/PARALOGY/RGD/1.0.2.3_PARALOGY_RGD_6.json.gz">https://download.alliancegenome.org/6.0.0/PARALOGY/RGD/1.0.2.3_PARALOGY_RGD_6.json.gz</a></td></tr>
+<tr><td class="file">PHENOTYPE</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/PHENOTYPE/RGD/1.0.2.5_PHENOTYPE_RGD_0.json.gz">https://download.alliancegenome.org/9.2.0/PHENOTYPE/RGD/1.0.2.5_PHENOTYPE_RGD_0.json.gz</a></td></tr>
+<tr><td class="file">VARIANT-ALLELE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/VARIANT-ALLELE/NCBITaxon10116/VARIANT-ALLELE_NCBITaxon10116_13.tsv.gz">https://download.alliancegenome.org/9.0.0/VARIANT-ALLELE/NCBITaxon10116/VARIANT-ALLELE_NCBITaxon10116_13.tsv.gz</a></td></tr>
+</tbody></table></div></details>
+<details><summary>ZFIN (Danio rerio) · 10 files</summary><div class="scroll"><table class="urls"><thead><tr><th>File</th><th>URL</th></tr></thead><tbody>
+<tr><td class="file">BGI</td><td class="src"><a href="https://download.alliancegenome.org/9.1.0/BGI/ZFIN/1.0.2.5_BGI_ZFIN_3.json.gz">https://download.alliancegenome.org/9.1.0/BGI/ZFIN/1.0.2.5_BGI_ZFIN_3.json.gz</a></td></tr>
+<tr><td class="file">DISEASE-ALLIANCE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/DISEASE-ALLIANCE/ZFIN/DISEASE-ALLIANCE_ZFIN_13.tsv.gz">https://download.alliancegenome.org/9.0.0/DISEASE-ALLIANCE/ZFIN/DISEASE-ALLIANCE_ZFIN_13.tsv.gz</a></td></tr>
+<tr><td class="file">EXPRESSION-ALLIANCE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/EXPRESSION-ALLIANCE/ZFIN/EXPRESSION-ALLIANCE_ZFIN_1.tsv.gz">https://download.alliancegenome.org/9.0.0/EXPRESSION-ALLIANCE/ZFIN/EXPRESSION-ALLIANCE_ZFIN_1.tsv.gz</a></td></tr>
+<tr><td class="file">GENE-DESCRIPTION-TSV</td><td class="src"><a href="https://download.alliancegenome.org/9.1.0/GENE-DESCRIPTION-TSV/ZFIN/GENE-DESCRIPTION-TSV_ZFIN_16.tsv.gz">https://download.alliancegenome.org/9.1.0/GENE-DESCRIPTION-TSV/ZFIN/GENE-DESCRIPTION-TSV_ZFIN_16.tsv.gz</a></td></tr>
+<tr><td class="file">INTERACTION-GEN</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/INTERACTION-GEN/ZFIN/INTERACTION-GEN_ZFIN_0.tsv.gz">https://download.alliancegenome.org/9.2.0/INTERACTION-GEN/ZFIN/INTERACTION-GEN_ZFIN_0.tsv.gz</a></td></tr>
+<tr><td class="file">INTERACTION-MOL</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/INTERACTION-MOL/ZFIN/INTERACTION-MOL_ZFIN_0.tsv.gz">https://download.alliancegenome.org/9.2.0/INTERACTION-MOL/ZFIN/INTERACTION-MOL_ZFIN_0.tsv.gz</a></td></tr>
+<tr><td class="file">ONTOLOGY-ZFA</td><td class="src"><a href="https://download.alliancegenome.org/9.1.0/ONTOLOGY/ZFA/ONTOLOGY_ZFA_1.obo.gz">https://download.alliancegenome.org/9.1.0/ONTOLOGY/ZFA/ONTOLOGY_ZFA_1.obo.gz</a></td></tr>
+<tr><td class="file">PARALOGY</td><td class="src"><a href="https://download.alliancegenome.org/6.0.0/PARALOGY/ZFIN/1.0.2.3_PARALOGY_ZFIN_6.json.gz">https://download.alliancegenome.org/6.0.0/PARALOGY/ZFIN/1.0.2.3_PARALOGY_ZFIN_6.json.gz</a></td></tr>
+<tr><td class="file">PHENOTYPE</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/PHENOTYPE/ZFIN/1.0.2.5_PHENOTYPE_ZFIN_1.json.gz">https://download.alliancegenome.org/9.2.0/PHENOTYPE/ZFIN/1.0.2.5_PHENOTYPE_ZFIN_1.json.gz</a></td></tr>
+<tr><td class="file">VARIANT-ALLELE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/VARIANT-ALLELE/NCBITaxon7955/VARIANT-ALLELE_NCBITaxon7955_13.tsv.gz">https://download.alliancegenome.org/9.0.0/VARIANT-ALLELE/NCBITaxon7955/VARIANT-ALLELE_NCBITaxon7955_13.tsv.gz</a></td></tr>
+</tbody></table></div></details>
+<details><summary>FlyBase (Drosophila melanogaster) · 11 files</summary><div class="scroll"><table class="urls"><thead><tr><th>File</th><th>URL</th></tr></thead><tbody>
+<tr><td class="file">BGI</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/BGI/FB/1.0.2.5_BGI_FB_0.json.gz">https://download.alliancegenome.org/9.0.0/BGI/FB/1.0.2.5_BGI_FB_0.json.gz</a></td></tr>
+<tr><td class="file">DISEASE-ALLIANCE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/DISEASE-ALLIANCE/FB/DISEASE-ALLIANCE_FB_13.tsv.gz">https://download.alliancegenome.org/9.0.0/DISEASE-ALLIANCE/FB/DISEASE-ALLIANCE_FB_13.tsv.gz</a></td></tr>
+<tr><td class="file">EXPRESSION-ALLIANCE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/EXPRESSION-ALLIANCE/FB/EXPRESSION-ALLIANCE_FB_1.tsv.gz">https://download.alliancegenome.org/9.0.0/EXPRESSION-ALLIANCE/FB/EXPRESSION-ALLIANCE_FB_1.tsv.gz</a></td></tr>
+<tr><td class="file">GENE-DESCRIPTION-TSV</td><td class="src"><a href="https://download.alliancegenome.org/9.1.0/GENE-DESCRIPTION-TSV/FB/GENE-DESCRIPTION-TSV_FB_16.tsv.gz">https://download.alliancegenome.org/9.1.0/GENE-DESCRIPTION-TSV/FB/GENE-DESCRIPTION-TSV_FB_16.tsv.gz</a></td></tr>
+<tr><td class="file">INTERACTION-GEN</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/INTERACTION-GEN/FB/INTERACTION-GEN_FB_0.tsv.gz">https://download.alliancegenome.org/9.2.0/INTERACTION-GEN/FB/INTERACTION-GEN_FB_0.tsv.gz</a></td></tr>
+<tr><td class="file">INTERACTION-MOL</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/INTERACTION-MOL/FB/INTERACTION-MOL_FB_0.tsv.gz">https://download.alliancegenome.org/9.2.0/INTERACTION-MOL/FB/INTERACTION-MOL_FB_0.tsv.gz</a></td></tr>
+<tr><td class="file">ONTOLOGY-FBBT</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/ONTOLOGY/FBBT/ONTOLOGY_FBBT_0.obo.gz">https://download.alliancegenome.org/9.3.0/ONTOLOGY/FBBT/ONTOLOGY_FBBT_0.obo.gz</a></td></tr>
+<tr><td class="file">ONTOLOGY-FBCV</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/ONTOLOGY/FBCV/ONTOLOGY_FBCV_0.obo.gz">https://download.alliancegenome.org/9.3.0/ONTOLOGY/FBCV/ONTOLOGY_FBCV_0.obo.gz</a></td></tr>
+<tr><td class="file">PARALOGY</td><td class="src"><a href="https://download.alliancegenome.org/6.0.0/PARALOGY/FB/1.0.2.3_PARALOGY_FB_15.json.gz">https://download.alliancegenome.org/6.0.0/PARALOGY/FB/1.0.2.3_PARALOGY_FB_15.json.gz</a></td></tr>
+<tr><td class="file">PHENOTYPE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/PHENOTYPE/FB/1.0.2.5_PHENOTYPE_FB_0.json.gz">https://download.alliancegenome.org/9.0.0/PHENOTYPE/FB/1.0.2.5_PHENOTYPE_FB_0.json.gz</a></td></tr>
+<tr><td class="file">VARIANT-ALLELE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/VARIANT-ALLELE/NCBITaxon7227/VARIANT-ALLELE_NCBITaxon7227_13.tsv.gz">https://download.alliancegenome.org/9.0.0/VARIANT-ALLELE/NCBITaxon7227/VARIANT-ALLELE_NCBITaxon7227_13.tsv.gz</a></td></tr>
+</tbody></table></div></details>
+<details><summary>Xenbase (Xenopus laevis) · 8 files</summary><div class="scroll"><table class="urls"><thead><tr><th>File</th><th>URL</th></tr></thead><tbody>
+<tr><td class="file">BGI</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/BGI/XBXL/1.0.2.5_BGI_XBXL_0.json.gz">https://download.alliancegenome.org/9.0.0/BGI/XBXL/1.0.2.5_BGI_XBXL_0.json.gz</a></td></tr>
+<tr><td class="file">DISEASE-ALLIANCE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/DISEASE-ALLIANCE/XBXL/DISEASE-ALLIANCE_XBXL_13.tsv.gz">https://download.alliancegenome.org/9.0.0/DISEASE-ALLIANCE/XBXL/DISEASE-ALLIANCE_XBXL_13.tsv.gz</a></td></tr>
+<tr><td class="file">EXPRESSION-ALLIANCE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/EXPRESSION-ALLIANCE/XBXL/EXPRESSION-ALLIANCE_XBXL_1.tsv.gz">https://download.alliancegenome.org/9.0.0/EXPRESSION-ALLIANCE/XBXL/EXPRESSION-ALLIANCE_XBXL_1.tsv.gz</a></td></tr>
+<tr><td class="file">GENE-DESCRIPTION-TSV</td><td class="src"><a href="https://download.alliancegenome.org/9.1.0/GENE-DESCRIPTION-TSV/XBXL/GENE-DESCRIPTION-TSV_XBXL_16.tsv.gz">https://download.alliancegenome.org/9.1.0/GENE-DESCRIPTION-TSV/XBXL/GENE-DESCRIPTION-TSV_XBXL_16.tsv.gz</a></td></tr>
+<tr><td class="file">INTERACTION-GEN</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/INTERACTION-GEN/XBXL/INTERACTION-GEN_XBXL_0.tsv.gz">https://download.alliancegenome.org/9.2.0/INTERACTION-GEN/XBXL/INTERACTION-GEN_XBXL_0.tsv.gz</a></td></tr>
+<tr><td class="file">INTERACTION-MOL</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/INTERACTION-MOL/XBXL/INTERACTION-MOL_XBXL_0.tsv.gz">https://download.alliancegenome.org/9.2.0/INTERACTION-MOL/XBXL/INTERACTION-MOL_XBXL_0.tsv.gz</a></td></tr>
+<tr><td class="file">PHENOTYPE</td><td class="src"><a href="https://download.alliancegenome.org/8.2.0/PHENOTYPE/XBXL/1.0.2.5_PHENOTYPE_XBXL_0.json.gz">https://download.alliancegenome.org/8.2.0/PHENOTYPE/XBXL/1.0.2.5_PHENOTYPE_XBXL_0.json.gz</a></td></tr>
+<tr><td class="file">VARIANT-ALLELE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/VARIANT-ALLELE/NCBITaxon8355/VARIANT-ALLELE_NCBITaxon8355_13.tsv.gz">https://download.alliancegenome.org/9.0.0/VARIANT-ALLELE/NCBITaxon8355/VARIANT-ALLELE_NCBITaxon8355_13.tsv.gz</a></td></tr>
+</tbody></table></div></details>
+<details><summary>Xenbase (Xenopus tropicalis) · 8 files</summary><div class="scroll"><table class="urls"><thead><tr><th>File</th><th>URL</th></tr></thead><tbody>
+<tr><td class="file">BGI</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/BGI/XBXT/1.0.2.5_BGI_XBXT_0.json.gz">https://download.alliancegenome.org/9.0.0/BGI/XBXT/1.0.2.5_BGI_XBXT_0.json.gz</a></td></tr>
+<tr><td class="file">DISEASE-ALLIANCE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/DISEASE-ALLIANCE/XBXT/DISEASE-ALLIANCE_XBXT_13.tsv.gz">https://download.alliancegenome.org/9.0.0/DISEASE-ALLIANCE/XBXT/DISEASE-ALLIANCE_XBXT_13.tsv.gz</a></td></tr>
+<tr><td class="file">EXPRESSION-ALLIANCE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/EXPRESSION-ALLIANCE/XBXT/EXPRESSION-ALLIANCE_XBXT_1.tsv.gz">https://download.alliancegenome.org/9.0.0/EXPRESSION-ALLIANCE/XBXT/EXPRESSION-ALLIANCE_XBXT_1.tsv.gz</a></td></tr>
+<tr><td class="file">GENE-DESCRIPTION-TSV</td><td class="src"><a href="https://download.alliancegenome.org/9.1.0/GENE-DESCRIPTION-TSV/XBXT/GENE-DESCRIPTION-TSV_XBXT_16.tsv.gz">https://download.alliancegenome.org/9.1.0/GENE-DESCRIPTION-TSV/XBXT/GENE-DESCRIPTION-TSV_XBXT_16.tsv.gz</a></td></tr>
+<tr><td class="file">INTERACTION-MOL</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/INTERACTION-MOL/XBXT/INTERACTION-MOL_XBXT_0.tsv.gz">https://download.alliancegenome.org/9.2.0/INTERACTION-MOL/XBXT/INTERACTION-MOL_XBXT_0.tsv.gz</a></td></tr>
+<tr><td class="file">PARALOGY</td><td class="src"><a href="https://download.alliancegenome.org/6.0.0/PARALOGY/XBXT/1.0.2.3_PARALOGY_XBXT_6.json.gz">https://download.alliancegenome.org/6.0.0/PARALOGY/XBXT/1.0.2.3_PARALOGY_XBXT_6.json.gz</a></td></tr>
+<tr><td class="file">PHENOTYPE</td><td class="src"><a href="https://download.alliancegenome.org/8.2.0/PHENOTYPE/XBXT/1.0.2.5_PHENOTYPE_XBXT_0.json.gz">https://download.alliancegenome.org/8.2.0/PHENOTYPE/XBXT/1.0.2.5_PHENOTYPE_XBXT_0.json.gz</a></td></tr>
+<tr><td class="file">VARIANT-ALLELE</td><td class="src"><a href="https://download.alliancegenome.org/8.1.0/VARIANT-ALLELE/NCBITaxon8364/VARIANT-ALLELE_NCBITaxon8364_0.tsv.gz">https://download.alliancegenome.org/8.1.0/VARIANT-ALLELE/NCBITaxon8364/VARIANT-ALLELE_NCBITaxon8364_0.tsv.gz</a></td></tr>
+</tbody></table></div></details>
+<details><summary>Human (Homo sapiens) · 11 files</summary><div class="scroll"><table class="urls"><thead><tr><th>File</th><th>URL</th></tr></thead><tbody>
+<tr><td class="file">BGI</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/BGI/HUMAN/1.0.2.5_BGI_HUMAN_0.json.gz">https://download.alliancegenome.org/9.0.0/BGI/HUMAN/1.0.2.5_BGI_HUMAN_0.json.gz</a></td></tr>
+<tr><td class="file">DISEASE-ALLIANCE</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/DISEASE-ALLIANCE/HUMAN/DISEASE-ALLIANCE_HUMAN_13.tsv.gz">https://download.alliancegenome.org/9.0.0/DISEASE-ALLIANCE/HUMAN/DISEASE-ALLIANCE_HUMAN_13.tsv.gz</a></td></tr>
+<tr><td class="file">GAF</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/GAF/HUMAN/GAF_HUMAN_0.gaf.gz">https://download.alliancegenome.org/9.2.0/GAF/HUMAN/GAF_HUMAN_0.gaf.gz</a></td></tr>
+<tr><td class="file">GENE-DESCRIPTION-TSV</td><td class="src"><a href="https://download.alliancegenome.org/9.1.0/GENE-DESCRIPTION-TSV/HUMAN/GENE-DESCRIPTION-TSV_HUMAN_16.tsv.gz">https://download.alliancegenome.org/9.1.0/GENE-DESCRIPTION-TSV/HUMAN/GENE-DESCRIPTION-TSV_HUMAN_16.tsv.gz</a></td></tr>
+<tr><td class="file">INTERACTION-GEN</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/INTERACTION-GEN/HUMAN/INTERACTION-GEN_HUMAN_0.tsv.gz">https://download.alliancegenome.org/9.2.0/INTERACTION-GEN/HUMAN/INTERACTION-GEN_HUMAN_0.tsv.gz</a></td></tr>
+<tr><td class="file">INTERACTION-MOL</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/INTERACTION-MOL/HUMAN/INTERACTION-MOL_HUMAN_0.tsv.gz">https://download.alliancegenome.org/9.2.0/INTERACTION-MOL/HUMAN/INTERACTION-MOL_HUMAN_0.tsv.gz</a></td></tr>
+<tr><td class="file">ONTOLOGY-GO</td><td class="src"><a href="https://download.alliancegenome.org/9.1.0/ONTOLOGY/GO/ONTOLOGY_GO_2.obo.gz">https://download.alliancegenome.org/9.1.0/ONTOLOGY/GO/ONTOLOGY_GO_2.obo.gz</a></td></tr>
+<tr><td class="file">ONTOLOGY-HP</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/ONTOLOGY/HP/ONTOLOGY_HP_0.obo.gz">https://download.alliancegenome.org/9.2.0/ONTOLOGY/HP/ONTOLOGY_HP_0.obo.gz</a></td></tr>
+<tr><td class="file">PARALOGY</td><td class="src"><a href="https://download.alliancegenome.org/6.0.0/PARALOGY/HUMAN/1.0.2.3_PARALOGY_HUMAN_6.json.gz">https://download.alliancegenome.org/6.0.0/PARALOGY/HUMAN/1.0.2.3_PARALOGY_HUMAN_6.json.gz</a></td></tr>
+<tr><td class="file">PHENOTYPE</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/PHENOTYPE/HUMAN/1.0.2.5_PHENOTYPE_HUMAN_0.json.gz">https://download.alliancegenome.org/9.2.0/PHENOTYPE/HUMAN/1.0.2.5_PHENOTYPE_HUMAN_0.json.gz</a></td></tr>
+<tr><td class="file">VARIANT-ALLELE</td><td class="src"><a href="https://download.alliancegenome.org/4.0.0/VARIANT-ALLELE/NCBITaxon9606/VARIANT-ALLELE_NCBITaxon9606_5.tsv.gz">https://download.alliancegenome.org/4.0.0/VARIANT-ALLELE/NCBITaxon9606/VARIANT-ALLELE_NCBITaxon9606_5.tsv.gz</a></td></tr>
+</tbody></table></div></details>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">2 · SGD and WormBase only</div>
+    <h2>Files the MODs add themselves</h2>
+    <p>These fill gaps in the Alliance files. Each is a file the MOD (or NCBI or EBI) already publishes; the
+      explorer downloads it again only when it has changed.</p>
+
+    <div class="mods">
+      <div class="mod">
+        <h3>SGD: SGD download files</h3>
+        <p class="note">From SGD's public download area, <a href="https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/">https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/</a>, which SGD updates weekly.</p>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Data</th><th>Used for</th><th>File</th></tr></thead>
+            <tbody>
+              <tr><td>Transcriptional regulation</td><td>Regulator enrichment, regulator targets, network edges</td><td class="src"><a href="https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/literature/regulation.tab">https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/literature/regulation.tab</a></td></tr>
+              <tr><td>Macromolecular complexes</td><td>Enrichment, start from a complex, network edges</td><td class="src"><a href="https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/literature/molecularComplexes.tab">https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/literature/molecularComplexes.tab</a></td></tr>
+              <tr><td>Pathways (YeastPathways)</td><td>Enrichment, start from a pathway, network edges</td><td class="src"><a href="https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/literature/biochemical_pathways.tab">https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/literature/biochemical_pathways.tab</a></td></tr>
+              <tr><td>Protein domains (InterPro)</td><td>Enrichment, start from a domain, network edges</td><td class="src"><a href="https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/calculated_protein_info/domains/domains.tab">https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/calculated_protein_info/domains/domains.tab</a></td></tr>
+              <tr><td>GO slim</td><td>Column, start from a GO slim term</td><td class="src"><a href="https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/literature/go_slim_mapping.tab">https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/literature/go_slim_mapping.tab</a></td></tr>
+              <tr><td>Chemicals in mutant phenotypes</td><td>Column, start from a chemical</td><td class="src"><a href="https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/literature/phenotype_data.tab">https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/literature/phenotype_data.tab</a></td></tr>
+              <tr><td>Post-translational modifications</td><td>Annotation download</td><td class="src"><a href="https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/literature/posttranslational_modifications.tab">https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/literature/posttranslational_modifications.tab</a></td></tr>
+              <tr><td>Gene literature</td><td>Start from a paper, co-cited paper edges</td><td class="src"><a href="https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/literature/gene_literature.tab">https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/literature/gene_literature.tab</a></td></tr>
+              <tr><td>Functional complementation</td><td>Annotation download</td><td class="src"><a href="https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/literature/functional_complementation.tab">https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/literature/functional_complementation.tab</a></td></tr>
+              <tr><td>Protein properties</td><td>Columns</td><td class="src"><a href="https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/calculated_protein_info/protein_properties.tab">https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/calculated_protein_info/protein_properties.tab</a></td></tr>
+              <tr><td>Feature status (Verified, Uncharacterized, Dubious)</td><td>Column</td><td class="src"><a href="https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/chromosomal_feature/SGD_features.tab">https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/chromosomal_feature/SGD_features.tab</a></td></tr>
+              <tr><td>RefSeq transcript IDs</td><td>Look up genes by RefSeq ID</td><td class="src">NCBI RefSeq genome annotation (R64): <a href="https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/146/045/GCF_000146045.2_R64/GCF_000146045.2_R64_genomic.gff.gz">https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/146/045/GCF_000146045.2_R64/GCF_000146045.2_R64_genomic.gff.gz</a></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="mod">
+        <h3>WormBase</h3>
+        <p class="note">WS298 was WormBase's last release: these WormBase files will not change again. New WormBase
+          data goes to the Alliance, and each field can move to the Alliance's data as it arrives there.</p>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Data</th><th>Used for</th><th>Source</th></tr></thead>
+            <tbody>
+              <tr><td>SimpleMine fields (transcripts, operons, TreeFam, RNAi clones, genetic map positions,
+                transcription factors, RNAi and allele phenotypes, expression pattern, expression clusters,
+                references…)</td><td>The "WormBase SimpleMine" column group; operon and TreeFam IDs as input; its
+                "Genomic Study Tissue" (tissues of high-throughput expression clusters) also counts as anatomy
+                annotations for anatomy enrichment</td>
+                <td class="src">WormBase SimpleMine source file (Wen Chen, Caltech): <a href="https://caltech-curation.textpressolab.com/files/pub/wen/simplemine/sourceFile/c_elegans/SimpleMineSourceData.csv">https://caltech-curation.textpressolab.com/files/pub/wen/simplemine/sourceFile/c_elegans/SimpleMineSourceData.csv</a></td></tr>
+              <tr><td>Variants and the genes they affect</td><td>Variant column, look up genes by variant name</td>
+                <td class="src">WormBase release VCF (WS298; the newest WormBase release that has it): <a href="https://ftp.ebi.ac.uk/pub/databases/wormbase/releases/WS298/species/c_elegans/PRJNA13758/c_elegans.PRJNA13758.WS298.variations.vcf.gz">https://ftp.ebi.ac.uk/pub/databases/wormbase/releases/WS298/species/c_elegans/PRJNA13758/c_elegans.PRJNA13758.WS298.variations.vcf.gz</a></td></tr>
+              <tr><td>RefSeq transcript IDs</td><td>Look up genes by RefSeq ID</td>
+                <td class="src">NCBI RefSeq genome annotation (WBcel235): <a href="https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/002/985/GCF_000002985.6_WBcel235/GCF_000002985.6_WBcel235_genomic.gff.gz">https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/002/985/GCF_000002985.6_WBcel235/GCF_000002985.6_WBcel235_genomic.gff.gz</a></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">3 · SGD and WormBase only</div>
+    <h2>Expression from SPELL</h2>
+    <p>The Expression tab asks the Alliance-hosted SPELL instances live
+      (<a href="https://www.alliancegenome.org/spell/sgd">https://www.alliancegenome.org/spell/sgd</a> and <a href="https://www.alliancegenome.org/spell/wb">https://www.alliancegenome.org/spell/wb</a>): which datasets the list genes are most co-expressed in, and their values. Each gene's top
+      co-expressed genes (for the gene table, co-expression network edges and "start from co-expressed genes") come
+      from SPELL's own download of precomputed results. SPELL's datasets are published microarray and RNA-seq studies curated by SGD and
+      WormBase: about 1,300 for SGD and about 400 for WormBase.</p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Data</th><th>URL</th></tr></thead>
+        <tbody>
+          <tr><td>SGD: each gene's top 100 co-expressed genes</td><td class="src"><a href="https://www.alliancegenome.org/spell/sgd/api/downloads/coexpression_genes.tsv.gz">https://www.alliancegenome.org/spell/sgd/api/downloads/coexpression_genes.tsv.gz</a></td></tr>
+          <tr><td>WormBase: each C. elegans gene's top 100 co-expressed genes</td><td class="src"><a href="https://www.alliancegenome.org/spell/wb/api/downloads/coexpression_genes_Caenorhabditis_elegans.tsv.gz">https://www.alliancegenome.org/spell/wb/api/downloads/coexpression_genes_Caenorhabditis_elegans.tsv.gz</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">4</div>
+    <h2>How it is kept current</h2>
+    <p>A job runs every night (09:00 UTC). It checks for a new Alliance release and for changed SGD or WormBase
+      files, and rebuilds only the species where something changed; on a night with no changes it rebuilds nothing.
+      A new Alliance release also brings GO's latest files. New data is live the morning after a release. Each
+      build replaces the live one only after it finishes, and the previous builds are kept for rollback.</p>
+  </section>
+</main>
+</body>
+</html>
