@@ -6,12 +6,10 @@ for human). GO Term Finder runs one aspect at a time, like SGD's: the background
 annotation (or the user's list), evidence codes can be left out, and the p-values are Bonferroni- or
 simulation-corrected, optionally with a false discovery rate.
 """
-import io
 import threading
 from collections import OrderedDict, defaultdict
-from dataclasses import replace
 
-from go_termfinder import UNANNOTATED_GO_ID, Annotations, Ontology, Term, TermFinder, write_graph
+from go_termfinder import UNANNOTATED_GO_ID, Annotations, Ontology, Term, TermFinder
 
 ASPECTS = {'P': ('biological_process', 'GO:0008150', 'Biological process'),
            'F': ('molecular_function', 'GO:0003674', 'Molecular function'),
@@ -24,7 +22,6 @@ SEED = 1                        # simulation and FDR draws are reproducible
 # only for the species used last (the server's other data already fills most of its 6 GB), and only for the
 # default evidence codes; other choices are set up for their query and dropped
 MAX_SPECIES = 1
-GO_URL = 'https://amigo.geneontology.org/amigo/term/<REPLACE_THIS>'
 # GO's slims (subsets in go-basic.obo): the Alliance's and the generic one for every species, and the species' own
 SLIMS = OrderedDict([('goslim_agr', 'Alliance GO slim'), ('goslim_generic', 'Generic GO slim')])
 SPECIES_SLIMS = {'sgd': ('goslim_yeast', 'Yeast GO slim'), 'mgi': ('goslim_mouse', 'Mouse GO slim'),
@@ -118,18 +115,37 @@ class GoTools:
                 'cutoff': cutoff, 'terms': terms}, shown, finder
 
     def graph(self, ids, aspect, exclude=(), correction='bonferroni', fdr=False, cutoff=0.01, background=None):
-        """The enriched terms and their ancestors as an SVG GO tree, with the list genes under their terms."""
+        """The GO tree of the enriched terms, as GO::View and CGD draw it: each enriched term (the best
+        GRAPH_MAX_TERMS) with every ancestor up to the root, each linked to its closest ancestors in the tree, and
+        each list gene under the most specific enriched terms it belongs to (not under their enriched ancestors
+        too). The page lays it out and draws it (Cytoscape)."""
         _, shown, finder = self.find_terms(ids, aspect, exclude, correction, fdr, cutoff, background)
         if not shown:
             raise ValueError('no terms pass the cutoff')
         total = len(shown)
         shown = sorted(shown, key=lambda r: (score(r), r.p_value, r.go_id))[:GRAPH_MAX_TERMS]
-        symbols = self.inst.genes
-        shown = [replace(r, annotated_genes={g: symbols[g]['symbol'] for g in r.annotated_genes}) for r in shown]
-        out = io.StringIO()
-        write_graph(shown, ontology=finder.ontology, annotations=finder.annotations, file=out, format='svg',
-                    goid_url=GO_URL)
-        return out.getvalue(), len(shown), total
+        ont = finder.ontology
+        enriched = {r.go_id: r for r in shown}
+        included = {ont.root_id} | set(enriched)
+        for t in enriched:
+            included |= ont.ancestors(t)
+        deeper = defaultdict(set)           # enriched term -> the enriched terms below it
+        for t in enriched:
+            for a in ont.ancestors(t) & enriched.keys():
+                deeper[a].add(t)
+        nodes, edges = [], []
+        for t in sorted(included):
+            r = enriched.get(t)
+            node = {'id': t, 'name': ont.term(t).name, 'url': self.inst.term_url(t), 'enriched': r is not None}
+            if r:
+                below = {g for d in deeper[t] for g in enriched[d].annotated_genes}
+                node.update(p=score(r), count=r.query_count,
+                            genes=[g for g in r.annotated_genes if g not in below])
+            nodes.append(node)
+            closest = ont.ancestors(t) & included
+            hidden = set().union(*(ont.ancestors(a) for a in closest)) if closest else set()
+            edges += [{'source': a, 'target': t} for a in sorted(closest - hidden)]
+        return {'aspect': aspect, 'nodes': nodes, 'edges': edges, 'drawn': len(shown), 'total': total}
 
 
 _loaded = OrderedDict()          # Instance -> GoTools, the species used last at the end

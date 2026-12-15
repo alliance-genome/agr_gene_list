@@ -734,27 +734,170 @@ function gotfTable(r, req) {
   return section;
 }
 
+// The GO tree, drawn as CGD's GO Term Finder draws it (after GO::View): a layered top-down layout, terms coloured
+// by p-value, ancestors beige, and the list genes in boxes under the most specific enriched terms (genes with the
+// same terms share a box).
+const GO_COLORS = [[1e-10, '#FFCC66'], [1e-8, '#FFFF00'], [1e-6, '#00FF00'], [1e-4, '#00FFFF'], [Infinity, '#6699FF']];
+const GO_ANCESTOR = '#DDCCAA';
+const GO_GENE = '#B8D4E8';
+const GO_FONT = '14px Lato, "Segoe UI", system-ui, sans-serif';
+const GO_TERM_WIDTH = 170;
+const GO_GENE_WIDTH = 220;
+const GO_LINE = 18;
+const GO_PAD = 8;
+const GO_LAYER_GAP = 70;
+const GO_NODE_GAP = 24;
+const GO_READABLE_ZOOM = 0.9;      // below this the labels are too small to read: start there and let people pan
+const goColor = (p) => GO_COLORS.find(([cut]) => p <= cut)[1];
+
+let measureCtx = null;
+function wrapLabel(text, maxWidth) {
+  if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+  measureCtx.font = GO_FONT;
+  const lines = [];
+  for (const word of text.split(' ')) {
+    const last = lines[lines.length - 1];
+    if (last !== undefined && measureCtx.measureText(`${last} ${word}`).width <= maxWidth) {
+      lines[lines.length - 1] = `${last} ${word}`;
+    } else {
+      lines.push(word);
+    }
+  }
+  const width = Math.max(...lines.map((l) => measureCtx.measureText(l).width));
+  return { label: lines.join('\n'), width: Math.ceil(width) + 2 * GO_PAD, height: lines.length * GO_LINE + 2 * GO_PAD };
+}
+
+// Each node one layer below its lowest parent; nodes in a layer reordered by their neighbours' mean position to
+// cut edge crossings. Returns Cytoscape preset positions.
+function layeredPositions(nodes, edges) {
+  const parents = new Map(nodes.map((n) => [n.data.id, []]));
+  const children = new Map(nodes.map((n) => [n.data.id, []]));
+  for (const { data } of edges) {
+    parents.get(data.target).push(data.source);
+    children.get(data.source).push(data.target);
+  }
+  const level = new Map();
+  const levelOf = (id) => {
+    if (!level.has(id)) {
+      const ps = parents.get(id);
+      level.set(id, ps.length ? 1 + Math.max(...ps.map(levelOf)) : 0);
+    }
+    return level.get(id);
+  };
+  const layers = [];
+  for (const n of nodes) (layers[levelOf(n.data.id)] ||= []).push(n.data.id);
+  const rank = new Map();
+  const setRanks = (layer) => layer.forEach((id, i) => rank.set(id, (i + 0.5) / layer.length));
+  layers.forEach(setRanks);
+  const reorder = (layer, neighbours) => {
+    const key = new Map(layer.map((id) => {
+      const ns = neighbours.get(id);
+      return [id, ns.length ? ns.reduce((sum, n) => sum + rank.get(n), 0) / ns.length : rank.get(id)];
+    }));
+    layer.sort((x, y) => key.get(x) - key.get(y));
+    setRanks(layer);
+  };
+  for (let sweep = 0; sweep < 6; sweep++) {
+    layers.slice(1).forEach((layer) => reorder(layer, parents));
+    layers.slice(0, -1).reverse().forEach((layer) => reorder(layer, children));
+  }
+  const size = new Map(nodes.map((n) => [n.data.id, n.data]));
+  const positions = {};
+  let y = 0;
+  for (const layer of layers) {
+    const height = Math.max(...layer.map((id) => size.get(id).height));
+    const total = layer.reduce((sum, id) => sum + size.get(id).width, 0) + GO_NODE_GAP * (layer.length - 1);
+    let x = -total / 2;
+    for (const id of layer) {
+      const { width } = size.get(id);
+      positions[id] = { x: x + width / 2, y: y + height / 2 };
+      x += width + GO_NODE_GAP;
+    }
+    y += height + GO_LAYER_GAP;
+  }
+  return positions;
+}
+
+function goGraphElements(g) {
+  const nodes = g.nodes.map((n) => ({ data: { id: n.id, ...wrapLabel(n.name, GO_TERM_WIDTH), kind: 'term',
+    url: n.url, color: n.enriched ? goColor(n.p) : GO_ANCESTOR,
+    tip: n.enriched ? `${n.name} (${n.id}): ${n.count} list genes, p ${fmtP(n.p)}` : `${n.name} (${n.id})` } }));
+  const edges = g.edges.map((e, i) => ({ data: { id: `h${i}`, source: e.source, target: e.target } }));
+  // genes with the same most specific terms share one box
+  const termsOf = new Map();
+  for (const n of g.nodes) {
+    for (const gene of n.genes || []) (termsOf.get(gene) || termsOf.set(gene, []).get(gene)).push(n.id);
+  }
+  const boxes = new Map();
+  for (const [gene, terms] of termsOf) {
+    const key = terms.sort().join('|');
+    (boxes.get(key) || boxes.set(key, { terms, genes: [] }).get(key)).genes.push(gene);
+  }
+  let i = 0;
+  for (const { terms, genes: gs } of boxes.values()) {
+    const id = `genes${i++}`;
+    nodes.push({ data: { id, ...wrapLabel(gs.join(' '), GO_GENE_WIDTH), kind: 'genes', tip: gs.join(', ') } });
+    for (const t of terms) edges.push({ data: { id: `${id}-${t}`, source: t, target: id, gene: true } });
+  }
+  return { nodes, edges };
+}
+
+function fitGoGraph(cy, whole) {
+  cy.fit(undefined, 30);
+  if (whole || cy.zoom() >= GO_READABLE_ZOOM) return;
+  const box = cy.elements().boundingBox();
+  cy.zoom(GO_READABLE_ZOOM);
+  cy.pan({ x: cy.width() / 2 - ((box.x1 + box.x2) / 2) * GO_READABLE_ZOOM, y: 30 - box.y1 * GO_READABLE_ZOOM });
+}
+
 async function drawGoGraph(box, req, name) {
   box.hidden = false;
   busy(box, 'Drawing the GO tree…');
-  let svg, counts;
+  let g;
   try {
-    const resp = await api('go-term-finder/graph', req);
-    counts = (resp.headers.get('X-Terms-Drawn') || '').split('/').map(Number);
-    svg = await resp.text();
+    g = await json('go-term-finder/graph', req);
   } catch (e) {
     fail(box, e);
     return;
   }
-  const save = el('button', { class: 'link small' }, 'Download SVG');
-  save.onclick = () => saveBlob(new Blob([svg], { type: 'image/svg+xml' }), name + '.svg');
-  const pic = el('div', { class: 'go-graph-svg' });
-  pic.innerHTML = svg;
-  for (const a of pic.querySelectorAll('a')) a.setAttribute('target', 'term');
-  const some = counts.length === 2 && counts[0] < counts[1]
-    ? `The best ${counts[0]} of the ${counts[1]} terms are drawn (use a lower cutoff to see fewer). ` : '';
-  box.replaceChildren(el('p', { class: 'note' }, some + 'Enriched terms are coloured by p-value; their ancestors ' +
-    'are beige and the list genes grey. ', save), pic);
+  const { nodes, edges } = goGraphElements(g);
+  const positions = layeredPositions(nodes, edges);
+  const pane = el('div', { class: 'go-graph-pane' });
+  const whole = el('button', { class: 'link small' }, 'Show the whole tree');
+  const png = el('button', { class: 'link small' }, 'Download PNG');
+  const swatch = (color, text) => el('span', {},
+    el('span', { class: 'swatch', style: `background:${color}` }), ' ' + text);
+  const legend = el('span', { class: 'go-legend' },
+    ...['≤1e-10', '≤1e-8', '≤1e-6', '≤1e-4', 'larger'].map((t, i) => swatch(GO_COLORS[i][1], t)),
+    swatch(GO_ANCESTOR, 'ancestor'), swatch(GO_GENE, 'list genes'));
+  const some = g.drawn < g.total ? `The best ${g.drawn} of the ${g.total} terms are drawn (a lower cutoff shows ` +
+    'fewer). ' : '';
+  box.replaceChildren(el('p', { class: 'note' }, some, `Colour: ${req.correction === 'none' ? '' : 'corrected '}` +
+    'p-value. Scroll to zoom, drag to move; click a term to open it. ', whole, ' ', png), legend, pane);
+  const label = { label: 'data(label)', 'text-wrap': 'wrap', 'font-size': '14px',
+    'font-family': 'Lato, "Segoe UI", system-ui, sans-serif', 'line-height': GO_LINE / 14, 'text-valign': 'center',
+    'text-halign': 'center', color: '#000', width: 'data(width)', height: 'data(height)', 'border-width': 1 };
+  const cy = cytoscape({
+    container: pane,
+    elements: { nodes, edges },
+    style: [
+      { selector: 'node[kind="term"]', style: { ...label, 'text-max-width': `${GO_TERM_WIDTH + 10}px`,
+        'background-color': 'data(color)', shape: 'roundrectangle', 'border-color': '#666' } },
+      { selector: 'node[kind="genes"]', style: { ...label, 'text-max-width': `${GO_GENE_WIDTH + 10}px`,
+        'background-color': GO_GENE, shape: 'rectangle', 'border-color': '#999' } },
+      { selector: 'edge', style: { width: 1.5, 'line-color': '#333', 'curve-style': 'bezier' } },
+      { selector: 'edge[?gene]', style: { width: 1, 'line-color': '#999' } },
+    ],
+    layout: { name: 'preset', positions: (n) => positions[n.id()] },
+    minZoom: 0.1,
+    maxZoom: 3,
+  });
+  cy.on('tap', 'node[kind="term"]', (e) => window.open(e.target.data('url'), 'term'));
+  cy.on('mouseover', 'node', (e) => { pane.title = e.target.data('tip'); });
+  cy.on('mouseout', 'node', () => { pane.title = ''; });
+  whole.onclick = () => fitGoGraph(cy, true);
+  png.onclick = () => saveBlob(cy.png({ output: 'blob', full: true, scale: 2, bg: '#ffffff' }), name + '.png');
+  setTimeout(() => fitGoGraph(cy, false), 50);
 }
 
 // ----- GO Slim Mapper

@@ -69,8 +69,10 @@ The development site is https://genelist.dev.yeastgenome.org.
     annotation, or a list the user pastes; evidence codes can be left out (their annotations no longer count, the
     genes stay in the background); Bonferroni, simulation (1,000 random lists, up to 2,000 genes) or no correction,
     with an optional false discovery rate (50 random lists); list genes without an annotation count in the list
-    size, as in GO::TermFinder. Each aspect's table downloads as TSV, and its GO tree (enriched terms, their
-    ancestors and the list genes) draws as SVG with Graphviz, the best 60 terms at most (`goterms.GoTools`).
+    size, as in GO::TermFinder. Each aspect's table downloads as TSV. Its GO tree is drawn as CGD's GO Term
+    Finder draws it (after GO::View): the enriched terms (the best 60 at most) with every ancestor up to the
+    root, coloured by p-value, and the list genes in boxes under their most specific enriched terms; laid out
+    in layers on the page with Cytoscape, with zoom, pan and a PNG download (`goterms.GoTools.graph`).
     Memory: a species' GO Term Finder data (about 100 MB for SGD, 360 MB for MGI) is set up on first use, in
     1-4 seconds, and kept only for the species used last (`goterms.MAX_SPECIES`).
 - **GO Slim.** SGD's GO Slim Mapper for every species: how many list genes each term of a GO slim covers (annotated
@@ -321,7 +323,7 @@ Each species has its API under `/<mod>/api/`, documented at `/api/docs`:
 | `POST enrichment` | enrichment (`genes`, `categories`, `fdr`, `min_count`) |
 | `GET go-term-finder/options` | the GO evidence codes of the species, with annotation counts |
 | `POST go-term-finder` | GO Term Finder (`genes`, `aspects`, `exclude_evidence`, `correction`, `fdr`, `cutoff`, `background`) |
-| `POST go-term-finder/graph` | one aspect's GO tree as SVG (the same fields, plus `aspect`) |
+| `POST go-term-finder/graph` | one aspect's GO tree: nodes and edges (the same fields, plus `aspect`) |
 | `GET go-slims`, `POST go-slim` | the species' GO slims and their terms; the GO Slim Mapper (`genes`, `slim`, `aspect`, `terms`) |
 | `POST network` | nodes and edges (`kinds`, `min_evidence`, `neighbors`, `term_nodes`) |
 | `POST annotations` | one annotation type as TSV |

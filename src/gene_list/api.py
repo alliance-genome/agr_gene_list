@@ -284,16 +284,18 @@ def mod_routes(app, inst):
 
     @app.post(p + '/api/go-term-finder/graph')
     def go_term_finder_graph(req: GoGraphRequest):
-        """The GO tree of one aspect's enriched terms, as SVG."""
+        """The GO tree of one aspect's enriched terms: nodes (terms, with their list genes) and edges."""
         ids = genes_of(req)
         background, _ = go_background(req.background)
         try:
-            svg, drawn, total = inst.go_tools.graph(ids, req.aspect, req.exclude_evidence, req.correction, req.fdr,
-                                                    req.cutoff, background)
+            res = inst.go_tools.graph(ids, req.aspect, req.exclude_evidence, req.correction, req.fdr, req.cutoff,
+                                      background)
         except ValueError as e:
             raise HTTPException(422, str(e))
-        # how many of the terms that pass the cutoff are drawn (the best ones, when there are too many)
-        return Response(svg, media_type='image/svg+xml', headers={'X-Terms-Drawn': '%d/%d' % (drawn, total)})
+        for n in res['nodes']:
+            if 'genes' in n:
+                n['genes'] = sorted((inst.genes[g]['symbol'] for g in n['genes']), key=str.upper)
+        return res
 
     @app.get(p + '/api/go-slims')
     def go_slims():

@@ -1,7 +1,6 @@
 """GO Term Finder and the GO Slim Mapper, on the toy SGD build (conftest): P annotations S1-S3 autophagosome
 assembly, S4/S6/S7 cytoskeleton organization, S5/S8 biological_process itself; F S1, S5; C S1 (cytoplasm)."""
 import os
-import shutil
 import sqlite3
 
 import pytest
@@ -87,21 +86,29 @@ def test_corrections(client):
     assert run(client, aspects=['X']).status_code == 422
 
 
-@pytest.mark.skipif(not shutil.which('dot'), reason='Graphviz dot is not installed')
 def test_graph(client):
     r = client.post('/sgd/api/go-term-finder/graph', json={'genes': ['SGD:S1', 'SGD:S2', 'SGD:S3'],
                                                            'aspect': 'P', 'cutoff': 1})
-    assert r.status_code == 200 and r.headers['content-type'].startswith('image/svg')
-    assert 'autophagosome assembly' in r.text and 'ATG13' in r.text
-    assert r.headers['x-terms-drawn'] == '2/2'
+    assert r.status_code == 200
+    g = r.json()
+    nodes = {n['id']: n for n in g['nodes']}
+    # the enriched terms and their ancestors up to the root, each linked to its closest ancestor
+    assert set(nodes) == {'GO:0008150', AUTOPHAGY, ASSEMBLY} and g['drawn'] == g['total'] == 2
+    assert {(e['source'], e['target']) for e in g['edges']} == {('GO:0008150', AUTOPHAGY), (AUTOPHAGY, ASSEMBLY)}
+    assert not nodes['GO:0008150']['enriched'] and nodes[ASSEMBLY]['enriched']
+    # the genes go under the most specific enriched term only
+    assert nodes[ASSEMBLY]['genes'] == ['ATG1', 'ATG13', 'ATG17'] and nodes[AUTOPHAGY]['genes'] == []
+    assert nodes[ASSEMBLY]['p'] == pytest.approx(min(1, 2 * 4 / 56)) and nodes[ASSEMBLY]['url']
 
 
-@pytest.mark.skipif(not shutil.which('dot'), reason='Graphviz dot is not installed')
 def test_graph_draws_the_best_terms(client, monkeypatch):
     monkeypatch.setattr(goterms, 'GRAPH_MAX_TERMS', 1)
-    r = client.post('/sgd/api/go-term-finder/graph', json={'genes': ['SGD:S1', 'SGD:S2', 'SGD:S3'],
-                                                           'aspect': 'P', 'cutoff': 1})
-    assert r.status_code == 200 and r.headers['x-terms-drawn'] == '1/2'
+    g = client.post('/sgd/api/go-term-finder/graph', json={'genes': ['SGD:S1', 'SGD:S2', 'SGD:S3'],
+                                                           'aspect': 'P', 'cutoff': 1}).json()
+    assert g['drawn'] == 1 and g['total'] == 2
+    # the best term is drawn, with its ancestors (not enriched in this drawing) and all its genes
+    assert [n['id'] for n in g['nodes'] if n['enriched']] == [ASSEMBLY]
+    assert next(n for n in g['nodes'] if n['id'] == ASSEMBLY)['genes'] == ['ATG1', 'ATG13', 'ATG17']
 
 
 def test_only_the_last_species_used_are_kept(monkeypatch):
