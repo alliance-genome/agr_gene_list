@@ -994,7 +994,7 @@ function slimTable(r) {
         el('span', { class: 'id' }, ' ' + p.data.id), ' ', p.data.count ? netLink(p.data) : '') },
     { ...num, headerName: 'List', field: 'count', width: 140, sort: 'desc',
       valueFormatter: (p) => `${p.value}/${r.annotated} (${p.data.list_pct})` },
-    { ...num, headerName: 'Genome', field: 'genome', width: 160,
+    { ...num, headerName: 'Genome', field: 'genome', width: 200,
       valueFormatter: (p) => `${p.value}/${r.genome_annotated} (${p.data.genome_pct})` },
     { headerName: 'Genes', colId: 'genes', flex: 3, minWidth: 240,
       valueGetter: (p) => p.data.genes.map((g) => g.symbol).join(', '),
