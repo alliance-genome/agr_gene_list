@@ -7,7 +7,7 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 
-from gene_list import api
+from gene_list import api, goterms
 
 ASSEMBLY, AUTOPHAGY, CYTOSKELETON = 'GO:0000045', 'GO:0006914', 'GO:0007010'
 
@@ -93,8 +93,27 @@ def test_graph(client):
                                                            'aspect': 'P', 'cutoff': 1})
     assert r.status_code == 200 and r.headers['content-type'].startswith('image/svg')
     assert 'autophagosome assembly' in r.text and 'ATG13' in r.text
+    assert r.headers['x-terms-drawn'] == '2/2'
 
 
+@pytest.mark.skipif(not shutil.which('dot'), reason='Graphviz dot is not installed')
+def test_graph_draws_the_best_terms(client, monkeypatch):
+    monkeypatch.setattr(goterms, 'GRAPH_MAX_TERMS', 1)
+    r = client.post('/sgd/api/go-term-finder/graph', json={'genes': ['SGD:S1', 'SGD:S2', 'SGD:S3'],
+                                                           'aspect': 'P', 'cutoff': 1})
+    assert r.status_code == 200 and r.headers['x-terms-drawn'] == '1/2'
+
+
+def test_only_the_last_species_used_are_kept(monkeypatch):
+    monkeypatch.setattr(goterms, '_loaded', goterms.OrderedDict())
+    monkeypatch.setattr(goterms, 'MAX_SPECIES', 2)
+    monkeypatch.setattr(goterms, 'GoTools', lambda inst: ('tools', inst))
+    a, b, c = 'a', 'b', 'c'
+    first = goterms.tools_for(a)
+    goterms.tools_for(b)
+    assert goterms.tools_for(a) is first            # kept and reused
+    goterms.tools_for(c)                            # b was used least recently: dropped
+    assert list(goterms._loaded) == [a, c]
 def test_graph_needs_terms(client):
     r = client.post('/sgd/api/go-term-finder/graph', json={'genes': ['SGD:S1'], 'aspect': 'P', 'cutoff': 0.01})
     assert r.status_code == 422

@@ -70,7 +70,9 @@ The development site is https://genelist.dev.yeastgenome.org.
     genes stay in the background); Bonferroni, simulation (1,000 random lists, up to 2,000 genes) or no correction,
     with an optional false discovery rate (50 random lists); list genes without an annotation count in the list
     size, as in GO::TermFinder. Each aspect's table downloads as TSV, and its GO tree (enriched terms, their
-    ancestors and the list genes) draws as SVG with Graphviz (`goterms.GoTools`).
+    ancestors and the list genes) draws as SVG with Graphviz, the best 60 terms at most (`goterms.GoTools`).
+    Memory: a species' GO Term Finder data (about 100 MB for SGD, 360 MB for MGI) is set up on first use, in
+    1-4 seconds, and kept only for the species used last (`goterms.MAX_SPECIES`).
 - **GO Slim.** SGD's GO Slim Mapper for every species: how many list genes each term of a GO slim covers (annotated
   to it or a more specific term), next to the genome's count, and which list genes no chosen term covers. The slims
   are the GO Consortium's subsets in go-basic.obo: the Alliance slim (`goslim_agr`), the generic slim and, for

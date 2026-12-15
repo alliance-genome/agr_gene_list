@@ -18,9 +18,12 @@ ASPECTS = {'P': ('biological_process', 'GO:0008150', 'Biological process'),
            'C': ('cellular_component', 'GO:0005575', 'Cellular component')}
 CORRECTIONS = ('bonferroni', 'simulation', 'none')
 SIMULATION_MAX_GENES = 2000     # simulation tests 1,000 random lists the size of the user's
-GRAPH_MAX_TERMS = 80
+GRAPH_MAX_TERMS = 60          # a GO tree draws at most the best 60 terms
 SEED = 1                        # simulation and FDR draws are reproducible
-FINDER_CACHE = 24
+# Memory: each species' GO Term Finder data (about 100 MB for SGD, 360 MB for MGI; set up in 1-4 s) is kept
+# only for the species used last (the server's other data already fills most of its 6 GB), and only for the
+# default evidence codes; other choices are set up for their query and dropped
+MAX_SPECIES = 1
 GO_URL = 'https://amigo.geneontology.org/amigo/term/<REPLACE_THIS>'
 # GO's slims (subsets in go-basic.obo): the Alliance's and the generic one for every species, and the species' own
 SLIMS = OrderedDict([('goslim_agr', 'Alliance GO slim'), ('goslim_generic', 'Generic GO slim')])
@@ -34,7 +37,7 @@ class GoTools:
     def __init__(self, inst):
         self.inst = inst
         self.lock = threading.Lock()
-        self.finders = OrderedDict()
+        self.finders = {}
         anc = inst.term_ancestors
         self.ontologies = {}
         for aspect, (namespace, root, _) in ASPECTS.items():
@@ -56,28 +59,28 @@ class GoTools:
         self.annotations = {}
 
     def annotations_for(self, exclude):
-        """Annotations without the excluded evidence codes; a gene left with none stays in the background."""
+        """Annotations without the excluded evidence codes; a gene left with none stays in the background. Only
+        the full set (nothing excluded) is kept."""
         key = frozenset(exclude)
-        if key not in self.annotations:
-            terms = {g: {a: set().union(*(ids for code, ids in by_code.items() if code not in key))
-                         for a, by_code in by_aspect.items()}
-                     for g, by_aspect in self.by_evidence.items()}
-            self.annotations[key] = Annotations.from_mapping(terms, self.names)
-        return self.annotations[key]
+        if key in self.annotations:
+            return self.annotations[key]
+        terms = {g: {a: set().union(*(ids for code, ids in by_code.items() if code not in key))
+                     for a, by_code in by_aspect.items()}
+                 for g, by_aspect in self.by_evidence.items()}
+        ann = Annotations.from_mapping(terms, self.names)
+        if not key:
+            self.annotations[key] = ann
+        return ann
 
     def finder(self, aspect, exclude=(), background=None):
-        """A TermFinder for the aspect; with the default background it is kept for later queries."""
+        """A TermFinder for the aspect; the default one (all evidence, every annotated gene) is kept."""
         with self.lock:
-            ann = self.annotations_for(exclude)
-            if background is not None:
-                return TermFinder(self.ontologies[aspect], ann, population=list(background))
-            key = (aspect, frozenset(exclude))
-            if key not in self.finders:
-                self.finders[key] = TermFinder(self.ontologies[aspect], ann)
-                while len(self.finders) > FINDER_CACHE:
-                    self.finders.popitem(last=False)
-            self.finders.move_to_end(key)
-            return self.finders[key]
+            if exclude or background is not None:
+                return TermFinder(self.ontologies[aspect], self.annotations_for(exclude),
+                                  population=None if background is None else list(background))
+            if aspect not in self.finders:
+                self.finders[aspect] = TermFinder(self.ontologies[aspect], self.annotations_for(()))
+            return self.finders[aspect]
 
     def find_terms(self, ids, aspect, exclude=(), correction='bonferroni', fdr=True, cutoff=0.01, background=None):
         """GO Term Finder for one aspect: the terms whose corrected p-value (the p-value without a correction)
@@ -119,15 +122,30 @@ class GoTools:
         _, shown, finder = self.find_terms(ids, aspect, exclude, correction, fdr, cutoff, background)
         if not shown:
             raise ValueError('no terms pass the cutoff')
-        if len(shown) > GRAPH_MAX_TERMS:
-            raise ValueError('too many terms to draw (%d, at most %d): use a lower cutoff' % (len(shown),
-                                                                                            GRAPH_MAX_TERMS))
+        total = len(shown)
+        shown = sorted(shown, key=lambda r: (score(r), r.p_value, r.go_id))[:GRAPH_MAX_TERMS]
         symbols = self.inst.genes
         shown = [replace(r, annotated_genes={g: symbols[g]['symbol'] for g in r.annotated_genes}) for r in shown]
         out = io.StringIO()
         write_graph(shown, ontology=finder.ontology, annotations=finder.annotations, file=out, format='svg',
                     goid_url=GO_URL)
-        return out.getvalue()
+        return out.getvalue(), len(shown), total
+
+
+_loaded = OrderedDict()          # Instance -> GoTools, the species used last at the end
+_loaded_lock = threading.Lock()
+
+
+def tools_for(inst):
+    """The species' GoTools, set up on first use; only the MAX_SPECIES used last are kept."""
+    with _loaded_lock:
+        tools = _loaded.get(inst)
+        if tools is None:
+            tools = _loaded[inst] = GoTools(inst)
+            while len(_loaded) > MAX_SPECIES:
+                _loaded.popitem(last=False)
+        _loaded.move_to_end(inst)
+        return tools
 
 
 def slim_choices(inst):

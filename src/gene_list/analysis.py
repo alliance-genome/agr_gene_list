@@ -8,8 +8,7 @@ import threading
 import urllib.parse
 from collections import defaultdict
 
-from . import extras
-from .goterms import GoTools
+from . import extras, goterms
 
 MAX_LIST = 5000             # genes analysed at once (the gene table takes the whole genome)
 SPLIT = re.compile(r'[\s,;]+')
@@ -183,7 +182,6 @@ class Instance:
         self.key = cfg['mod']['key']
         self.db_path = os.path.join(root, 'current', 'gene_list.sqlite')
         self.local = threading.local()
-        self._go_tools, self._go_tools_lock = None, threading.Lock()
         with self.db() as con:
             self.info = dict(con.execute('SELECT key, value FROM build_info'))
             self.genes = {r['id']: dict(r) for r in con.execute(
@@ -866,12 +864,8 @@ class Instance:
 
     @property
     def go_tools(self):
-        """GO Term Finder and the GO Slim Mapper (goterms.GoTools), set up on first use."""
-        if self._go_tools is None:
-            with self._go_tools_lock:
-                if self._go_tools is None:
-                    self._go_tools = GoTools(self)
-        return self._go_tools
+        """GO Term Finder (goterms.GoTools), set up on first use and kept while the species is among the last used."""
+        return goterms.tools_for(self)
 
     def enrich(self, ids, category, fdr_cutoff=0.05, min_count=2, max_results=100, background=None, tea=False):
         """Hypergeometric test of each term with at least min_count list genes against the genes with any

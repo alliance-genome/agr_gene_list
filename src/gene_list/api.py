@@ -288,11 +288,12 @@ def mod_routes(app, inst):
         ids = genes_of(req)
         background, _ = go_background(req.background)
         try:
-            svg = inst.go_tools.graph(ids, req.aspect, req.exclude_evidence, req.correction, req.fdr, req.cutoff,
-                                      background)
+            svg, drawn, total = inst.go_tools.graph(ids, req.aspect, req.exclude_evidence, req.correction, req.fdr,
+                                                    req.cutoff, background)
         except ValueError as e:
             raise HTTPException(422, str(e))
-        return Response(svg, media_type='image/svg+xml')
+        # how many of the terms that pass the cutoff are drawn (the best ones, when there are too many)
+        return Response(svg, media_type='image/svg+xml', headers={'X-Terms-Drawn': '%d/%d' % (drawn, total)})
 
     @app.get(p + '/api/go-slims')
     def go_slims():

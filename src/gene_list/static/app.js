@@ -737,9 +737,11 @@ function gotfTable(r, req) {
 async function drawGoGraph(box, req, name) {
   box.hidden = false;
   busy(box, 'Drawing the GO tree…');
-  let svg;
+  let svg, counts;
   try {
-    svg = await (await api('go-term-finder/graph', req)).text();
+    const resp = await api('go-term-finder/graph', req);
+    counts = (resp.headers.get('X-Terms-Drawn') || '').split('/').map(Number);
+    svg = await resp.text();
   } catch (e) {
     fail(box, e);
     return;
@@ -749,8 +751,10 @@ async function drawGoGraph(box, req, name) {
   const pic = el('div', { class: 'go-graph-svg' });
   pic.innerHTML = svg;
   for (const a of pic.querySelectorAll('a')) a.setAttribute('target', 'term');
-  box.replaceChildren(el('p', { class: 'note' }, 'Enriched terms are coloured by p-value; their ancestors are ' +
-    'beige and the list genes grey. ', save), pic);
+  const some = counts.length === 2 && counts[0] < counts[1]
+    ? `The best ${counts[0]} of the ${counts[1]} terms are drawn (use a lower cutoff to see fewer). ` : '';
+  box.replaceChildren(el('p', { class: 'note' }, some + 'Enriched terms are coloured by p-value; their ancestors ' +
+    'are beige and the list genes grey. ', save), pic);
 }
 
 // ----- GO Slim Mapper
