@@ -11,6 +11,11 @@ services:
       context: ..
     container_name: gene-list
     restart: unless-stopped
+    logging:                           # docker logs: at most 3 files of 10 MB each
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     user: "${GL_UID:-1000}:${GL_GID:-1000}"
     environment:
       GL_MODS: "${GL_MODS:-}"          # empty: every MOD in GL_DATA_ROOT with a live build
