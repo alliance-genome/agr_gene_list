@@ -1408,9 +1408,38 @@ async function openOrthologs(target, level) {
   location.href = `../${target.key}/`;
 }
 
+// Links straight to a tool, for MODs' own GO Term Finder and GO Slim Mapper links: ?tool=go-term-finder or
+// ?tool=go-slim opens that tool once the list is analyzed; &genes=ATG1,ATG13 (separated by commas, spaces or
+// semicolons) fills in the list and analyzes it at once. The URL stays, so the link can be bookmarked.
+const TOOLS = { 'go-term-finder': ['enrichment', 'GO Term Finder'], 'go-slim': ['goslim', 'GO Slim Mapper'] };
+
+function openTool() {
+  const params = new URLSearchParams(location.search);
+  const tool = TOOLS[params.get('tool')];
+  const listed = (params.get('genes') || '').split(/[\s,;]+/).filter(Boolean);
+  if (!tool && !listed.length) return false;
+  if (tool && !(tool[0] === 'goslim' && !(cfg.go_slims || []).length)) {
+    if (tool[0] === 'enrichment') {
+      document.querySelector('[name=enrich-method][value=gotf]').checked = true;
+      chooseEnrichMethod();
+    }
+    for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('active', b.dataset.tab === tool[0]);
+    if (!listed.length) {
+      $('#resolve').replaceChildren(el('p', { class: 'note' },
+        `${tool[1]}: paste or upload your genes and click Analyze.`));
+    }
+  }
+  if (listed.length) {
+    $('#genes').value = listed.join('\n');
+    analyze();
+  }
+  return true;
+}
+
 // A list handed over by the landing page (species picked there, or one species' genes from Any species) or by
 // another species page's species pull-down
 function takeHandoff() {
+  if (openTool()) return;
   // the landing page's "start from a term" buttons open the page at that term search
   const start = new URLSearchParams(location.search).get('source');
   if (start) {

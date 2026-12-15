@@ -80,6 +80,9 @@ The development site is https://genelist.dev.yeastgenome.org.
   are the GO Consortium's subsets in go-basic.obo: the Alliance slim (`goslim_agr`), the generic slim and, for
   SGD, MGI and FlyBase, the species' own (`goslim_yeast`, `goslim_mouse`, `goslim_drosophila`). Builds keep them in
   the `term_subsets` table; a build made before that has no GO Slim tab until it is rebuilt.
+- **Links to a tool.** `<mod>/?tool=go-term-finder` or `<mod>/?tool=go-slim` opens that tool once the list is
+  analyzed, for a MOD's own GO Term Finder and GO Slim Mapper links; adding `&genes=ATG1,ATG13` (commas,
+  spaces or semicolons) fills in the list and runs it at once. `?genes=` alone opens the gene table.
 - **Network.** Connections among the list genes:
   - protein-protein, genetic and other molecular interactions, and SGD regulation;
   - SPELL co-expression, co-cited papers and paralogs;
