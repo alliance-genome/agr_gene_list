@@ -63,6 +63,19 @@ The development site is https://genelist.dev.yeastgenome.org.
     one has more than 95% of their genes together, and no parent whose children all stay. Same rule for every
     species; GO, phenotype and anatomy only (`analysis.tea_terms`).
   - **Links:** term names link to the term's page.
+  - **GO Term Finder (option):** SGD's GO Term Finder for every species, with
+    [go-termfinder-python](https://pypi.org/project/go-termfinder-python/) (the Python port of the Perl
+    GO::TermFinder that SGD, CGD and MGI run). One GO aspect at a time; the background is every gene with a GO
+    annotation, or a list the user pastes; evidence codes can be left out (their annotations no longer count, the
+    genes stay in the background); Bonferroni, simulation (1,000 random lists, up to 2,000 genes) or no correction,
+    with an optional false discovery rate (50 random lists); list genes without an annotation count in the list
+    size, as in GO::TermFinder. Each aspect's table downloads as TSV, and its GO tree (enriched terms, their
+    ancestors and the list genes) draws as SVG with Graphviz (`goterms.GoTools`).
+- **GO Slim.** SGD's GO Slim Mapper for every species: how many list genes each term of a GO slim covers (annotated
+  to it or a more specific term), next to the genome's count, and which list genes no chosen term covers. The slims
+  are the GO Consortium's subsets in go-basic.obo: the Alliance slim (`goslim_agr`), the generic slim and, for
+  SGD, MGI and FlyBase, the species' own (`goslim_yeast`, `goslim_mouse`, `goslim_drosophila`). Builds keep them in
+  the `term_subsets` table; a build made before that has no GO Slim tab until it is rebuilt.
 - **Network.** Connections among the list genes:
   - protein-protein, genetic and other molecular interactions, and SGD regulation;
   - SPELL co-expression, co-cited papers and paralogs;
@@ -304,6 +317,10 @@ Each species has its API under `/<mod>/api/`, documented at `/api/docs`:
 | `GET term-genes?kind=&term=` | the genes of a term (`descendants`, `evidence`, `orthology`, `top`) |
 | `POST table` | the gene table (`rows` from resolve, `columns`, `with_ids`, `format: json\|tsv`, `all_genes`) |
 | `POST enrichment` | enrichment (`genes`, `categories`, `fdr`, `min_count`) |
+| `GET go-term-finder/options` | the GO evidence codes of the species, with annotation counts |
+| `POST go-term-finder` | GO Term Finder (`genes`, `aspects`, `exclude_evidence`, `correction`, `fdr`, `cutoff`, `background`) |
+| `POST go-term-finder/graph` | one aspect's GO tree as SVG (the same fields, plus `aspect`) |
+| `GET go-slims`, `POST go-slim` | the species' GO slims and their terms; the GO Slim Mapper (`genes`, `slim`, `aspect`, `terms`) |
 | `POST network` | nodes and edges (`kinds`, `min_evidence`, `neighbors`, `term_nodes`) |
 | `POST annotations` | one annotation type as TSV |
 | `POST orthologs` | the list's orthologs in one species (`genes`, `species`, `level`: `best`, `best_reverse`, `all`) |

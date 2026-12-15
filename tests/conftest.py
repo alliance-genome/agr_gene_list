@@ -29,6 +29,8 @@ namespace: biological_process
 id: GO:0006914
 name: autophagy
 namespace: biological_process
+subset: goslim_agr
+subset: goslim_yeast
 is_a: GO:0008150
 
 [Term]
@@ -41,6 +43,8 @@ is_a: GO:0006914
 id: GO:0007010
 name: cytoskeleton organization
 namespace: biological_process
+subset: goslim_agr
+subset: gocheck_do_not_annotate
 is_a: GO:0008150
 
 [Term]
@@ -52,6 +56,7 @@ namespace: cellular_component
 id: GO:0005737
 name: cytoplasm
 namespace: cellular_component
+subset: goslim_agr
 is_a: GO:0005575
 
 [Term]

@@ -77,6 +77,7 @@
     <div class="tabs" role="tablist">
       <button data-tab="genes" class="active">Genes</button>
       <button data-tab="enrichment">Enrichment</button>
+      <button data-tab="goslim" hidden>GO Slim</button>
       <button data-tab="network">Network</button>
       <button data-tab="expression">Expression</button>
       <button data-tab="downloads">Download annotations</button>
@@ -96,25 +97,79 @@
     </div>
 
     <div class="card tab" id="tab-enrichment" hidden>
-      <div class="row" id="categories"></div>
-      <div class="row">
-        <label>FDR below <select id="fdr"><option>0.01</option><option selected>0.05</option><option>0.1</option>
-        </select></label>
-        <label>at least <select id="min-count"><option>1</option><option selected>2</option><option>3</option>
-          <option>5</option></select> list genes per term</label>
-        <button id="run-enrichment">Run</button>
+      <div class="row method" role="radiogroup" aria-label="Enrichment method">
+        <label><input type="radio" name="enrich-method" value="explorer" checked> All kinds of terms</label>
+        <label><input type="radio" name="enrich-method" value="gotf"> GO Term Finder (GO, one aspect at a time,
+          as on SGD)</label>
       </div>
-      <div class="row">
-        <label title="Leaves out terms with few genes (fewer than 33; 50 for phenotypes), sets of sister terms that
-          say almost the same thing, and parents whose children all stay, as WormBase's Tissue, Phenotype and Gene
-          Enrichment Analysis do (Angeles-Albores et al. 2016, 2018). Applies to GO, phenotype and anatomy terms.">
-          <input type="checkbox" id="tea"> Test only well-annotated, non-redundant terms (WormBase Enrichment Suite
-          filters: GO, phenotype and anatomy)</label>
+      <div id="explorer-options">
+        <div class="row" id="categories"></div>
+        <div class="row">
+          <label>FDR below <select id="fdr"><option>0.01</option><option selected>0.05</option><option>0.1</option>
+          </select></label>
+          <label>at least <select id="min-count"><option>1</option><option selected>2</option><option>3</option>
+            <option>5</option></select> list genes per term</label>
+          <button id="run-enrichment">Run</button>
+        </div>
+        <div class="row">
+          <label title="Leaves out terms with few genes (fewer than 33; 50 for phenotypes), sets of sister terms that
+            say almost the same thing, and parents whose children all stay, as WormBase's Tissue, Phenotype and Gene
+            Enrichment Analysis do (Angeles-Albores et al. 2016, 2018). Applies to GO, phenotype and anatomy terms.">
+            <input type="checkbox" id="tea"> Test only well-annotated, non-redundant terms (WormBase Enrichment Suite
+            filters: GO, phenotype and anatomy)</label>
+        </div>
+        <p class="note">Each term is tested with the hypergeometric distribution against the genes that have any
+          annotation of that kind (Benjamini-Hochberg FDR; Bonferroni shown too). Annotations count for each term's
+          ancestors. Terms with exactly the same list genes as a better term are folded into it.</p>
       </div>
-      <p class="note">Each term is tested with the hypergeometric distribution against the genes that have any
-        annotation of that kind (Benjamini-Hochberg FDR; Bonferroni shown too). Annotations count for each term's
-        ancestors. Terms with exactly the same list genes as a better term are folded into it.</p>
+      <div id="gotf-options" hidden>
+        <div class="row">
+          <span id="gotf-aspects">
+            <label><input type="checkbox" value="P" checked> Process</label>
+            <label><input type="checkbox" value="F" checked> Function</label>
+            <label><input type="checkbox" value="C" checked> Component</label>
+          </span>
+          <label>Correction <select id="gotf-correction"><option value="bonferroni" selected>Bonferroni</option>
+            <option value="simulation">Simulation</option><option value="none">None</option></select></label>
+          <label><input type="checkbox" id="gotf-fdr" checked> False discovery rate</label>
+          <label>p-value at most <select id="gotf-cutoff"><option selected>0.01</option><option>0.05</option>
+            <option>0.1</option></select></label>
+          <button id="run-gotf">Run</button>
+        </div>
+        <details>
+          <summary>Evidence codes to leave out</summary>
+          <div id="gotf-evidence" class="gotf-evidence"></div>
+        </details>
+        <details>
+          <summary>Background genes</summary>
+          <p class="note">Leave empty to use every gene with a GO annotation. Or paste your own background, such as
+            every gene measured in your experiment.</p>
+          <textarea id="gotf-background" rows="4" spellcheck="false"></textarea>
+        </details>
+        <p class="note">GO Term Finder (<a href="https://pypi.org/project/go-termfinder-python/" target="_blank"
+          rel="noopener">go-termfinder-python</a>, the Python port of GO::TermFinder) tests each GO term of the chosen
+          aspect with the hypergeometric distribution. Annotations count for each term's ancestors. Bonferroni
+          multiplies by the number of terms tested; simulation compares with 1,000 random lists of the same size
+          (at most 2,000 genes). The false discovery rate comes from 50 random lists.</p>
+      </div>
       <div id="enrichment"></div>
+    </div>
+
+    <div class="card tab" id="tab-goslim" hidden>
+      <div class="row">
+        <label>Slim <select id="slim"></select></label>
+        <label>Aspect <select id="slim-aspect"></select></label>
+        <button id="run-slim">Map</button>
+      </div>
+      <details>
+        <summary>Slim terms (<span id="slim-term-count"></span>)</summary>
+        <div class="row"><button class="link small" id="slim-all">All</button>
+          <button class="link small" id="slim-none">None</button></div>
+        <div id="slim-terms" class="slim-terms"></div>
+      </details>
+      <p class="note">Each list gene counts under every slim term it is annotated to, directly or through a more
+        specific term, so a gene can count more than once. The slims are the GO Consortium's (go-basic.obo).</p>
+      <div id="goslim"></div>
     </div>
 
     <div class="card tab" id="tab-network" hidden>

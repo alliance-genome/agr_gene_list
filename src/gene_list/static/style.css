@@ -291,3 +291,15 @@ footer { margin: 24px 0 40px; }
 
 .ortholog-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .ortholog-picker select { max-width: 100%; }
+
+/* GO Term Finder and GO Slim Mapper */
+.method { gap: 16px; font-weight: 600; }
+.gotf-evidence .ev-group { margin: 4px 0; }
+.gotf-evidence .ev-head { display: inline-block; min-width: 13em; font-weight: 600; }
+.gotf-evidence label { display: inline-block; margin-right: 10px; }
+.slim-terms { columns: 3 18em; font-size: .9rem; }
+.slim-terms label { display: block; break-inside: avoid; }
+.go-graph { margin: 8px 0; }
+.go-graph-svg { overflow: auto; max-height: 80vh; border: 1px solid var(--border); border-radius: 6px;
+  background: #fff; }
+.go-graph-svg svg { max-width: none; height: auto; }

@@ -124,6 +124,9 @@ async function init() {
     `${cfg.key}_gene_table.tsv`).catch((e) => alert(e.message));
   $('#run-enrichment').onclick = runEnrichment;
   $('#tea').onchange = () => drawn.enrichment && runEnrichment();
+  for (const r of document.querySelectorAll('[name=enrich-method]')) r.onchange = chooseEnrichMethod;
+  $('#run-gotf').onclick = runGoTermFinder;
+  buildSlimPicker();
   $('#run-network').onclick = runNetwork;
   $('#layout').onchange = () => network && network.layout(layoutOptions()).run();
   $('#show-alone').onchange = runNetwork;
@@ -142,13 +145,14 @@ async function init() {
 
 // Each tab's results are made the first time the tab is opened for a list (grids and the network need a
 // visible container to lay out).
-const drawn = { genes: false, enrichment: false, network: false, expression: false };
+const drawn = { genes: false, enrichment: false, network: false, expression: false, goslim: false };
 
 function showTab(name) {
   for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('active', b.dataset.tab === name);
   for (const t of document.querySelectorAll('.tab')) t.hidden = t.id !== 'tab-' + name;
   if (name === 'genes' && !drawn.genes) showTable();
   if (name === 'enrichment' && !drawn.enrichment) runEnrichment();
+  if (name === 'goslim' && !drawn.goslim) runSlim();
   if (name === 'network') {
     if (!drawn.network) runNetwork();
     else if (network) network.resize();
@@ -227,7 +231,7 @@ function startAnalysis() {
   $('#results').hidden = !genes.length;
   if (!genes.length) return;
   network = null;
-  drawn.genes = drawn.enrichment = drawn.network = drawn.expression = false;
+  drawn.genes = drawn.enrichment = drawn.network = drawn.expression = drawn.goslim = false;
   $('#enrichment').replaceChildren();
   $('#datasets').replaceChildren();
   $('#heatmap').replaceChildren();
@@ -542,7 +546,10 @@ function buildCategoryPicker() {
     el('input', { type: 'checkbox', value: c.key, checked: true }), ' ', c.label)));
 }
 
+const enrichMethod = () => document.querySelector('[name=enrich-method]:checked').value;
+
 async function runEnrichment() {
+  if (enrichMethod() === 'gotf') return runGoTermFinder();
   drawn.enrichment = true;
   const box = $('#enrichment');
   const categories = [...$('#categories').querySelectorAll('input:checked')].map((i) => i.value);
@@ -604,6 +611,253 @@ function enrichmentTable(r) {
       tooltipValueGetter: (p) => p.value, cellRenderer: (p) => clamp(p.value, 3) },
   ], r.terms, 72);
   return section;
+}
+
+// ----- GO Term Finder (go-termfinder-python): one GO aspect at a time, as on SGD
+
+let gotfOptions = null;
+
+async function chooseEnrichMethod() {
+  const gotf = enrichMethod() === 'gotf';
+  $('#explorer-options').hidden = gotf;
+  $('#gotf-options').hidden = !gotf;
+  $('#enrichment').replaceChildren();
+  if (gotf && !gotfOptions) {
+    try {
+      gotfOptions = await json('go-term-finder/options');
+      buildEvidencePicker();
+    } catch (e) {
+      fail($('#gotf-evidence'), e);
+    }
+  }
+  if (drawn.enrichment) runEnrichment();
+}
+
+function buildEvidencePicker() {
+  const counts = gotfOptions.evidence;
+  const groups = Object.entries(gotfOptions.groups).map(([group, codes]) => {
+    const present = codes.filter((c) => counts[c]);
+    if (!present.length) return null;
+    return el('div', { class: 'ev-group' }, el('span', { class: 'ev-head' }, EVIDENCE_LABELS[group] || group),
+      ...present.map((c) => el('label', {}, el('input', { type: 'checkbox', value: c }), ` ${c} `,
+        el('span', { class: 'count' }, counts[c].toLocaleString()))));
+  });
+  $('#gotf-evidence').replaceChildren(el('p', { class: 'note' },
+    'Ticked codes are left out: their annotations do not count. Numbers are annotations of this species.'),
+  ...groups.filter(Boolean));
+}
+
+function gotfRequest() {
+  const background = $('#gotf-background').value.split(/[\s,;]+/).filter(Boolean);
+  return { genes: geneIds(),
+    aspects: [...$('#gotf-aspects').querySelectorAll('input:checked')].map((i) => i.value),
+    exclude_evidence: [...$('#gotf-evidence').querySelectorAll('input:checked')].map((i) => i.value),
+    correction: $('#gotf-correction').value, fdr: $('#gotf-fdr').checked, cutoff: +$('#gotf-cutoff').value,
+    background: background.length ? background : null };
+}
+
+async function runGoTermFinder() {
+  drawn.enrichment = true;
+  const box = $('#enrichment');
+  const req = gotfRequest();
+  if (!req.aspects.length) {
+    box.replaceChildren(el('p', { class: 'warn' }, 'Choose at least one aspect.'));
+    return;
+  }
+  busy(box, 'Running GO Term Finder…');
+  let res;
+  try {
+    res = await json('go-term-finder', req);
+  } catch (e) {
+    fail(box, e);
+    return;
+  }
+  const notes = res.background_unknown.length
+    ? [el('p', { class: 'warn' }, `Background names not found (left out): ${res.background_unknown.join(', ')}`)] : [];
+  box.replaceChildren(...notes, ...res.results.map((r) => gotfTable(r, req)));
+}
+
+function gotfTable(r, req) {
+  const corrected = r.correction !== 'none';
+  const bg = r.custom_background ? 'your background' : 'genes with a GO annotation';
+  const title = el('h3', {}, 'GO ' + r.label.toLowerCase(), el('span', { class: 'count' },
+    ` ${r.terms.length} terms at ${corrected ? 'corrected ' : ''}p ≤ ${r.cutoff} · ${r.list_size} list genes ` +
+    `against ${r.background} ${bg} · ${r.tested} terms tested`));
+  const notes = [];
+  if (r.unannotated) {
+    notes.push(el('p', { class: 'note' }, `${r.unannotated} of the ${r.list_size} list genes have no ` +
+      `${r.label.toLowerCase()} annotation${req.exclude_evidence.length ? ' with the evidence codes kept' : ''}; ` +
+      'they count in the list size, as in GO::TermFinder.'));
+  }
+  if (r.not_in_background.length) {
+    notes.push(el('p', { class: 'warn' }, `Not in your background (left out): ${r.not_in_background.join(', ')}`));
+  }
+  if (!r.terms.length) {
+    return el('section', { class: 'enrich' }, title, ...notes, el('p', { class: 'note' }, 'No terms pass the cutoff.'));
+  }
+  const name = `${cfg.key}_go_term_finder_${r.aspect}`;
+  const tsvButton = el('button', { class: 'link small' }, 'Download TSV');
+  tsvButton.onclick = () => saveTsv(name + '.tsv',
+    ['GO ID', 'GO term', 'List genes', 'List size', 'Background genes', 'Background size', 'P', 'Corrected P',
+      'FDR', 'Expected false positives', 'Genes', 'Gene IDs'],
+    r.terms.map((t) => [t.id, t.name, t.count, r.list_size, t.term_genes, r.background, tsvP(t.p),
+      t.p_corrected === null ? '' : tsvP(t.p_corrected), t.fdr ?? '', t.false_positives ?? '',
+      t.genes.map((g) => g.symbol).join(','), t.genes.map((g) => g.id).join(',')]));
+  const graphBox = el('div', { class: 'go-graph', hidden: true });
+  const graphButton = el('button', { class: 'link small' }, 'Draw GO tree');
+  graphButton.onclick = () => drawGoGraph(graphBox, { ...req, aspect: r.aspect }, name);
+  const box = el('div', { class: 'enrich-grid' });
+  const section = el('section', { class: 'enrich' }, title, ...notes, tsvButton, ' ', graphButton, graphBox, box);
+  const num = { flex: 0, filter: 'agNumberColumnFilter', cellClass: 'ag-right-aligned-cell',
+    headerClass: 'ag-right-aligned-header' };
+  const pct = (a, b) => (b ? ` (${(100 * a / b).toFixed(1)}%)` : '');
+  makeGrid(box, [
+    { headerName: 'GO term', field: 'name', flex: 3, minWidth: 280,
+      cellRenderer: (p) => el('div', { class: 'clamp', style: '-webkit-line-clamp:3' },
+        p.data.url ? el('a', { class: 'term', href: p.data.url, target: 'term' }, p.data.name)
+          : el('span', { class: 'term' }, p.data.name), el('span', { class: 'id' }, ' ' + p.data.id), ' ',
+        netLink(p.data)) },
+    { ...num, headerName: 'List', field: 'count', width: 130,
+      valueFormatter: (p) => `${p.value}/${r.list_size}${pct(p.value, r.list_size)}` },
+    { ...num, headerName: 'Background', field: 'term_genes', width: 150,
+      valueFormatter: (p) => `${p.value}/${r.background}${pct(p.value, r.background)}` },
+    { ...num, headerName: 'P', field: 'p', width: 95, sort: corrected ? null : 'asc',
+      valueFormatter: (p) => fmtP(p.value) },
+    ...(corrected ? [{ ...num, headerName: 'Corrected P', field: 'p_corrected', width: 130, sort: 'asc',
+      valueFormatter: (p) => fmtP(p.value) }] : []),
+    ...(req.fdr ? [{ ...num, headerName: 'FDR', field: 'fdr', width: 95,
+      valueFormatter: (p) => (p.value === null ? '' : `${(100 * p.value).toFixed(1)}%`) }] : []),
+    { headerName: 'Genes', colId: 'genes', flex: 2, minWidth: 220,
+      valueGetter: (p) => p.data.genes.map((g) => g.symbol).join(', '),
+      tooltipValueGetter: (p) => p.value, cellRenderer: (p) => clamp(p.value, 3) },
+  ], r.terms, 72);
+  return section;
+}
+
+async function drawGoGraph(box, req, name) {
+  box.hidden = false;
+  busy(box, 'Drawing the GO tree…');
+  let svg;
+  try {
+    svg = await (await api('go-term-finder/graph', req)).text();
+  } catch (e) {
+    fail(box, e);
+    return;
+  }
+  const save = el('button', { class: 'link small' }, 'Download SVG');
+  save.onclick = () => saveBlob(new Blob([svg], { type: 'image/svg+xml' }), name + '.svg');
+  const pic = el('div', { class: 'go-graph-svg' });
+  pic.innerHTML = svg;
+  for (const a of pic.querySelectorAll('a')) a.setAttribute('target', 'term');
+  box.replaceChildren(el('p', { class: 'note' }, 'Enriched terms are coloured by p-value; their ancestors are ' +
+    'beige and the list genes grey. ', save), pic);
+}
+
+// ----- GO Slim Mapper
+
+let slims = null;
+
+function buildSlimPicker() {
+  const tab = $('.tabs [data-tab=goslim]');
+  tab.hidden = !(cfg.go_slims || []).length;
+  if (tab.hidden) return;
+  $('#slim').replaceChildren(...cfg.go_slims.map((s) => el('option', { value: s.key }, s.label)));
+  $('#slim').onchange = showSlimAspects;
+  $('#slim-aspect').onchange = showSlimTerms;
+  $('#run-slim').onclick = runSlim;
+  $('#slim-all').onclick = () => tickSlimTerms(true);
+  $('#slim-none').onclick = () => tickSlimTerms(false);
+  $('#slim-terms').addEventListener('change', countSlimTerms);
+}
+
+const ASPECT_LABELS = { P: 'Biological process', F: 'Molecular function', C: 'Cellular component' };
+
+async function loadSlims() {
+  if (!slims) {
+    slims = Object.fromEntries((await json('go-slims')).map((s) => [s.key, s]));
+    showSlimAspects();
+  }
+}
+
+function showSlimAspects() {
+  const slim = slims[$('#slim').value];
+  $('#slim-aspect').replaceChildren(...Object.keys(slim.terms).map((a) =>
+    el('option', { value: a }, ASPECT_LABELS[a])));
+  showSlimTerms();
+}
+
+function showSlimTerms() {
+  const terms = slims[$('#slim').value].terms[$('#slim-aspect').value] || [];
+  $('#slim-terms').replaceChildren(...terms.map((t) => el('label', {},
+    el('input', { type: 'checkbox', value: t.id, checked: true }), ' ', t.name)));
+  countSlimTerms();
+}
+
+function tickSlimTerms(on) {
+  for (const b of $('#slim-terms').querySelectorAll('input')) b.checked = on;
+  countSlimTerms();
+}
+
+function countSlimTerms() {
+  const boxes = [...$('#slim-terms').querySelectorAll('input')];
+  $('#slim-term-count').textContent = `${boxes.filter((b) => b.checked).length} of ${boxes.length}`;
+}
+
+async function runSlim() {
+  drawn.goslim = true;
+  const box = $('#goslim');
+  busy(box, 'Mapping to the slim…');
+  let res;
+  try {
+    await loadSlims();
+    const boxes = [...$('#slim-terms').querySelectorAll('input')];
+    const ticked = boxes.filter((b) => b.checked).map((b) => b.value);
+    if (!ticked.length) throw new Error('Choose at least one slim term.');
+    res = await json('go-slim', { genes: geneIds(), slim: $('#slim').value, aspect: $('#slim-aspect').value,
+      terms: ticked.length === boxes.length ? null : ticked });
+  } catch (e) {
+    fail(box, e);
+    return;
+  }
+  box.replaceChildren(slimTable(res));
+}
+
+function slimTable(r) {
+  const title = el('h3', {}, `${r.label}: ${r.aspect_label.toLowerCase()}`, el('span', { class: 'count' },
+    ` ${r.annotated} of ${r.list_size} list genes annotated · ${r.genome_annotated} genes annotated in the genome`));
+  const pct = (a, b) => (b ? (100 * a / b).toFixed(1) + '%' : '');
+  const rows = r.terms.map((t) => ({ ...t, list_pct: pct(t.count, r.annotated), genome_pct: pct(t.genome,
+    r.genome_annotated) }));
+  const tsvButton = el('button', { class: 'link small' }, 'Download TSV');
+  tsvButton.onclick = () => saveTsv(`${cfg.key}_${r.slim}_${r.aspect}.tsv`,
+    ['GO ID', 'Slim term', 'List genes', 'List genes annotated', '% of list', 'Genome genes', 'Genome genes annotated',
+      '% of genome', 'Genes', 'Gene IDs'],
+    [...rows.map((t) => [t.id, t.name, t.count, r.annotated, t.list_pct, t.genome, r.genome_annotated, t.genome_pct,
+      t.genes.map((g) => g.symbol).join(','), t.genes.map((g) => g.id).join(',')]),
+    ['', 'Other (annotated, to none of these terms)', r.other.length, r.annotated, pct(r.other.length, r.annotated),
+      '', '', '', r.other.map((g) => g.symbol).join(','), r.other.map((g) => g.id).join(',')],
+    ['', `No ${r.aspect_label.toLowerCase()} annotation`, r.unannotated.length, '', '', '', '', '',
+      r.unannotated.map((g) => g.symbol).join(','), r.unannotated.map((g) => g.id).join(',')]]);
+  const grid = el('div', { class: 'enrich-grid' });
+  const num = { flex: 0, filter: 'agNumberColumnFilter', cellClass: 'ag-right-aligned-cell',
+    headerClass: 'ag-right-aligned-header' };
+  makeGrid(grid, [
+    { headerName: 'Slim term', field: 'name', flex: 2, minWidth: 240,
+      cellRenderer: (p) => el('div', {}, el('a', { class: 'term', href: p.data.url, target: 'term' }, p.data.name),
+        el('span', { class: 'id' }, ' ' + p.data.id), ' ', p.data.count ? netLink(p.data) : '') },
+    { ...num, headerName: 'List', field: 'count', width: 140, sort: 'desc',
+      valueFormatter: (p) => `${p.value}/${r.annotated} (${p.data.list_pct})` },
+    { ...num, headerName: 'Genome', field: 'genome', width: 160,
+      valueFormatter: (p) => `${p.value}/${r.genome_annotated} (${p.data.genome_pct})` },
+    { headerName: 'Genes', colId: 'genes', flex: 3, minWidth: 240,
+      valueGetter: (p) => p.data.genes.map((g) => g.symbol).join(', '),
+      tooltipValueGetter: (p) => p.value, cellRenderer: (p) => clamp(p.value, 3) },
+  ], rows, 72);
+  const rest = (label, gs) => (gs.length ? el('p', { class: 'note' }, el('b', {}, `${label} (${gs.length}): `),
+    gs.map((g) => g.symbol).join(', ')) : null);
+  return el('section', { class: 'enrich' }, title, tsvButton, grid,
+    rest('Annotated, but to none of these terms', r.other),
+    rest(`No ${r.aspect_label.toLowerCase()} annotation`, r.unannotated));
 }
 
 // ----- network

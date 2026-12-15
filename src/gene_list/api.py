@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import config
+from . import goterms
 from .analysis import GO_EVIDENCE, MAX_LIST, SPLIT, Instance
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), 'static')
@@ -71,6 +72,26 @@ class EnrichmentRequest(GenesRequest):
     fdr: float = Field(0.05, gt=0, le=1)
     min_count: int = Field(2, ge=1, le=50)
     tea: bool = Field(False, description='test only the terms the WormBase Enrichment Suite filters keep')
+
+
+class GoTermFinderRequest(GenesRequest):
+    aspects: list[str] = Field(['P', 'F', 'C'], max_length=3, description='P, F and/or C, each tested on its own')
+    exclude_evidence: list[str] = Field(default_factory=list, max_length=50, description='evidence codes left out')
+    correction: str = Field('bonferroni', description='bonferroni, simulation or none')
+    fdr: bool = True
+    cutoff: float = Field(0.01, gt=0, le=1, description='largest corrected p-value shown')
+    background: list[str] | None = Field(None, max_length=100_000,
+                                         description='names or IDs; default: every gene with a GO annotation')
+
+
+class GoGraphRequest(GoTermFinderRequest):
+    aspect: str = 'P'
+
+
+class GoSlimRequest(GenesRequest):
+    slim: str = Field(..., max_length=100)
+    aspect: str = 'P'
+    terms: list[str] | None = Field(None, max_length=1000, description='slim terms to use; default: all')
 
 
 class ValuesRequest(BaseModel):
@@ -138,6 +159,7 @@ def mod_routes(app, inst):
                 'network_kinds': [{'key': k, 'label': v} for k, v in inst.network_kinds.items()],
                 'network_defaults': inst.network_defaults,
                 'go_evidence': list(GO_EVIDENCE), 'ortholog_species': inst.ortholog_species,
+                'go_slims': [{'key': s['key'], 'label': s['label']} for s in goterms.slim_choices(inst)],
                 'gene_count': len(inst.genes)}
 
     @app.post(p + '/api/resolve')
@@ -224,6 +246,70 @@ def mod_routes(app, inst):
                 t['genes'] = [{'id': g, 'symbol': inst.genes[g]['symbol']} for g in t['genes']]
             out.append(res)
         return {'results': out}
+
+    def go_background(names):
+        """The background list as gene IDs, and the names that matched no gene (or several)."""
+        if names is None:
+            return None, []
+        res = inst.resolve(' '.join(names))
+        if not res['genes']:
+            raise HTTPException(422, 'none of the background genes were found')
+        return res['genes'], res['unknown'] + [a['input'] for a in res['ambiguous']]
+
+    @app.get(p + '/api/go-term-finder/options')
+    def go_term_finder_options():
+        """The evidence codes of this species' GO annotations, with how many annotations use each."""
+        tools = inst.go_tools
+        return {'evidence': dict(sorted(tools.evidence.items(), key=lambda kv: -kv[1])),
+                'groups': GO_EVIDENCE, 'corrections': goterms.CORRECTIONS,
+                'simulation_max_genes': goterms.SIMULATION_MAX_GENES}
+
+    @app.post(p + '/api/go-term-finder')
+    def go_term_finder(req: GoTermFinderRequest):
+        """GO Term Finder (go-termfinder-python), one result per aspect."""
+        ids = genes_of(req)
+        background, bg_unknown = go_background(req.background)
+        out = []
+        for aspect in dict.fromkeys(req.aspects):
+            try:
+                res, _, _ = inst.go_tools.find_terms(ids, aspect, req.exclude_evidence, req.correction, req.fdr,
+                                                     req.cutoff, background)
+            except ValueError as e:
+                raise HTTPException(422, str(e))
+            for t in res['terms']:
+                t['genes'] = [{'id': g, 'symbol': inst.genes[g]['symbol']} for g in t['genes']]
+            res['not_in_background'] = [inst.genes[g]['symbol'] for g in res['not_in_background']]
+            out.append(res)
+        return {'results': out, 'background_unknown': bg_unknown}
+
+    @app.post(p + '/api/go-term-finder/graph')
+    def go_term_finder_graph(req: GoGraphRequest):
+        """The GO tree of one aspect's enriched terms, as SVG."""
+        ids = genes_of(req)
+        background, _ = go_background(req.background)
+        try:
+            svg = inst.go_tools.graph(ids, req.aspect, req.exclude_evidence, req.correction, req.fdr, req.cutoff,
+                                      background)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        return Response(svg, media_type='image/svg+xml')
+
+    @app.get(p + '/api/go-slims')
+    def go_slims():
+        return goterms.slim_choices(inst)
+
+    @app.post(p + '/api/go-slim')
+    def go_slim(req: GoSlimRequest):
+        """GO Slim Mapper: how many list genes each slim term covers."""
+        try:
+            res = goterms.map_slim(inst, genes_of(req), req.slim, req.aspect, req.terms)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        brief = lambda gs: [{'id': g, 'symbol': inst.genes[g]['symbol']} for g in gs]   # noqa: E731
+        for t in res['terms']:
+            t['genes'] = brief(t['genes'])
+        res['other'], res['unannotated'] = brief(res['other']), brief(res['unannotated'])
+        return res
 
     @app.post(p + '/api/network')
     def network(req: NetworkRequest):

@@ -9,6 +9,7 @@ import urllib.parse
 from collections import defaultdict
 
 from . import extras
+from .goterms import GoTools
 
 MAX_LIST = 5000             # genes analysed at once (the gene table takes the whole genome)
 SPLIT = re.compile(r'[\s,;]+')
@@ -182,6 +183,7 @@ class Instance:
         self.key = cfg['mod']['key']
         self.db_path = os.path.join(root, 'current', 'gene_list.sqlite')
         self.local = threading.local()
+        self._go_tools, self._go_tools_lock = None, threading.Lock()
         with self.db() as con:
             self.info = dict(con.execute('SELECT key, value FROM build_info'))
             self.genes = {r['id']: dict(r) for r in con.execute(
@@ -192,7 +194,7 @@ class Instance:
             for t, p in con.execute('SELECT term_id, parent_id FROM term_parents'):
                 self.parents[t].append(p)
                 self.children[p].append(t)
-            anc = ancestors(self.parents)
+            anc = self.term_ancestors = ancestors(self.parents)
             go = {a: defaultdict(set) for a in 'PFC'}
             for g, t, aspect in con.execute("SELECT gene_id, term_id, aspect FROM go WHERE qualifier NOT LIKE 'NOT%'"):
                 if t in self.terms:
@@ -275,6 +277,11 @@ class Instance:
             self.props = [r[0] for r in con.execute('SELECT DISTINCT prop FROM gene_props')] \
                 if 'gene_props' in present else []
             self.has_refseq = bool(con.execute("SELECT 1 FROM genes WHERE refseq <> '' LIMIT 1").fetchone())
+            # GO slims (go-basic.obo subsets); builds made before they were kept have none
+            self.subsets = defaultdict(set)
+            if 'term_subsets' in present:
+                for t, s in con.execute('SELECT term_id, subset FROM term_subsets'):
+                    self.subsets[s].add(t)
         self.set_kinds = [k for k in SET_KINDS if members.get(k)]
         for kind in self.set_kinds:
             self.sets[kind] = TermSets(members[kind], {})
@@ -856,6 +863,15 @@ class Instance:
         return label, header, out
 
     # ----- enrichment
+
+    @property
+    def go_tools(self):
+        """GO Term Finder and the GO Slim Mapper (goterms.GoTools), set up on first use."""
+        if self._go_tools is None:
+            with self._go_tools_lock:
+                if self._go_tools is None:
+                    self._go_tools = GoTools(self)
+        return self._go_tools
 
     def enrich(self, ids, category, fdr_cutoff=0.05, min_count=2, max_results=100, background=None, tea=False):
         """Hypergeometric test of each term with at least min_count list genes against the genes with any
