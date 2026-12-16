@@ -146,9 +146,10 @@
             every gene measured in your experiment.</p>
           <textarea id="gotf-background" rows="4" spellcheck="false"></textarea>
         </details>
-        <p class="note">GO Term Finder (<a href="https://pypi.org/project/go-termfinder-python/" target="_blank"
-          rel="noopener">go-termfinder-python</a>, the Python port of GO::TermFinder) tests each GO term of the chosen
-          aspect with the hypergeometric distribution. Annotations count for each term's ancestors. Bonferroni
+        <p class="note">GO Term Finder (<a href="https://pubmed.ncbi.nlm.nih.gov/15297299/" target="_blank"
+          rel="noopener">Boyle et al. 2004</a>, run with <a href="https://pypi.org/project/go-termfinder-python/"
+          target="_blank" rel="noopener">go-termfinder-python</a>) tests each GO term of the chosen aspect with the
+          hypergeometric distribution. Annotations count for each term's ancestors. Bonferroni
           multiplies by the number of terms tested; simulation compares with 1,000 random lists of the same size
           (at most 500 genes). The false discovery rate comes from 50 random lists, which takes a while for big lists:
           it is left out for lists over 500 genes unless you tick it. Each aspect shows as soon as it is done.</p>
