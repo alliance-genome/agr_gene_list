@@ -67,14 +67,16 @@ The development site is https://genelist.dev.yeastgenome.org.
     [go-termfinder-python](https://pypi.org/project/go-termfinder-python/) (the Python port of the Perl
     GO::TermFinder that SGD, CGD and MGI run). One GO aspect at a time; the background is every gene with a GO
     annotation, or a list the user pastes; evidence codes can be left out (their annotations no longer count, the
-    genes stay in the background); Bonferroni, simulation (1,000 random lists, up to 2,000 genes) or no correction,
-    with an optional false discovery rate (50 random lists); list genes without an annotation count in the list
-    size, as in GO::TermFinder. Each aspect's table downloads as TSV. Its GO tree is drawn as CGD's GO Term
-    Finder draws it (after GO::View): the enriched terms (the best 60 at most) with every ancestor up to the
-    root, coloured by p-value, and the list genes in boxes under their most specific enriched terms; laid out
-    in layers on the page with Cytoscape, with zoom, pan and a PNG download (`goterms.GoTools.graph`).
-    Memory: a species' GO Term Finder data (about 100 MB for SGD, 360 MB for MGI) is set up on first use, in
-    1-4 seconds, and kept only for the species used last (`goterms.MAX_SPECIES`).
+    genes stay in the background); Bonferroni, simulation (1,000 random lists, up to 500 genes) or no correction,
+    with an optional false discovery rate (50 random lists; the page leaves it out for lists over 500 genes unless
+    ticked, as it takes most of the time: 1,140 SGD genes take ~12 s with it, 1 s without); the page asks for each
+    aspect separately and shows each as soon as it is done; list genes without an annotation count in the list
+    size, as in GO::TermFinder. Each aspect's table downloads as TSV. Its GO tree is drawn as CGD's GO Term Finder
+    draws it (after GO::View): the enriched terms (the best 60 at most) with every ancestor up to the root,
+    coloured by p-value, and the list genes in boxes under their most specific enriched terms; laid out in layers
+    on the page with Cytoscape, with zoom, pan and a PNG download (`goterms.GoTools.graph`). Memory: a species' GO
+    Term Finder data (about 100 MB for SGD, 360 MB for MGI) is set up on first use, in 1-4 seconds, and kept only
+    for the species used last (`goterms.MAX_SPECIES`).
 - **GO Slim.** SGD's GO Slim Mapper for every species: how many list genes each term of a GO slim covers (annotated
   to it or a more specific term), next to the genome's count, and which list genes no chosen term covers. The slims
   are the GO Consortium's subsets in go-basic.obo: the Alliance slim (`goslim_agr`), the generic slim and, for

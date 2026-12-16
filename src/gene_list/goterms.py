@@ -15,7 +15,7 @@ ASPECTS = {'P': ('biological_process', 'GO:0008150', 'Biological process'),
            'F': ('molecular_function', 'GO:0003674', 'Molecular function'),
            'C': ('cellular_component', 'GO:0005575', 'Cellular component')}
 CORRECTIONS = ('bonferroni', 'simulation', 'none')
-SIMULATION_MAX_GENES = 2000     # simulation tests 1,000 random lists the size of the user's
+SIMULATION_MAX_GENES = 500      # simulation tests 1,000 random lists the size of the user's (a minute for 1,000 genes)
 GRAPH_MAX_TERMS = 60          # a GO tree draws at most the best 60 terms
 SEED = 1                        # simulation and FDR draws are reproducible
 # Memory: each species' GO Term Finder data (about 100 MB for SGD, 360 MB for MGI; set up in 1-4 s) is kept

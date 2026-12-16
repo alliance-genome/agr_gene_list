@@ -124,7 +124,7 @@
       </div>
       <div id="gotf-options" hidden>
         <div class="row">
-          <span id="gotf-aspects">
+          <span id="gotf-aspects" role="group" aria-label="GO aspects"><strong>Aspects:</strong>
             <label><input type="checkbox" value="P" checked> Process</label>
             <label><input type="checkbox" value="F" checked> Function</label>
             <label><input type="checkbox" value="C" checked> Component</label>
@@ -150,7 +150,8 @@
           rel="noopener">go-termfinder-python</a>, the Python port of GO::TermFinder) tests each GO term of the chosen
           aspect with the hypergeometric distribution. Annotations count for each term's ancestors. Bonferroni
           multiplies by the number of terms tested; simulation compares with 1,000 random lists of the same size
-          (at most 2,000 genes). The false discovery rate comes from 50 random lists.</p>
+          (at most 500 genes). The false discovery rate comes from 50 random lists, which takes a while for big lists:
+          it is left out for lists over 500 genes unless you tick it. Each aspect shows as soon as it is done.</p>
       </div>
       <div id="enrichment"></div>
     </div>

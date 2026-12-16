@@ -126,6 +126,7 @@ async function init() {
   $('#tea').onchange = () => drawn.enrichment && runEnrichment();
   for (const r of document.querySelectorAll('[name=enrich-method]')) r.onchange = chooseEnrichMethod;
   $('#run-gotf').onclick = runGoTermFinder;
+  $('#gotf-fdr').onchange = () => { gotfFdrChosen = true; };
   buildSlimPicker();
   $('#run-network').onclick = runNetwork;
   $('#layout').onchange = () => network && network.layout(layoutOptions()).run();
@@ -616,6 +617,12 @@ function enrichmentTable(r) {
 // ----- GO Term Finder (go-termfinder-python): one GO aspect at a time, as on SGD
 
 let gotfOptions = null;
+// The false discovery rate (50 random lists) takes most of the time for big lists: the page leaves it out for lists
+// over this size unless the user ticks it
+const GOTF_FDR_MAX_GENES = 500;
+let gotfFdrChosen = false;
+let gotfRun = 0;            // a newer run's results replace an older run's, whichever comes back first
+const GOTF_ASPECTS = { P: 'biological process', F: 'molecular function', C: 'cellular component' };
 
 async function chooseEnrichMethod() {
   const gotf = enrichMethod() === 'gotf';
@@ -659,22 +666,49 @@ function gotfRequest() {
 async function runGoTermFinder() {
   drawn.enrichment = true;
   const box = $('#enrichment');
+  const autoFdr = !gotfFdrChosen && genes.length > GOTF_FDR_MAX_GENES;
+  if (!gotfFdrChosen) $('#gotf-fdr').checked = !autoFdr;
   const req = gotfRequest();
   if (!req.aspects.length) {
     box.replaceChildren(el('p', { class: 'warn' }, 'Choose at least one aspect.'));
     return;
   }
-  busy(box, 'Running GO Term Finder…');
-  let res;
-  try {
-    res = await json('go-term-finder', req);
-  } catch (e) {
-    fail(box, e);
+  const simMax = gotfOptions ? gotfOptions.simulation_max_genes : GOTF_FDR_MAX_GENES;
+  if (req.correction === 'simulation' && genes.length > simMax) {
+    box.replaceChildren(el('p', { class: 'warn' }, `Simulation correction takes at most ${simMax} genes ` +
+      `(this list has ${genes.length}): choose Bonferroni, or a shorter list.`));
     return;
   }
-  const notes = res.background_unknown.length
-    ? [el('p', { class: 'warn' }, `Background names not found (left out): ${res.background_unknown.join(', ')}`)] : [];
-  box.replaceChildren(...notes, ...res.results.map((r) => gotfTable(r, req)));
+  const run = ++gotfRun;
+  const notes = el('div');
+  if (autoFdr) {
+    notes.append(el('p', { class: 'note' }, `The false discovery rate is left out for lists over ` +
+      `${GOTF_FDR_MAX_GENES} genes, as it takes a while; tick False discovery rate to include it.`));
+  }
+  // each aspect is its own request, shown as soon as it is done (biological process takes longest)
+  const slots = req.aspects.map((a) => {
+    const slot = el('div');
+    busy(slot, `Running GO Term Finder: ${GOTF_ASPECTS[a]}…`);
+    return slot;
+  });
+  box.replaceChildren(notes, ...slots);
+  let warned = false;
+  await Promise.all(req.aspects.map(async (aspect, i) => {
+    let res;
+    try {
+      res = await json('go-term-finder', { ...req, aspects: [aspect] });
+    } catch (e) {
+      if (run === gotfRun) fail(slots[i], e);
+      return;
+    }
+    if (run !== gotfRun) return;
+    if (!warned && res.background_unknown.length) {
+      warned = true;
+      notes.append(el('p', { class: 'warn' },
+        `Background names not found (left out): ${res.background_unknown.join(', ')}`));
+    }
+    slots[i].replaceChildren(...res.results.map((r) => gotfTable(r, req)));
+  }));
 }
 
 function gotfTable(r, req) {
@@ -705,7 +739,7 @@ function gotfTable(r, req) {
       t.genes.map((g) => g.symbol).join(','), t.genes.map((g) => g.id).join(',')]));
   const graphBox = el('div', { class: 'go-graph', hidden: true });
   const graphButton = el('button', { class: 'link small' }, 'Draw GO tree');
-  graphButton.onclick = () => drawGoGraph(graphBox, { ...req, aspect: r.aspect }, name);
+  graphButton.onclick = () => drawGoGraph(graphBox, { ...req, aspect: r.aspect, fdr: false }, name);
   const box = el('div', { class: 'enrich-grid' });
   const section = el('section', { class: 'enrich' }, title, ...notes, tsvButton, ' ', graphButton, graphBox, box);
   const num = { flex: 0, filter: 'agNumberColumnFilter', cellClass: 'ag-right-aligned-cell',
