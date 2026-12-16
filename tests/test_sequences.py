@@ -93,3 +93,63 @@ def test_translate():
     assert sequences.translate('ATGTGATAA') == 'M*'
     assert sequences.translate('ATGTGAATA', 3) == 'MWM'
     assert sequences.translate('ATGNNN') == 'MX'
+
+
+# ----- restriction fragments and six-frame translations (SGD's EMBOSS restrict and remap)
+
+SITES = 'ATGGAATTCAAAGCTTTGGCTAGCAAATAA'     # EcoRI G^AATTC at 4-9, AluI AG^CT at 12-15, NheI G^CTAGC at 19-24
+
+
+def test_restriction_sites_give_cuts_and_fragments():
+    cutting, not_cutting = sequences.restriction_sites(SITES)
+    c = {r['enzyme']: r for r in cutting}
+    assert c['EcoRI']['site'] == 'G^AATT_C' and c['EcoRI']['cuts'] == [4] and c['EcoRI']['fragments'] == [4, 26]
+    assert c['AluI']['cuts'] == [13] and 'AluBI' in c['AluI']['also']        # isoschizomers are listed once
+    assert c['NheI']['cuts'] == [19] and c['BmtI']['cuts'] == [23]           # neoschizomers cut elsewhere
+    assert 'BamHI' in not_cutting and 'EcoRI' not in not_cutting
+    names = [r['enzyme'] for r in cutting] + not_cutting
+    assert len(names) == len(set(names)) == len(sequences.enzymes())
+    assert all(len(e.site) >= 4 and e.suppl for e, _ in sequences.enzymes())   # commercial, 4+ base sites
+
+
+def test_six_frame_marks_cuts_over_the_translations():
+    cutting, _ = sequences.restriction_sites(SITES)
+    text = sequences.six_frame(SITES, [r for r in cutting if r['enzyme'] in ('EcoRI', 'AluI')])
+    lines = text.splitlines()
+    seq_line = next(i for i, line in enumerate(lines) if line.startswith('  1 '))
+    assert lines[seq_line] == '  1 %s 30' % SITES
+    col = lambda line, s: line.index(s) - 4          # noqa: E731  (sequence starts at column 4)
+    assert col(lines[seq_line - 4], '|') == 4                     # EcoRI cuts before base 5 (0-based 4)
+    assert 'EcoRI' in lines[seq_line - 5] and 'AluI' in lines[seq_line - 5]
+    assert lines[seq_line - 3] == ' +1  M  E  F  K  A  L  A  S  K  *'           # amino acids under codon middles
+    assert lines[seq_line + 1] == '    ' + 'TACCTTAAGTTTCGAAACCGATCGTTTATT'
+    assert lines[seq_line + 2].startswith(' -1  H  F  E') and lines[seq_line + 2].endswith('F  L')
+
+
+def analysis(client, **kw):
+    return client.post('/sgd/api/sequence-analysis', json=kw)
+
+
+def test_sequence_analysis_of_genes_and_regions(client):
+    r = analysis(client, analysis='restriction', gene='SGD:S1')
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert (j['symbol'], j['kind'], j['length'], j['table']) == ('ATG1', 'genomic', 21, 1)
+    assert j['rebase'].startswith('REBASE ') and len(j['enzymes']) + len(j['not_cutting']) == \
+        len(sequences.enzymes())
+    # flanks and coding DNA as the sequence table gives them
+    assert analysis(client, analysis='restriction', gene='SGD:S1', up=3, down=2).json()['length'] == 26
+    assert analysis(client, analysis='restriction', gene='SGD:S1', kind='coding').json()['length'] == 15
+    # a mitochondrial region reads with the yeast mitochondrial code: ATG TGA ATA TAA is M W M stop
+    j = analysis(client, analysis='six-frame', chrom='chrmt', start=1, end=12).json()
+    assert j['table'] == 3 and j['kind'] == 'region' and ' +1  M  W  M  *' in j['text'].splitlines()
+
+
+def test_sequence_analysis_rejects_what_it_cannot_do(client, monkeypatch):
+    assert analysis(client, analysis='blast', gene='SGD:S1').status_code == 422
+    assert analysis(client, analysis='restriction', gene='SGD:S1', kind='protein').status_code == 422
+    assert analysis(client, analysis='restriction', gene='SGD:nope').status_code == 422
+    assert analysis(client, analysis='restriction').status_code == 422
+    monkeypatch.setattr(sequences, 'MAX_ANALYSIS', 10)
+    r = analysis(client, analysis='six-frame', gene='SGD:S1')
+    assert r.status_code == 422 and 'at most 10' in r.json()['detail']

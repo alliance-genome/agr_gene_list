@@ -94,10 +94,17 @@ The development site is https://genelist.dev.yeastgenome.org.
   DNA and protein. Pseudogenes have no CDS in the gene models; as on SGD, their coding sequence is the whole
   feature. Other species need their genome and gene model URLs in their config (their genomes are larger: the
   build keeps whole chromosomes in SQLite, which suits yeast's 12 Mb).
+  Any gene's DNA (as shown) or region of up to 50,000 bases also gives, as SGD's EMBOSS restrict and remap do,
+  its **restriction fragments** (each enzyme that cuts: its site, cuts and fragment sizes; and the enzymes that do
+  not cut) and a **six-frame translation** with the cut sites marked. The enzymes are SGD's choice (`-enzyme all
+  -sitelen 4`): the commercially available ones with sites of 4 or more bases, one per set of isoschizomers with
+  the same site and cuts. They are the only data not from the Alliance or GO: REBASE, as bundled with Biopython
+  (pinned in `pyproject.toml`, so the REBASE release changes only with it).
 - **Links to a tool.** `<mod>/?tool=go-term-finder`, `<mod>/?tool=go-slim` or `<mod>/?tool=sequences` opens that
   tool once the list is analyzed, for a MOD's own GO Term Finder, GO Slim Mapper and sequence links; adding
   `&genes=ATG1,ATG13` (commas, spaces or semicolons) fills in the list and runs it at once. `?genes=` alone opens
-  the gene table.
+  the gene table. With sequences, `&emboss=restrict` or `&emboss=remap` (the names in SGD's links) also opens the
+  first gene's restriction fragments or six-frame translation.
 - **Network.** Connections among the list genes:
   - protein-protein, genetic and other molecular interactions, and SGD regulation;
   - SPELL co-expression, co-cited papers and paralogs;
@@ -348,6 +355,7 @@ Each species has its API under `/<mod>/api/`, documented at `/api/docs`:
 | `GET go-slims`, `POST go-slim` | the species' GO slims and their terms; the GO Slim Mapper (`genes`, `slim`, `aspect`, `terms`) |
 | `POST sequences` | each gene's sequence (`genes`, `kind`: genomic, coding or protein, `up`, `down`, `reverse`) |
 | `POST sequence-region` | a chromosome region (`chrom`, `start`, `end`, `reverse`) |
+| `POST sequence-analysis` | restriction fragments or a six-frame translation (`analysis`: restriction or six-frame; a `gene` with `kind`, `up`, `down`, or `chrom`, `start`, `end`; `reverse`; `max_cuts`) |
 | `POST network` | nodes and edges (`kinds`, `min_evidence`, `neighbors`, `term_nodes`) |
 | `POST annotations` | one annotation type as TSV |
 | `POST orthologs` | the list's orthologs in one species (`genes`, `species`, `level`: `best`, `best_reverse`, `all`) |

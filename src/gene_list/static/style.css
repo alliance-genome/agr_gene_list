@@ -325,3 +325,7 @@ footer { margin: 24px 0 40px; }
 .go-graph-controls button { width: 28px; height: 28px; padding: 0; font-size: 16px; line-height: 1; }
 .go-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: .82rem; color: var(--muted); margin: 4px 0 6px; }
 .go-legend .swatch { display: inline-block; width: 12px; height: 12px; border: 1px solid #666; vertical-align: -2px; }
+
+/* Restriction fragments and six-frame translations */
+.seq-table td.site { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+pre.six-frame { line-height: 1.25; max-height: 70vh; }

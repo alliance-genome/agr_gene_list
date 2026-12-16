@@ -108,6 +108,19 @@ class RegionRequest(BaseModel):
     reverse: bool = False
 
 
+class SequenceAnalysisRequest(BaseModel):
+    analysis: str = Field(..., description='restriction (fragments) or six-frame (translation)')
+    gene: str | None = Field(None, max_length=200, description="a gene's DNA (as /api/sequences gives it)")
+    kind: str = Field('genomic', description='genomic or coding')
+    up: int = Field(0, ge=0, le=sequences.MAX_FLANK)
+    down: int = Field(0, ge=0, le=sequences.MAX_FLANK)
+    chrom: str | None = Field(None, max_length=100, description='or a chromosome region')
+    start: int | None = Field(None, ge=1)
+    end: int | None = Field(None, ge=1)
+    reverse: bool = False
+    max_cuts: int = Field(0, ge=0, description='six-frame: mark only enzymes that cut at most this often (0: all)')
+
+
 class ValuesRequest(BaseModel):
     spell_ids: list[int] = Field(..., max_length=HEATMAP_MAX_GENES)
 
@@ -357,6 +370,43 @@ def mod_routes(app, inst):
             return inst.sequences.region(req.chrom, req.start, req.end, req.reverse)
         except ValueError as e:
             raise HTTPException(422, str(e))
+
+    @app.post(p + '/api/sequence-analysis')
+    def sequence_analysis(req: SequenceAnalysisRequest):
+        """Restriction fragments or a six-frame translation of a gene's DNA or a chromosome region, as SGD's
+        Gene/Sequence Resources gives them (EMBOSS restrict and remap there; REBASE's enzymes from Biopython here)."""
+        if req.analysis not in ('restriction', 'six-frame'):
+            raise HTTPException(422, 'analysis must be restriction or six-frame')
+        if req.kind not in ('genomic', 'coding'):
+            raise HTTPException(422, 'kind must be genomic or coding')
+        try:
+            seqs = inst.sequences
+            if req.gene:
+                if req.gene not in inst.genes:
+                    raise ValueError('unknown gene %s' % req.gene)
+                s = seqs.gene(req.gene, req.kind, req.up, req.down, req.reverse)
+                if s is None:
+                    raise ValueError('%s has no %s DNA' % (inst.genes[req.gene]['symbol'], req.kind))
+                s.update(symbol=inst.genes[req.gene]['symbol'], systematic=inst.genes[req.gene]['systematic'])
+            elif req.chrom and req.start and req.end:
+                s = seqs.region(req.chrom, req.start, req.end, req.reverse)
+            else:
+                raise ValueError('give a gene or a chromosome region')
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        seq = s.pop('seq')
+        if len(seq) > sequences.MAX_ANALYSIS:
+            raise HTTPException(422, '%s bases; at most %s can be analyzed' % (
+                format(len(seq), ','), format(sequences.MAX_ANALYSIS, ',')))
+        cutting, not_cutting = sequences.restriction_sites(seq)
+        table = 3 if s['chrom'] in sequences.MITOCHONDRIAL else 1
+        out = dict(s, analysis=req.analysis, length=len(seq), kind=req.kind if req.gene else 'region',
+                   reverse=req.reverse, enzymes=cutting, not_cutting=not_cutting, table=table,
+                   rebase=sequences.rebase_version())
+        if req.analysis == 'six-frame':
+            marked = [c for c in cutting if not req.max_cuts or len(c['cuts']) <= req.max_cuts]
+            out.update(text=sequences.six_frame(seq, marked, table), max_cuts=req.max_cuts)
+        return out
 
     @app.post(p + '/api/network')
     def network(req: NetworkRequest):

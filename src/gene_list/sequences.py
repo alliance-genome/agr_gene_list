@@ -8,6 +8,7 @@ DNA (the CDS pieces joined); and its protein (the coding DNA translated, with th
 mitochondrial genes). Any stretch of a chromosome can be had too. Every sequence can be reverse-complemented.
 """
 import gzip
+import re
 import threading
 from collections import defaultdict
 from urllib.parse import unquote
@@ -15,6 +16,9 @@ from urllib.parse import unquote
 MAX_FLANK = 10_000              # bases up- or downstream of a gene
 MAX_REGION = 2_000_000          # bases in a chromosome region (a whole yeast chromosome fits)
 MITOCHONDRIAL = {'chrmt', 'chrM', 'MT', 'mitochondrion_genome'}
+# bases for restriction fragments or a six-frame translation (the longest yeast gene, MDN1, is under 15,000)
+MAX_ANALYSIS = 50_000
+LINE = 60                       # bases a line of a six-frame translation
 
 _BASES = 'TCAG'
 _CODONS = [a + b + c for a in _BASES for b in _BASES for c in _BASES]
@@ -35,6 +39,112 @@ def translate(dna, table=1):
     code = CODE[table]
     protein = ''.join(code.get(dna[i:i + 3], 'X') for i in range(0, len(dna) - 2, 3))
     return protein[:-1] if protein.endswith('*') else protein
+
+
+def _sites_text(e):
+    """An enzyme's site with its cuts (G^AATT_C: ^ the top strand, _ the bottom), or the bare site."""
+    return e.site if e.cut_twice() else e.elucidate()
+
+
+_enzymes = None
+
+
+def enzymes():
+    """The restriction enzymes SGD's EMBOSS restrict and remap use (-enzyme all -sitelen 4, their defaults): the
+    commercially available ones with a site of 4 bases or more, one per group of isoschizomers with the same site
+    and cuts (the one most suppliers sell), with the group's other names. From REBASE, as bundled with Biopython."""
+    global _enzymes
+    if _enzymes is None:
+        from Bio.Restriction import CommOnly
+        groups = defaultdict(list)
+        for e in CommOnly:
+            if e.size >= 4 and not e.is_unknown():
+                groups[(e.site, e.fst5, e.fst3, e.scd5, e.scd3)].append(e)
+        out = []
+        for members in groups.values():
+            members.sort(key=lambda e: (-len(e.suppl), str(e)))
+            out.append((members[0], sorted(str(e) for e in members[1:])))
+        _enzymes = sorted(out, key=lambda m: str(m[0]).lower())
+    return _enzymes
+
+
+def rebase_version():
+    """The REBASE release Biopython's enzymes come from ("REBASE 404, Biopython 1.89")."""
+    import Bio
+    from Bio.Restriction import Restriction_Dictionary
+    with open(Restriction_Dictionary.__file__) as fh:
+        m = re.search(r'REBASE emboss files version (\d+)', fh.read(4000))
+    return 'REBASE %s, Biopython %s' % (m.group(1) if m else '?', Bio.__version__)
+
+
+def restriction_sites(seq):
+    """Each enzyme's cuts in a DNA sequence (linear), as a dict: enzyme, also (isoschizomers), site, cuts (the
+    1-based bases each top-strand cut follows) and fragments (their lengths in order along the sequence); and
+    the enzymes that do not cut."""
+    from Bio.Restriction import RestrictionBatch
+    from Bio.Seq import Seq
+    groups = enzymes()
+    found = RestrictionBatch([e for e, _ in groups]).search(Seq(seq), linear=True)
+    cutting, not_cutting = [], []
+    for e, others in groups:
+        # Biopython gives the first base after each cut; a cut at either end splits nothing
+        after = sorted({p - 1 for p in found.get(e, ()) if 1 < p <= len(seq)})
+        if not after:
+            not_cutting.append(str(e))
+            continue
+        bounds = [0] + after + [len(seq)]
+        cutting.append({'enzyme': str(e), 'also': others, 'site': _sites_text(e), 'cuts': after,
+                        'fragments': [b - a for a, b in zip(bounds, bounds[1:])]})
+    return cutting, not_cutting
+
+
+def six_frame(seq, cutting=(), table=1):
+    """A six-frame translation map of a DNA sequence, as text (like SGD's EMBOSS remap), 60 bases a line: the
+    cut sites marked above (each enzyme's name starts over the first base after its cut), the three forward
+    frames, the sequence numbered from 1, its complement, and the three reverse frames. Each amino acid stands
+    under the middle base of its codon."""
+    n, code = len(seq), CODE[table]
+    rc = reverse_complement(seq)
+    frames = []
+    for f in range(3):
+        row = [' '] * n
+        for j in range(f, n - 2, 3):
+            row[j + 1] = code.get(seq[j:j + 3], 'X')
+        frames.append(('+%d' % (f + 1), ''.join(row)))
+    for f in range(3):
+        row = [' '] * n
+        for k in range(f, n - 2, 3):
+            row[n - k - 2] = code.get(rc[k:k + 3], 'X')
+        frames.append(('-%d' % (f + 1), ''.join(row)))
+    marks = defaultdict(list)           # 0-based index of the first base after a cut -> enzymes
+    for c in cutting:
+        for a in c['cuts']:
+            marks[a].append(c['enzyme'])
+    complement = seq.translate(_COMPLEMENT)
+    w = max(3, len(str(n)))
+    pad = ' ' * (w + 1)
+    lines = []
+    for i in range(0, n, LINE):
+        end = min(n, i + LINE)
+        rows, ticks = [], [' '] * (end - i)
+        for col in sorted(x - i for x in marks if i <= x < end):
+            ticks[col] = '|'
+            for name in sorted(marks[col + i], key=str.lower):
+                for row in rows:                # the first row with room (a space after the last name)
+                    if len(row) < col:
+                        row.extend(' ' * (col - len(row)) + name)
+                        break
+                else:
+                    rows.append(list(' ' * col + name))
+        lines += [pad + ''.join(r).rstrip() for r in reversed(rows)]
+        if rows:
+            lines.append(pad + ''.join(ticks).rstrip())
+        lines += [('%*s %s' % (w, name, row[i:end])).rstrip() for name, row in frames[:3]]
+        lines.append('%*d %s %d' % (w, i + 1, seq[i:end], end))
+        lines.append(pad + complement[i:end])
+        lines += [('%*s %s' % (w, name, row[i:end])).rstrip() for name, row in frames[3:]]
+        lines.append('')
+    return '\n'.join(lines)
 
 
 def _open(path):

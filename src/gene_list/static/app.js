@@ -1552,6 +1552,13 @@ async function runSequences() {
     return;
   }
   box.replaceChildren(sequenceResults(res));
+  $('#seq-analysis').replaceChildren();
+  if (pendingAnalysis && res.sequences.length && kind !== 'protein') {
+    const s = res.sequences[0];
+    runAnalysis({ analysis: pendingAnalysis, gene: s.id, kind, up: res.up, down: res.down, reverse: res.reverse },
+      $('#seq-analysis'));
+  }
+  pendingAnalysis = null;
 }
 
 function sequenceResults(r) {
@@ -1576,14 +1583,20 @@ function sequenceResults(r) {
   }
   if (!r.sequences.length) return el('section', { class: 'enrich' }, ...parts);
   const byId = Object.fromEntries(genes.map((g) => [g.id, g]));
+  const dna = r.kind !== 'protein';
+  const analyze = (s, analysis) => runAnalysis({ analysis, gene: s.id, kind: r.kind, up: r.up, down: r.down,
+    reverse: r.reverse }, $('#seq-analysis'));
   const rows = r.sequences.map((s) => el('tr', {},
     el('td', {}, byId[s.id] ? geneLink(byId[s.id]) : s.symbol, el('span', { class: 'id' }, ` ${s.systematic || ''}`)),
     el('td', {}, jbrowseLink(s.chrom, s.start, s.end), ` (${s.strand})`),
     el('td', { class: 'n' }, `${s.seq.length.toLocaleString()} ${unit}`),
     el('td', {}, s.feature.replace(/_/g, ' ') + (s.introns ? `, ${s.introns} intron${s.introns > 1 ? 's' : ''}` : '')
-      + (s.notes.length ? `; ${s.notes.join('; ')}` : ''))));
+      + (s.notes.length ? `; ${s.notes.join('; ')}` : '')),
+    ...(dna ? [el('td', {}, ...ANALYSES.map(([key, label], i) => [i ? ' · ' : '',
+      el('button', { class: 'link small', onclick: () => analyze(s, key) }, label)]).flat())] : [])));
+  const heads = ['Gene', 'Location (JBrowse)', 'Length', 'Feature', ...(dna ? ['Analyze'] : [])];
   const table = el('div', { class: 'scroll seq-table' }, el('table', { class: 'grid' },
-    el('thead', {}, el('tr', {}, ...['Gene', 'Location (JBrowse)', 'Length', 'Feature'].map((h) => el('th', {}, h)))),
+    el('thead', {}, el('tr', {}, ...heads.map((h) => el('th', {}, h)))),
     el('tbody', {}, ...rows)));
   const shown = r.sequences.slice(0, SEQ_PREVIEW);
   const preview = el('pre', { class: 'fasta' }, shown.map((s) => fastaEntry(header(s), s.seq)).join(''));
@@ -1616,13 +1629,90 @@ function regionForm() {
     const save = el('button', {}, 'Download FASTA');
     save.onclick = () => saveFasta(text, `${cfg.key}_${r.chrom}_${r.start}-${r.end}.fasta`);
     const shown = text.length > 200000 ? text.slice(0, 200000) + '…\n' : text;
+    const result = el('div');
+    const buttons = r.seq.length <= MAX_ANALYSIS ? ANALYSES.map(([key, label]) => el('button',
+      { class: 'link small', onclick: () => runAnalysis({ analysis: key, chrom: r.chrom, start: +start.value,
+        end: +end.value, reverse: reverse.checked }, result) }, label)) : [];
     out.replaceChildren(el('p', {}, jbrowseLink(r.chrom, r.start, r.end, name),
-      ` · ${r.seq.length.toLocaleString()} bp `, save), el('pre', { class: 'fasta' }, shown));
+      ` · ${r.seq.length.toLocaleString()} bp `, save, ...buttons.map((b) => [' ', b]).flat()), result,
+    el('pre', { class: 'fasta' }, shown));
   };
   return el('div', {}, el('div', { class: 'row' }, el('label', {}, 'Chromosome ', chrom),
     el('label', {}, 'from ', start), el('label', {}, 'to ', end),
     el('label', {}, reverse, ' Reverse complement'), go),
   el('p', { class: 'note' }, 'An end before the start gives the minus strand. At most 2,000,000 bases.'), out);
+}
+
+// Restriction fragments and six-frame translations of a gene's DNA or a region, like SGD's Gene/Sequence Resources
+// (EMBOSS restrict and remap there); the enzymes are REBASE's, from Biopython (gene_list.sequences)
+const ANALYSES = [['restriction', 'Restriction fragments'], ['six-frame', 'Six-frame translation']];
+const MAX_ANALYSIS = 50000;
+const CUT_LIMITS = [[0, 'any number of times'], [1, 'once'], [2, 'at most twice'], [3, 'at most 3 times']];
+let pendingAnalysis = null;           // from a link: ?tool=sequences&genes=YFL039C&emboss=restrict (or remap)
+
+async function runAnalysis(req, box) {
+  busy(box, 'Analyzing…');
+  let r;
+  try {
+    r = await json('sequence-analysis', req);
+  } catch (e) {
+    fail(box, e);
+    return;
+  }
+  box.replaceChildren(analysisResult(r, req, box));
+  box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function analysisResult(r, req, box) {
+  const title = Object.fromEntries(ANALYSES)[r.analysis];
+  const loc = `${r.chrom}:${r.start}-${r.end}(${r.strand})`;
+  const what = r.kind === 'region' ? `${loc}${r.reverse ? ', reverse complement' : ''}`
+    : `${r.systematic || r.id} ${r.symbol} · ${SEQ_KINDS[r.kind]}` + (req.up || req.down
+      ? `, plus ${req.up} bases upstream and ${req.down} downstream` : '') + (r.reverse ? ', reverse complement' : '');
+  const name = r.kind === 'region' ? `${r.chrom}_${r.start}-${r.end}` : r.systematic || r.symbol || r.id;
+  const limit = el('select', {}, ...CUT_LIMITS.map(([n, label]) => el('option', { value: n }, label)));
+  limit.value = r.analysis === 'six-frame' ? r.max_cuts || 0 : 0;
+  const head = [el('h3', {}, title, el('span', { class: 'count' }, ` ${what}`)),
+    el('p', { class: 'note' }, jbrowseLink(r.chrom, r.start, r.end, loc), ` · ${r.length.toLocaleString()} bp · `
+      + `commercially available enzymes with sites of 4 or more bases, one per set of isoschizomers (${r.rebase})`
+      + (r.table === 3 ? ' · yeast mitochondrial code' : ''))];
+  const cutsLabel = el('label', {}, 'Enzymes that cut ', limit);
+  if (r.analysis === 'six-frame') {
+    limit.onchange = () => runAnalysis({ ...req, max_cuts: +limit.value }, box);
+    const save = el('button', {}, 'Download text');
+    save.onclick = () => saveBlob(new Blob([r.text], { type: 'text/plain' }), `${cfg.key}_${name}_six_frame.txt`);
+    const marked = r.enzymes.filter((c) => !r.max_cuts || c.cuts.length <= r.max_cuts).length;
+    return el('section', { class: 'enrich' }, ...head, el('div', { class: 'row' }, cutsLabel, save),
+      el('p', { class: 'note' }, `${marked} enzymes marked; each name starts over the first base after its cut. `
+        + 'Frames +1 to +3 read the top strand, -1 to -3 the bottom; each amino acid is under the middle base of '
+        + 'its codon (* a stop).'),
+      el('pre', { class: 'fasta six-frame' }, r.text));
+  }
+  const tbody = el('tbody');
+  const fill = () => {
+    const max = +limit.value;
+    tbody.replaceChildren(...r.enzymes.filter((c) => !max || c.cuts.length <= max).map((c) => el('tr', {},
+      el('td', {}, c.enzyme, c.also.length ? el('span', { class: 'id', title: 'Isoschizomers' },
+        ` (${c.also.join(', ')})`) : ''),
+      el('td', { class: 'site' }, c.site), el('td', { class: 'n' }, c.cuts.length),
+      el('td', {}, c.cuts.map((n) => n.toLocaleString()).join(', ')),
+      el('td', {}, c.fragments.map((n) => n.toLocaleString()).join(', ')))));
+  };
+  limit.onchange = fill;
+  fill();
+  const save = el('button', {}, 'Download TSV');
+  save.onclick = () => saveTsv(`${cfg.key}_${name}_restriction.tsv`,
+    ['enzyme', 'isoschizomers', 'site', 'cuts', 'cut after base', 'fragments (bp)'],
+    r.enzymes.map((c) => [c.enzyme, c.also.join(' '), c.site, c.cuts.length, c.cuts.join(' '),
+      c.fragments.join(' ')]));
+  return el('section', { class: 'enrich' }, ...head, el('div', { class: 'row' }, cutsLabel, save),
+    el('p', { class: 'note' }, `${r.enzymes.length} enzymes cut. Sites: ^ marks the cut in the top strand, _ in `
+      + 'the bottom strand. Fragments are in order along the sequence.'),
+    el('div', { class: 'scroll seq-table' }, el('table', { class: 'grid' },
+      el('thead', {}, el('tr', {}, ...['Enzyme', 'Site', 'Cuts', 'Cuts after base', 'Fragments (bp)']
+        .map((h) => el('th', {}, h)))), tbody)),
+    el('details', {}, el('summary', {}, `${r.not_cutting.length} enzymes do not cut`),
+      el('p', { class: 'note' }, r.not_cutting.join(', '))));
 }
 
 // Links straight to a tool, for MODs' own GO Term Finder and GO Slim Mapper links: ?tool=go-term-finder or
@@ -1636,8 +1726,8 @@ const TOOLS = {
   'go-slim': ['goslim', 'GO Slim Mapper', 'Sort your genes into broad GO categories, the terms of a GO slim. ' +
     'Paste or upload your genes and click Run GO Slim Mapper; choose the slim, the aspect and its terms below.'],
   sequences: ['sequences', 'Gene/Sequence Resources', 'Get the genomic DNA (with flanking bases if you like), ' +
-    'coding DNA or protein of your genes. Paste or upload your genes and click Get sequences; or get any stretch ' +
-    'of a chromosome below.', 'Get sequences'],
+    'coding DNA or protein of your genes, and their restriction fragments or six-frame translations. Paste or ' +
+    'upload your genes and click Get sequences; or get any stretch of a chromosome below.', 'Get sequences'],
 };
 // a tool a species does not have (no GO slims, no genome sequence here) opens the page as usual
 const toolMissing = (tab) => (tab === 'goslim' && !(cfg.go_slims || []).length)
@@ -1648,6 +1738,9 @@ function openTool() {
   const tool = TOOLS[params.get('tool')];
   const listed = (params.get('genes') || '').split(/[\s,;]+/).filter(Boolean);
   if (!tool && !listed.length) return false;
+  // SGD's links name EMBOSS programs: emboss=restrict (restriction fragments) or remap (six-frame translation)
+  const wanted = { restrict: 'restriction', remap: 'six-frame', restriction: 'restriction', 'six-frame': 'six-frame' };
+  if (tool && tool[0] === 'sequences') pendingAnalysis = wanted[params.get('emboss') || params.get('analysis')] || null;
   if (tool && !toolMissing(tool[0])) {
     if (tool[0] === 'enrichment') {
       document.querySelector('[name=enrich-method][value=gotf]').checked = true;
