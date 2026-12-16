@@ -1494,7 +1494,14 @@ async function openOrthologs(target, level) {
 // Links straight to a tool, for MODs' own GO Term Finder and GO Slim Mapper links: ?tool=go-term-finder or
 // ?tool=go-slim opens that tool once the list is analyzed; &genes=ATG1,ATG13 (separated by commas, spaces or
 // semicolons) fills in the list and analyzes it at once. The URL stays, so the link can be bookmarked.
-const TOOLS = { 'go-term-finder': ['enrichment', 'GO Term Finder'], 'go-slim': ['goslim', 'GO Slim Mapper'] };
+// The page says which tool it is opening: a banner above the list, the Analyze button, the title and the heading.
+const TOOLS = {
+  'go-term-finder': ['enrichment', 'GO Term Finder', 'Find the GO terms your genes share more often than chance ' +
+    'would give. Paste or upload your genes and click Run GO Term Finder; the options (aspects, evidence codes, ' +
+    'background, correction) and the results open below.'],
+  'go-slim': ['goslim', 'GO Slim Mapper', 'Sort your genes into broad GO categories, the terms of a GO slim. ' +
+    'Paste or upload your genes and click Run GO Slim Mapper; choose the slim, the aspect and its terms below.'],
+};
 
 function openTool() {
   const params = new URLSearchParams(location.search);
@@ -1507,16 +1514,25 @@ function openTool() {
       chooseEnrichMethod();
     }
     for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('active', b.dataset.tab === tool[0]);
-    if (!listed.length) {
-      $('#resolve').replaceChildren(el('p', { class: 'note' },
-        `${tool[1]}: paste or upload your genes and click Analyze.`));
-    }
+    showToolBanner(tool);
   }
   if (listed.length) {
     $('#genes').value = listed.join('\n');
     analyze();
   }
   return true;
+}
+
+function showToolBanner([, name, text]) {
+  $('#input').prepend(el('div', { class: 'tool-banner', role: 'note' },
+    el('h2', {}, name), el('p', {}, text),
+    el('p', { class: 'note' }, 'Want everything else too? ',
+      el('a', { href: './' }, 'Open the full Gene List Explorer'), ' (annotations, enrichment of every kind of term, '
+      + 'networks and expression).')));
+  $('#analyze').textContent = `Run ${name}`;
+  document.title = `${name} · ${cfg.title}`;
+  const heading = document.querySelector('.agr-title');
+  if (heading) heading.textContent = `${name} · ${cfg.title}`;
 }
 
 // A list handed over by the landing page (species picked there, or one species' genes from Any species) or by
