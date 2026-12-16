@@ -1813,6 +1813,7 @@ function buildChromosomeMap() {
     name: 'chrom-kind', value: k, checked: i === 0, onchange: () => drawn.chromosomes && runChromosomeMap() }),
   ` ${MAP_KINDS[k]}`)));
   $('#chrom-labels').onchange = () => chromMap && drawChromosomeMap(chromMap);
+  $('#chrom-positions').onchange = () => chromMap && drawChromosomeMap(chromMap);
   $('#chrom-svg').onclick = () => chromMap && saveBlob(new Blob([svgText()], { type: 'image/svg+xml' }),
     `${cfg.key}_${chromMap.kind}_map.svg`);
   $('#chrom-png').onclick = () => chromMap && savePng();
@@ -1845,18 +1846,24 @@ function spread(items, top, bottom) {
   return ys;
 }
 
+// a mitochondrial genome (tens of kb beside chromosomes of Mb) is drawn only when a list gene is on it
+const MITO = /^(chr)?(mt|mtdna|m|mito.*|mitochondrion.*)$/i;
+
 function drawChromosomeMap(m) {
   const box = $('#chromosome-map');
-  const chroms = m.chromosomes;
   const genetic = m.kind === 'genetic';
+  const onChrom = new Set(m.genes.map((g) => g.chrom));
+  const chroms = m.chromosomes.filter((c) => !MITO.test(c.name) || onChrom.has(c.name));
   const lo = Math.min(...chroms.map((c) => c.start));
   const hi = Math.max(...chroms.map((c) => c.end));
   const width = Math.max(box.clientWidth || 900, 600);
   const left = 56;
-  const col = Math.max(64, Math.min(170, (width - left) / chroms.length));
+  const col = Math.max(64, Math.min(260, (width - left - 10) / chroms.length));     // the whole width
   const top = 34;
   const y = (v) => top + ((v - lo) / ((hi - lo) || 1)) * MAP_HEIGHT;
   const showNames = $('#chrom-labels').checked;
+  const showPositions = $('#chrom-positions').checked;         // beside the names, so exported figures have them
+  const position = (g) => (genetic ? g.position.toFixed(1) : g.position.toFixed(2));
   const fmt = (v) => (genetic ? v.toFixed(2) : v >= 1 ? v.toFixed(2) : (v * 1000).toFixed(1) + ' kb');
   const svg = sv('svg', { xmlns: SVG_NS, width: left + col * chroms.length + 10, height: top + MAP_HEIGHT + 30,
     class: 'chrom-map', 'font-family': 'system-ui, sans-serif', 'font-size': 10 });
@@ -1897,7 +1904,8 @@ function drawChromosomeMap(m) {
       if (labelled) {
         link.append(sv('polyline', { points: `${x + 12},${ty} ${x + 18},${ys[j]} ${x + 21},${ys[j]}`, fill: 'none',
           stroke: '#c2410c', 'stroke-width': 0.6 }),
-        sv('text', { x: x + 23, y: ys[j] + 3, fill: '#1b2528' }, g.symbol));
+        sv('text', { x: x + 23, y: ys[j] + 3, fill: '#1b2528' }, g.symbol,
+          showPositions ? sv('tspan', { fill: '#666' }, ` (${position(g)})`) : ''));
       }
       svg.append(link);
     });
