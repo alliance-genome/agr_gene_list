@@ -188,6 +188,8 @@ class Instance:
                 'SELECT id, local_id, symbol, name, systematic, biotype, synonyms FROM genes')}
             self.terms = {r['id']: (r['name'], r['ontology'], r['namespace'])
                           for r in con.execute('SELECT * FROM terms')}
+            self.has_term_synonyms = bool(con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'term_synonyms'").fetchone())
             self.parents, self.children = defaultdict(list), defaultdict(list)
             for t, p in con.execute('SELECT term_id, parent_id FROM term_parents'):
                 self.parents[t].append(p)
@@ -440,9 +442,12 @@ class Instance:
     # ----- starting a list from a term
 
     def search_terms(self, kind, query):
-        """Terms of this kind with annotated genes whose ID or name matches the query: exact ID or name first,
-        then names starting with it, then names containing every word; at most MAX_TERM_HITS. Papers are found by
-        PubMed ID or by words of their citation, co-expressed genes by the gene's name."""
+        """Terms of this kind with annotated genes whose ID, name or an exact synonym matches the query: exact ID,
+        name or synonym first, then those starting with it, then those containing every word, shorter before
+        longer (the name before a synonym as long); at most MAX_TERM_HITS. A term found by a synonym says which
+        ("spinocerebellar ataxia" finds autosomal dominant cerebellar ataxia, the parent of spinocerebellar
+        ataxia 1-40). Papers are found by PubMed ID or by words of their citation, co-expressed genes by the
+        gene's name."""
         q = (query or '').strip().lower()
         if not q:
             return []
@@ -452,22 +457,49 @@ class Instance:
             return self._search_coexpression(query.strip())
         sets = self.sets[kind]
         words = q.split()
-        hits = []
-        for t, genes in sets.term_genes.items():
-            name, _, namespace = self.terms.get(t, (t, '', ''))
-            low = name.lower()
-            if t.lower() == q or low == q:
+        best = {}           # term -> (rank, length of the text matched, whether a synonym), synonym matched
+
+        def match(t, text, synonym=None):
+            low = text.lower()
+            if low == q or (synonym is None and t.lower() == q):
                 rank = 0
             elif low.startswith(q):
                 rank = 1
             elif all(w in low for w in words):
                 rank = 2
             else:
-                continue
-            hits.append((rank, len(name), name, t, namespace, len(genes)))
+                return
+            key = (rank, len(text), synonym is not None)
+            if t not in best or key < best[t][0]:
+                best[t] = (key, synonym)
+
+        for t in sets.term_genes:
+            match(t, self.terms.get(t, (t,))[0])
+        for t, synonym in self._synonyms_with(words):
+            if t in sets.term_genes:
+                match(t, synonym, synonym)
+        hits = []
+        for t, (key, synonym) in best.items():
+            name, _, namespace = self.terms.get(t, (t, '', ''))
+            hits.append((key, name, t, namespace, synonym))
         hits.sort()
-        return [{'id': t, 'name': name, 'namespace': ns.replace('_', ' '), 'genes': n, 'url': self.term_url(t, name)}
-                for _, _, name, t, ns, n in hits[:MAX_TERM_HITS]]
+        out = []
+        for _, name, t, ns, synonym in hits[:MAX_TERM_HITS]:
+            hit = {'id': t, 'name': name, 'namespace': ns.replace('_', ' '), 'genes': len(sets.term_genes[t]),
+                   'url': self.term_url(t, name)}
+            if synonym:
+                hit['synonym'] = synonym
+            out.append(hit)
+        return out
+
+    def _synonyms_with(self, words):
+        """(term, exact synonym) for the synonyms that contain every word (builds before synonyms: none)."""
+        if not self.has_term_synonyms:
+            return []
+        like = ['%%%s%%' % w.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') for w in words]
+        with self.db() as con:
+            return con.execute('SELECT term_id, synonym FROM term_synonyms WHERE '
+                               + ' AND '.join(["synonym LIKE ? ESCAPE '\\'"] * len(words)), like).fetchall()
 
     def descendants(self, term):
         out, todo = {term}, [term]

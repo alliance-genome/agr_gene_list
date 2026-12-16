@@ -37,6 +37,9 @@ is_a: GO:0008150
 id: GO:0000045
 name: autophagosome assembly
 namespace: biological_process
+synonym: "autophagic vacuole formation" EXACT []
+synonym: "autophagy" EXACT []
+synonym: "PAS formation" NARROW []
 is_a: GO:0006914
 
 [Term]
@@ -111,6 +114,9 @@ namespace: disease_ontology
 id: DOID:162
 name: cancer
 namespace: disease_ontology
+synonym: "malignant neoplasm" EXACT [UMLS_CUI:C0006826]
+synonym: "Cancer" EXACT []
+synonym: "tumour" RELATED []
 is_a: DOID:4
 """
 SO = """[Term]

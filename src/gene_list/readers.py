@@ -118,9 +118,12 @@ def read_descriptions(path):
     return out
 
 
+_SYNONYM = re.compile(r'"((?:[^"\\]|\\.)*)"\s+(\w+)')     # synonym: "text" SCOPE [xrefs]
+
+
 def read_obo(path, namespaces=None):
-    """{term id: {'name', 'namespace', 'parents', 'subsets'}} for non-obsolete terms (parents over is_a and
-    part_of; subsets such as GO's slims)."""
+    """{term id: {'name', 'namespace', 'parents', 'subsets', 'synonyms'}} for non-obsolete terms (parents over is_a
+    and part_of; subsets such as GO's slims; only EXACT synonyms, other names for the very same term)."""
     terms, cur = {}, None
 
     def flush():
@@ -133,7 +136,8 @@ def read_obo(path, namespaces=None):
             line = line.rstrip('\n')
             if line.startswith('['):
                 flush()
-                cur = {'parents': [], 'name': '', 'namespace': '', 'subsets': []} if line == '[Term]' else None
+                cur = ({'parents': [], 'name': '', 'namespace': '', 'subsets': [], 'synonyms': []}
+                       if line == '[Term]' else None)
             elif cur is not None and ': ' in line:
                 key, val = line.split(': ', 1)
                 if key == 'id':
@@ -150,6 +154,10 @@ def read_obo(path, namespaces=None):
                     cur['parents'].append(val.split(' ')[1])
                 elif key == 'subset':
                     cur['subsets'].append(val.split(' ', 1)[0])
+                elif key == 'synonym':
+                    m = _SYNONYM.match(val)
+                    if m and m.group(2) == 'EXACT':
+                        cur['synonyms'].append(m.group(1).replace('\\"', '"'))
     flush()
     for t in terms.values():
         t['parents'] = [p for p in t['parents'] if p in terms]

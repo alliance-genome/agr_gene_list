@@ -14,6 +14,7 @@ CREATE TABLE genes (id TEXT PRIMARY KEY, local_id TEXT, symbol TEXT, name TEXT, 
 CREATE TABLE names (name TEXT, gene_id TEXT, kind TEXT);
 CREATE TABLE terms (id TEXT PRIMARY KEY, name TEXT, ontology TEXT, namespace TEXT);
 CREATE TABLE term_parents (term_id TEXT, parent_id TEXT);
+CREATE TABLE term_synonyms (term_id TEXT, synonym TEXT);
 CREATE TABLE term_subsets (term_id TEXT, subset TEXT);
 CREATE TABLE go (gene_id TEXT, term_id TEXT, aspect TEXT, qualifier TEXT, evidence TEXT, reference TEXT,
     with_from TEXT, source TEXT);
@@ -170,6 +171,8 @@ def build(release_dir, out_path, cfg, extras_dir=None, log=print):
                         [(t, v['name'], kind, v['namespace']) for t, v in terms.items()])
         con.executemany('INSERT INTO term_parents VALUES (?, ?)',
                         [(t, p) for t, v in terms.items() for p in v['parents']])
+        con.executemany('INSERT INTO term_synonyms VALUES (?, ?)',
+                        {(t, s) for t, v in terms.items() for s in v['synonyms'] if s.lower() != v['name'].lower()})
         if kind == 'go':        # GO's slims, for the GO Slim Mapper
             con.executemany('INSERT INTO term_subsets VALUES (?, ?)',
                             [(t, s) for t, v in terms.items() for s in v['subsets'] if s.startswith('goslim_')])

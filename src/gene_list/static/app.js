@@ -324,7 +324,9 @@ async function searchTerms() {
   }
   if (q !== $('#term-q').value.trim()) return;           // a newer search is on its way
   hits.replaceChildren(...(res.terms.length ? res.terms.map((t) => {
-    const li = el('li', {}, el('span', { class: 'term' }, t.name), el('span', { class: 'id' }, ` ${t.id}`),
+    const li = el('li', {}, el('span', { class: 'term' }, t.name),
+      ...(t.synonym ? [el('span', { class: 'note' }, ` (synonym: ${t.synonym})`)] : []),
+      el('span', { class: 'id' }, ` ${t.id}`),
       el('span', { class: 'note' }, ` ${t.namespace ? t.namespace + ' · ' : ''}${t.genes} genes`));
     li.onclick = () => {
       hits.hidden = true;
