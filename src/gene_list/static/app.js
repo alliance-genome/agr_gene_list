@@ -1526,37 +1526,50 @@ function buildSequences() {
   $('#seq-region').replaceChildren(regionForm());
 }
 
-// Other strains (SGD's assemblies): checkboxes, the reference first and checked; several at once, as on SGD
+// Other strains (SGD's assemblies): checkboxes, the reference first and checked; several at once, as on SGD. The
+// Sequences tab has a picker, and so does the Gene/Sequence Resources banner (?tool=sequences), so strains can be
+// chosen before the list is run; both show one choice
 const REFERENCE = () => (cfg.strains || [])[0];
-const chosenStrains = () => [...document.querySelectorAll('#seq-strains input:checked')].map((i) => i.value);
+let strainChoice = new Set();
+const chosenStrains = () => (cfg.strains || []).filter((s) => strainChoice.has(s));
+
+function syncStrainPickers() {
+  for (const b of document.querySelectorAll('.seq-strains input')) b.checked = strainChoice.has(b.value);
+}
+
+function chooseStrains(names) {
+  strainChoice = new Set(names.length ? names : [REFERENCE()]);      // at least the reference
+  syncStrainPickers();
+  if (drawn.sequences) runSequences();
+}
+
+function strainPicker() {
+  const strains = cfg.strains || [];
+  const boxes = strains.map((s) => el('label', {}, el('input', { type: 'checkbox', value: s,
+    checked: strainChoice.has(s), onchange: (e) => chooseStrains(
+      strains.filter((x) => (x === s ? e.target.checked : strainChoice.has(x)))) }), ` ${s}`));
+  const pick = (label, names) => el('button', { class: 'link small', onclick: () => chooseStrains(names) }, label);
+  return [el('span', { class: 'label' }, 'Strains:'), ...boxes, el('span', { class: 'picks' }, pick('all', strains),
+    ' · ', pick(`${REFERENCE()} only`, [REFERENCE()]))];
+}
 
 function buildStrains() {
   const box = $('#seq-strains');
   const strains = cfg.strains || [];
   box.hidden = strains.length < 2;
   if (box.hidden) return;
-  const rerun = () => {
-    if (!chosenStrains().length) box.querySelector('input').checked = true;     // at least the reference
-    if (drawn.sequences) runSequences();
-  };
-  const boxes = strains.map((s, i) => el('label', {}, el('input', { type: 'checkbox', value: s, checked: i === 0,
-    onchange: rerun }), ` ${s}`));
-  const pick = (label, all) => el('button', { class: 'link small', onclick: () => {
-    for (const b of box.querySelectorAll('input')) b.checked = all || b.value === REFERENCE();
-    rerun();
-  } }, label);
-  box.replaceChildren(el('span', { class: 'label' }, 'Strains:'), ...boxes, pick('all', true),
-    pick(`${REFERENCE()} only`, false));
+  strainChoice = new Set([REFERENCE()]);
+  box.replaceChildren(...strainPicker());
   $('#seq-strain-note').textContent = ` Other strains: SGD's assemblies (${strains.length - 1}), from SGD's archive; `
     + 'their genes come from each strain\'s own gene models, so a gene can differ from the reference (W303\'s ACT1 '
     + 'has no intron) or be missing. The chromosome region box is for the reference.';
 }
 
 function setStrains(names) {
-  const wanted = new Set(names);
-  const boxes = [...document.querySelectorAll('#seq-strains input')];
-  if (!boxes.some((b) => wanted.has(b.value))) return;
-  for (const b of boxes) b.checked = wanted.has(b.value);
+  const known = (cfg.strains || []).filter((s) => names.includes(s));
+  if (!known.length) return;
+  strainChoice = new Set(known);
+  syncStrainPickers();
 }
 
 function jbrowseLink(chrom, start, end, text) {
@@ -1813,11 +1826,13 @@ function openTool() {
 }
 
 function showToolBanner([tab, name, text, button]) {
-  // Gene/Sequence Resources also takes a chromosome region, with no gene list
+  // Gene/Sequence Resources also takes a chromosome region, with no gene list; and strains, chosen before running
   const region = tab === 'sequences' ? el('details', { class: 'tool-region' },
     el('summary', {}, 'Or a chromosome region'), regionForm()) : '';
+  const strains = tab === 'sequences' && (cfg.strains || []).length > 1
+    ? el('div', { class: 'row seq-strains tool-strains' }, ...strainPicker()) : '';
   $('#input').prepend(el('div', { class: 'tool-banner', role: 'note' },
-    el('h2', {}, name), el('p', {}, text), region,
+    el('h2', {}, name), el('p', {}, text), strains, region,
     el('p', { class: 'note' }, 'Want everything else too? ',
       el('a', { href: './' }, 'Open the full Gene List Explorer'), ' (annotations, enrichment of every kind of term, '
       + 'networks and expression).')));

@@ -333,3 +333,5 @@ pre.six-frame { line-height: 1.25; max-height: 70vh; }
 /* Strain checkboxes on the Sequences tab */
 .seq-strains { flex-wrap: wrap; gap: 4px 12px; }
 .seq-strains .label { font-weight: 600; }
+.tool-strains { margin: 4px 0 6px; }
+.seq-strains .picks { white-space: nowrap; }
