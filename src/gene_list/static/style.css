@@ -300,7 +300,16 @@ footer { margin: 24px 0 40px; }
 .slim-terms { columns: 3 18em; font-size: .9rem; }
 .slim-terms label { display: block; break-inside: avoid; }
 .go-graph { margin: 8px 0; }
+.go-graph-wrap { position: relative; }
 .go-graph-pane { height: 70vh; min-height: 420px; border: 1px solid var(--border); border-radius: 6px;
-  background: #fff; }
+  background: #fff; cursor: grab; }
+.go-graph-pane:active { cursor: grabbing; }
+.go-graph-pane:focus-visible { outline: 2px solid var(--accent); }
+.go-graph-controls { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column;
+  align-items: center; gap: 2px; background: rgba(255, 255, 255, .9); border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px; }
+.go-graph-controls div { display: flex; gap: 22px; }
+.go-graph-controls .zoom { gap: 2px; margin-top: 6px; }
+.go-graph-controls button { width: 28px; height: 28px; padding: 0; font-size: 16px; line-height: 1; }
 .go-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: .82rem; color: var(--muted); margin: 4px 0 6px; }
 .go-legend .swatch { display: inline-block; width: 12px; height: 12px; border: 1px solid #666; vertical-align: -2px; }

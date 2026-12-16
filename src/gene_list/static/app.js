@@ -876,6 +876,34 @@ function goGraphElements(g) {
   return { nodes, edges };
 }
 
+// Moving and zooming the GO tree without a mouse drag: buttons on the tree and the arrow and +/- keys
+const GO_PAN_STEP = 0.4;           // a step moves this share of the pane
+const GO_ZOOM_STEP = 1.25;
+const GO_KEYS = { ArrowLeft: ['pan', 1, 0], ArrowRight: ['pan', -1, 0], ArrowUp: ['pan', 0, 1],
+  ArrowDown: ['pan', 0, -1], '+': ['zoom', GO_ZOOM_STEP], '=': ['zoom', GO_ZOOM_STEP],
+  '-': ['zoom', 1 / GO_ZOOM_STEP] };
+
+function goGraphMove(cy, how, a, b) {
+  if (how === 'zoom') {
+    cy.zoom({ level: cy.zoom() * a, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
+  } else {
+    cy.panBy({ x: a * cy.width() * GO_PAN_STEP, y: b * cy.height() * GO_PAN_STEP });
+  }
+}
+
+function goGraphControls(getCy) {
+  const button = (text, title, ...step) => {
+    const b = el('button', { type: 'button', title, 'aria-label': title }, text);
+    b.onclick = () => goGraphMove(getCy(), ...step);
+    return b;
+  };
+  return el('div', { class: 'go-graph-controls' },
+    button('↑', 'Move up', ...GO_KEYS.ArrowUp),
+    el('div', {}, button('←', 'Move left', ...GO_KEYS.ArrowLeft), button('→', 'Move right', ...GO_KEYS.ArrowRight)),
+    button('↓', 'Move down', ...GO_KEYS.ArrowDown),
+    el('div', { class: 'zoom' }, button('+', 'Zoom in', ...GO_KEYS['+']), button('−', 'Zoom out', ...GO_KEYS['-'])));
+}
+
 function fitGoGraph(cy, whole) {
   cy.fit(undefined, 30);
   if (whole || cy.zoom() >= GO_READABLE_ZOOM) return;
@@ -896,7 +924,7 @@ async function drawGoGraph(box, req, name) {
   }
   const { nodes, edges } = goGraphElements(g);
   const positions = layeredPositions(nodes, edges);
-  const pane = el('div', { class: 'go-graph-pane' });
+  const pane = el('div', { class: 'go-graph-pane', tabindex: 0 });
   const whole = el('button', { class: 'link small' }, 'Show the whole tree');
   const png = el('button', { class: 'link small' }, 'Download PNG');
   const swatch = (color, text) => el('span', {},
@@ -907,7 +935,8 @@ async function drawGoGraph(box, req, name) {
   const some = g.drawn < g.total ? `The best ${g.drawn} of the ${g.total} terms are drawn (a lower cutoff shows ` +
     'fewer). ' : '';
   box.replaceChildren(el('p', { class: 'note' }, some, `Colour: ${req.correction === 'none' ? '' : 'corrected '}` +
-    'p-value. Scroll to zoom, drag to move; click a term to open it. ', whole, ' ', png), legend, pane);
+    'p-value. Drag anywhere to move (or use the arrows: buttons or keys); scroll or +/- to zoom; click a term to ' +
+    'open it. ', whole, ' ', png), legend, el('div', { class: 'go-graph-wrap' }, pane, goGraphControls(() => cy)));
   const label = { label: 'data(label)', 'text-wrap': 'wrap', 'font-size': '14px',
     'font-family': 'Lato, "Segoe UI", system-ui, sans-serif', 'line-height': GO_LINE / 14, 'text-valign': 'center',
     'text-halign': 'center', color: '#000', width: 'data(width)', height: 'data(height)', 'border-width': 1 };
@@ -925,8 +954,27 @@ async function drawGoGraph(box, req, name) {
     layout: { name: 'preset', positions: (n) => positions[n.id()] },
     minZoom: 0.1,
     maxZoom: 3,
+    autoungrabify: true,      // terms stay put, so dragging anywhere moves the whole tree
   });
-  cy.on('tap', 'node[kind="term"]', (e) => window.open(e.target.data('url'), 'term'));
+  pane.addEventListener('keydown', (e) => {
+    const step = GO_KEYS[e.key];
+    if (!step) return;
+    e.preventDefault();
+    goGraphMove(cy, ...step);
+  });
+  // Cytoscape pans only from the background; the tree is mostly terms, so a drag that starts on one moves it too
+  let dragFrom = null;
+  let dragged = false;
+  cy.on('tapstart', 'node', (e) => { dragFrom = { ...e.renderedPosition }; dragged = false; });
+  cy.on('tapdrag', (e) => {
+    if (!dragFrom) return;
+    const p = e.renderedPosition;
+    cy.panBy({ x: p.x - dragFrom.x, y: p.y - dragFrom.y });
+    dragFrom = { ...p };
+    dragged = true;
+  });
+  cy.on('tapend', () => { dragFrom = null; });
+  cy.on('tap', 'node[kind="term"]', (e) => dragged || window.open(e.target.data('url'), 'term'));
   cy.on('mouseover', 'node', (e) => { pane.title = e.target.data('tip'); });
   cy.on('mouseout', 'node', () => { pane.title = ''; });
   whole.onclick = () => fitGoGraph(cy, true);
