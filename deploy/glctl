@@ -4,7 +4,7 @@
 #   ./glctl init MOD                 create MOD's directory from configs/MOD.toml
 #   ./glctl update MOD... [--force]  download the current Alliance release and extra files; build what changed,
 #                                    then restart once (MOD can be several, or all for every species set up)
-#   ./glctl build MOD [RELEASE]      build from a downloaded release (default: newest), then restart
+#   ./glctl build MOD... [RELEASE]   build from a downloaded release (default: newest), then restart once
 #   ./glctl status MOD               live build and build history
 #   ./glctl rollback MOD [BUILD]     serve the previous (or given) build, restart
 #   ./glctl start|stop|restart|logs  the web app
@@ -27,6 +27,27 @@ check_mod() {
   fi
 }
 
+# The MODs named on the command line (all: every species set up), into mods; other arguments into rest.
+parse_mods() {
+  mods=(); rest=()
+  for a in "$@"; do
+    case "$a" in
+      all) for f in "$DATA_ROOT"/*/mod.toml; do [ -e "$f" ] && mods+=("$(basename "$(dirname "$f")")"); done ;;
+      -*|[0-9]*) rest+=("$a") ;;
+      *) check_mod "$a"; mods+=("$a") ;;
+    esac
+  done
+  [ ${#mods[@]} -gt 0 ] || usage
+}
+
+# Restart the app (if it runs) once after builds: it reloads every species, about 40 s of 502s.
+restart_if_running() {
+  if [ -n "$("${COMPOSE[@]}" ps -q gene-list)" ]; then
+    echo "restarting the app for: $*"
+    "${COMPOSE[@]}" restart gene-list
+  fi
+}
+
 # Run gene-list in a one-off container (no web app; GL_ONEOFF tells the health check).
 gl_run() {
   "${COMPOSE[@]}" run --rm --no-deps -T -e GL_ONEOFF=1 gene-list gene-list "$@" < /dev/null
@@ -39,18 +60,15 @@ case "$cmd" in
     mkdir -p "$DATA_ROOT/$mod"
     gl_run init "/srv/gene-list/$mod" --config "/app/configs/$mod.toml"
     ;;
-  # Each species is updated in turn and the app restarts once at the end, if anything was built (a restart
-  # reloads every species, about a minute of 502s). A species that fails doesn't stop the others.
+  # Each species is updated (or built) in turn and the app restarts once at the end, if anything was built:
+  # restarting after each species would keep the site down for minutes (and set off the health check alarm).
+  # A species that fails doesn't stop the others.
   update)
-    force=(); mods=()
-    for a in "$@"; do
-      case "$a" in
-        --force) force=(--force) ;;
-        all) for f in "$DATA_ROOT"/*/mod.toml; do [ -e "$f" ] && mods+=("$(basename "$(dirname "$f")")"); done ;;
-        *) check_mod "$a"; mods+=("$a") ;;
-      esac
+    parse_mods "$@"
+    force=()
+    for a in ${rest[@]+"${rest[@]}"}; do
+      case "$a" in --force) force=(--force) ;; *) usage ;; esac
     done
-    [ ${#mods[@]} -gt 0 ] || usage
     built=(); failed=(); log=$(mktemp)
     for mod in "${mods[@]}"; do
       echo "== $mod"
@@ -61,16 +79,26 @@ case "$cmd" in
       fi
     done
     rm -f "$log"
-    if [ ${#built[@]} -gt 0 ] && [ -n "$("${COMPOSE[@]}" ps -q gene-list)" ]; then
-      echo "restarting the app for: ${built[*]}"
-      "${COMPOSE[@]}" restart gene-list
-    fi
+    if [ ${#built[@]} -gt 0 ]; then restart_if_running "${built[@]}"; fi
     if [ ${#failed[@]} -gt 0 ]; then echo "update failed for: ${failed[*]}" >&2; exit 1; fi
     ;;
   build)
-    mod=${1:?MOD}; check_mod "$mod"
-    gl_run build "/srv/gene-list/$mod" ${2:+--release "$2"}
-    "${COMPOSE[@]}" restart gene-list
+    parse_mods "$@"
+    release=()
+    for a in ${rest[@]+"${rest[@]}"}; do
+      case "$a" in [0-9]*) release=(--release "$a") ;; *) usage ;; esac
+    done
+    built=(); failed=()
+    for mod in "${mods[@]}"; do
+      echo "== $mod"
+      if gl_run build "/srv/gene-list/$mod" ${release[@]+"${release[@]}"}; then
+        built+=("$mod")
+      else
+        failed+=("$mod")
+      fi
+    done
+    if [ ${#built[@]} -gt 0 ]; then restart_if_running "${built[@]}"; fi
+    if [ ${#failed[@]} -gt 0 ]; then echo "build failed for: ${failed[*]}" >&2; exit 1; fi
     ;;
   status)
     mod=${1:?MOD}; check_mod "$mod"

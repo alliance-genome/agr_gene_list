@@ -34,5 +34,6 @@ USER genelist
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
     CMD [ "$GL_ONEOFF" = "1" ] || python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=4)"
-# Serves the MODs in GL_MODS, or every instance in /srv/gene-list that has a live build
-CMD ["sh", "-c", "gene-list serve $(if [ -n \"$GL_MODS\" ]; then for m in $GL_MODS; do printf '/srv/gene-list/%s ' $m; done; else for d in /srv/gene-list/*/current; do printf '%s ' ${d%/current}; done; fi) --host 0.0.0.0 --port 8000"]
+# Serves the MODs in GL_MODS, or every instance in /srv/gene-list that has a live build. exec: the server (not sh)
+# gets docker's stop signal, so a restart takes about a second instead of being killed after 10 s
+CMD ["sh", "-c", "exec gene-list serve $(if [ -n \"$GL_MODS\" ]; then for m in $GL_MODS; do printf '/srv/gene-list/%s ' $m; done; else for d in /srv/gene-list/*/current; do printf '%s ' ${d%/current}; done; fi) --host 0.0.0.0 --port 8000"]
