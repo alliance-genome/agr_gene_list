@@ -160,3 +160,45 @@ def test_download_refuses_a_cut_off_file(tmp_path, monkeypatch):
     monkeypatch.setattr(fetch.urllib.request, 'urlopen', lambda *a, **k: Resp(whole, len(whole)))
     fetch.download('https://ebi.example/v.gz', str(target))
     assert target.read_bytes() == whole
+
+
+def test_fetch_takes_the_newest_human_gaf(tmp_path, monkeypatch):
+    """The human GAF (FMS_LATEST) is the FMS's newest upload, not the release snapshot's, when that is newer."""
+    cfg = {'mod': {'taxon': 'NCBITaxon:9606'}, 'files': {'GAF': 'HUMAN'}, 'ontologies': {}}
+    snapshot = {('GAF', 'HUMAN'): {'s3Url': 'https://fms.example.org/9.2.0/GAF_HUMAN_0.gaf.gz',
+                                   'md5Sum': hashlib.md5(b'x' * 10).hexdigest(), 'uploadDate': '2026-09-28T16:53:06'}}
+    newer = {'s3Url': 'https://fms.example.org/10.0.0/GAF_HUMAN_0.gaf.gz',
+             'md5Sum': hashlib.md5(b'x' * 10).hexdigest(), 'uploadDate': '2026-11-18T18:35:50'}
+    monkeypatch.setattr(fetch, 'release_files', lambda release: snapshot)
+    got = []
+
+    def fake_download(url, path):
+        got.append(url)
+        with open(path, 'wb') as fh:
+            fh.write(GZ)
+
+    monkeypatch.setattr(fetch, 'download', fake_download)
+    url_of = lambda d: json.load(open(os.path.join(d, 'manifest.json')))['files']['GAF']['url']  # noqa: E731
+    monkeypatch.setattr(fetch, 'latest_file', lambda t, s: newer)
+    assert url_of(fetch.fetch(str(tmp_path / 'a'), cfg, '9.9.0', log=lambda *a: None)) == newer['s3Url']
+    # an older "latest" (or none) leaves the snapshot's
+    monkeypatch.setattr(fetch, 'latest_file', lambda t, s: dict(newer, uploadDate='2026-01-01'))
+    assert url_of(fetch.fetch(str(tmp_path / 'b'), cfg, '9.9.0', log=lambda *a: None)) == \
+        snapshot[('GAF', 'HUMAN')]['s3Url']
+
+    def down(t, s):
+        raise fetch.urllib.error.URLError('refused')
+
+    monkeypatch.setattr(fetch, 'latest_file', down)
+    log = []
+    assert url_of(fetch.fetch(str(tmp_path / 'c'), cfg, '9.9.0', log=log.append)) == \
+        snapshot[('GAF', 'HUMAN')]['s3Url']
+    assert any('could not ask the FMS for the newest GAF/HUMAN' in m for m in log)
+
+
+def test_latest_file_picks_the_newest(monkeypatch):
+    monkeypatch.setattr(fetch, '_get_json', lambda url: [
+        {'s3Url': 'a', 'uploadDate': '2026-09-28'}, {'s3Url': 'b', 'uploadDate': '2026-11-18'}, {'uploadDate': 'z'}])
+    assert fetch.latest_file('GAF', 'HUMAN')['s3Url'] == 'b'
+    monkeypatch.setattr(fetch, '_get_json', lambda url: [])
+    assert fetch.latest_file('GAF', 'HUMAN') is None

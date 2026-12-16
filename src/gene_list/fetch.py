@@ -28,6 +28,11 @@ FMS_NAME = {'GENE': 'BGI', 'PHENOTYPE-ALLIANCE': 'PHENOTYPE'}
 # Downloads page files a species can't use yet: the phenotype files of WormBase, ZFIN and FlyBase give no
 # phenotype term IDs (9.3.0), which phenotype enrichment needs; the FMS's phenotype files still have them
 FMS_ONLY = {('PHENOTYPE-ALLIANCE', 'WB'), ('PHENOTYPE-ALLIANCE', 'ZFIN'), ('PHENOTYPE-ALLIANCE', 'FB')}
+# FMS files whose newest upload is used rather than the release snapshot's: the human GAF, which RGD submits after
+# processing GOC's human file, is filed under the next release (2026-11-18, 10.0.0/GAF/HUMAN) before that release's
+# snapshot exists, so the 9.3.0 snapshot still has September's. Like the other species' GO files, it is taken again
+# with each new Alliance release (or update --force).
+FMS_LATEST = {('GAF', 'HUMAN')}
 TIMEOUT = 300
 RETRIES = (5, 20, 60)      # seconds to wait before each retry; some servers (EBI) refuse connections now and then
 # Every download says who it is: the GO site refuses Python's default User-Agent (Python-urllib) with a 403
@@ -146,6 +151,13 @@ def download(url, path):
     retry(get)
 
 
+def latest_file(dtype, sub):
+    """The FMS's newest upload of a data type and sub type, or None."""
+    files = _get_json('%s/datafile/by/%s/%s?latest=true' % (FMS, dtype, sub))
+    files = [f for f in (files if isinstance(files, list) else [files]) if f.get('s3Url')]
+    return max(files, key=lambda f: f.get('uploadDate') or '') if files else None
+
+
 def _fms_variant_sub(cfg, sub):
     """The FMS names variant files by taxon (NCBITaxon559292), the Downloads page by MOD (SGD)."""
     taxon = cfg['mod'].get('taxon', '')
@@ -181,6 +193,15 @@ def fetch(raw_dir, cfg, release=None, log=print):
             fms_type = FMS_NAME.get(dtype, dtype)
             fms_sub = _fms_variant_sub(cfg, sub) if dtype == 'VARIANT-ALLELE' else sub
             entry = listing.get((fms_type, fms_sub))
+            if (fms_type, fms_sub) in FMS_LATEST:
+                try:
+                    newest = latest_file(fms_type, fms_sub)
+                except (urllib.error.URLError, ConnectionError, TimeoutError, ValueError) as e:
+                    log('  WARNING: could not ask the FMS for the newest %s/%s (%s); using the release\'s' % (
+                        fms_type, fms_sub, e))
+                    newest = None
+                if newest and (entry is None or (newest.get('uploadDate') or '') > (entry.get('uploadDate') or '')):
+                    entry = newest
             if entry is None:
                 missing.append('%s/%s' % (dtype, sub))
                 continue

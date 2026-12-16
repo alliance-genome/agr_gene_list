@@ -89,8 +89,9 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
         annotations from the GO Consortium. These MODs have nothing to supply or maintain.</li>
       <li><b>Alliance files:</b> from the release's Downloads page, made for this release. A few the Downloads page
         doesn't have yet come from the Alliance file management system (FMS), which keeps them from earlier
-        releases: paralogy (DIOPT), ontologies, WormBase's GFF, the human GAF, variants for Xenbase and human, and
-        phenotypes for WormBase, ZFIN and FlyBase (their Downloads page files have no phenotype term IDs yet).</li>
+        releases: paralogy (DIOPT), ontologies, WormBase's GFF, the human GAF (RGD's newest upload) and phenotypes
+        for WormBase, ZFIN and FlyBase (their Downloads page files have no phenotype term IDs yet). Human and
+        Xenbase have no alleles, so no variant files.</li>
       <li><b>GO annotations:</b> from the GO Consortium's current release for the eight MOD species (the same files
         the Alliance carries), taken with each new Alliance release so GO stays in step with the rest; human uses the
         Alliance's RGD-made file.</li>
@@ -125,7 +126,7 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
         <tbody>
           <tr><td class="file">GENE</td><td>Genes, symbols, names, synonyms, systematic names, coordinates, automated descriptions, cross-references (NCBI, UniProt, Ensembl, PANTHER; RefSeq for SGD, WormBase and Xenbase)</td>
             <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
-          <tr><td class="file">GAF</td><td>GO annotations for human only (made by RGD, with HGNC IDs and RNA genes); the other species take theirs from the GO Consortium (section 1b)</td>
+          <tr><td class="file">GAF</td><td>GO annotations for human only (made by RGD, with HGNC IDs and RNA genes; RGD's newest upload, which can be newer than the release's); the other species take theirs from the GO Consortium (section 1b)</td>
             <td class="c go">GO</td><td class="c go">GO</td><td class="c go">GO</td><td class="c go">GO</td><td class="c go">GO</td><td class="c go">GO</td><td class="c go">GO</td><td class="c go">GO</td><td class="c fms">FMS</td></tr>
           <tr><td class="file">PHENOTYPE-ALLIANCE</td><td>Phenotypes: columns, enrichment, start from a phenotype</td>
             <td class="c yes">✓</td><td class="c fms">FMS</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c fms">FMS</td><td class="c fms">FMS</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
@@ -138,7 +139,7 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
           <tr><td class="file">INTERACTION-GEN</td><td>Genetic interactions (network)</td>
             <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c no">–</td><td class="c yes">✓</td></tr>
           <tr><td class="file">VARIANT-ALLELE</td><td>Alleles and variants columns</td>
-            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c fms">FMS</td><td class="c fms">FMS</td><td class="c fms">FMS</td></tr>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td></tr>
           <tr><td class="file">ORTHOLOGY-ALLIANCE</td><td>Orthologs (the combined file): columns, moving a list to another species</td>
             <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
           <tr><td class="file">PARALOGY</td><td>Paralogs (DIOPT): column, network edges</td>
@@ -283,27 +284,25 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
 <tr><td class="file">PHENOTYPE-ALLIANCE</td><td>FMS, 2026-03-05</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/PHENOTYPE/FB/1.0.2.5_PHENOTYPE_FB_0.json.gz">https://download.alliancegenome.org/9.0.0/PHENOTYPE/FB/1.0.2.5_PHENOTYPE_FB_0.json.gz</a></td></tr>
 <tr><td class="file">VARIANT-ALLELE</td><td>Downloads page, 2026-12-10</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/downloads/VARIANT-ALLELE_TSV_FB.tsv.gz">https://download.alliancegenome.org/9.3.0/downloads/VARIANT-ALLELE_TSV_FB.tsv.gz</a></td></tr>
 </tbody></table></div></details>
-<details><summary>Xenbase (Xenopus laevis) · 7 files</summary><div class="scroll"><table class="urls"><thead><tr><th>File</th><th>From</th><th>URL</th></tr></thead><tbody>
+<details><summary>Xenbase (Xenopus laevis) · 6 files</summary><div class="scroll"><table class="urls"><thead><tr><th>File</th><th>From</th><th>URL</th></tr></thead><tbody>
 <tr><td class="file">DISEASE-ALLIANCE</td><td>Downloads page, 2026-12-10</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/downloads/DISEASE-ALLIANCE_TSV_XBXL.tsv.gz">https://download.alliancegenome.org/9.3.0/downloads/DISEASE-ALLIANCE_TSV_XBXL.tsv.gz</a></td></tr>
 <tr><td class="file">EXPRESSION-ALLIANCE</td><td>Downloads page, 2026-12-10</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/downloads/EXPRESSION-ALLIANCE_TSV_XBXL.tsv.gz">https://download.alliancegenome.org/9.3.0/downloads/EXPRESSION-ALLIANCE_TSV_XBXL.tsv.gz</a></td></tr>
 <tr><td class="file">GENE</td><td>Downloads page, 2026-12-10</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/downloads/GENE_TSV_XBXL.tsv.gz">https://download.alliancegenome.org/9.3.0/downloads/GENE_TSV_XBXL.tsv.gz</a></td></tr>
 <tr><td class="file">INTERACTION-GEN</td><td>Downloads page, 2026-12-07</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/downloads/INTERACTION-GEN_TSV_XBXL.tsv.gz">https://download.alliancegenome.org/9.3.0/downloads/INTERACTION-GEN_TSV_XBXL.tsv.gz</a></td></tr>
 <tr><td class="file">INTERACTION-MOL</td><td>Downloads page, 2026-12-07</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/downloads/INTERACTION-MOL_TSV_XBXL.tsv.gz">https://download.alliancegenome.org/9.3.0/downloads/INTERACTION-MOL_TSV_XBXL.tsv.gz</a></td></tr>
 <tr><td class="file">PHENOTYPE-ALLIANCE</td><td>Downloads page, 2026-12-10</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/downloads/PHENOTYPE-ALLIANCE_TSV_XBXL.tsv.gz">https://download.alliancegenome.org/9.3.0/downloads/PHENOTYPE-ALLIANCE_TSV_XBXL.tsv.gz</a></td></tr>
-<tr><td class="file">VARIANT-ALLELE</td><td>FMS, 2026-04-05</td><td class="src"><a href="https://download.alliancegenome.org/9.0.0/VARIANT-ALLELE/NCBITaxon8355/VARIANT-ALLELE_NCBITaxon8355_13.tsv.gz">https://download.alliancegenome.org/9.0.0/VARIANT-ALLELE/NCBITaxon8355/VARIANT-ALLELE_NCBITaxon8355_13.tsv.gz</a></td></tr>
 </tbody></table></div></details>
-<details><summary>Xenbase (Xenopus tropicalis) · 7 files</summary><div class="scroll"><table class="urls"><thead><tr><th>File</th><th>From</th><th>URL</th></tr></thead><tbody>
+<details><summary>Xenbase (Xenopus tropicalis) · 6 files</summary><div class="scroll"><table class="urls"><thead><tr><th>File</th><th>From</th><th>URL</th></tr></thead><tbody>
 <tr><td class="file">DISEASE-ALLIANCE</td><td>Downloads page, 2026-12-10</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/downloads/DISEASE-ALLIANCE_TSV_XBXT.tsv.gz">https://download.alliancegenome.org/9.3.0/downloads/DISEASE-ALLIANCE_TSV_XBXT.tsv.gz</a></td></tr>
 <tr><td class="file">EXPRESSION-ALLIANCE</td><td>Downloads page, 2026-12-10</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/downloads/EXPRESSION-ALLIANCE_TSV_XBXT.tsv.gz">https://download.alliancegenome.org/9.3.0/downloads/EXPRESSION-ALLIANCE_TSV_XBXT.tsv.gz</a></td></tr>
 <tr><td class="file">GENE</td><td>Downloads page, 2026-12-10</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/downloads/GENE_TSV_XBXT.tsv.gz">https://download.alliancegenome.org/9.3.0/downloads/GENE_TSV_XBXT.tsv.gz</a></td></tr>
 <tr><td class="file">INTERACTION-MOL</td><td>Downloads page, 2026-12-07</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/downloads/INTERACTION-MOL_TSV_XBXT.tsv.gz">https://download.alliancegenome.org/9.3.0/downloads/INTERACTION-MOL_TSV_XBXT.tsv.gz</a></td></tr>
 <tr><td class="file">PARALOGY</td><td>FMS, 2023-09-21</td><td class="src"><a href="https://download.alliancegenome.org/6.0.0/PARALOGY/XBXT/1.0.2.3_PARALOGY_XBXT_6.json.gz">https://download.alliancegenome.org/6.0.0/PARALOGY/XBXT/1.0.2.3_PARALOGY_XBXT_6.json.gz</a></td></tr>
 <tr><td class="file">PHENOTYPE-ALLIANCE</td><td>Downloads page, 2026-12-10</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/downloads/PHENOTYPE-ALLIANCE_TSV_XBXT.tsv.gz">https://download.alliancegenome.org/9.3.0/downloads/PHENOTYPE-ALLIANCE_TSV_XBXT.tsv.gz</a></td></tr>
-<tr><td class="file">VARIANT-ALLELE</td><td>FMS, 2025-02-28</td><td class="src"><a href="https://download.alliancegenome.org/8.1.0/VARIANT-ALLELE/NCBITaxon8364/VARIANT-ALLELE_NCBITaxon8364_0.tsv.gz">https://download.alliancegenome.org/8.1.0/VARIANT-ALLELE/NCBITaxon8364/VARIANT-ALLELE_NCBITaxon8364_0.tsv.gz</a></td></tr>
 </tbody></table></div></details>
-<details><summary>Human (Homo sapiens) · 10 files</summary><div class="scroll"><table class="urls"><thead><tr><th>File</th><th>From</th><th>URL</th></tr></thead><tbody>
+<details><summary>Human (Homo sapiens) · 9 files</summary><div class="scroll"><table class="urls"><thead><tr><th>File</th><th>From</th><th>URL</th></tr></thead><tbody>
 <tr><td class="file">DISEASE-ALLIANCE</td><td>Downloads page, 2026-12-10</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/downloads/DISEASE-ALLIANCE_TSV_HUMAN.tsv.gz">https://download.alliancegenome.org/9.3.0/downloads/DISEASE-ALLIANCE_TSV_HUMAN.tsv.gz</a></td></tr>
-<tr><td class="file">GAF</td><td>FMS, 2026-09-28</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/GAF/HUMAN/GAF_HUMAN_0.gaf.gz">https://download.alliancegenome.org/9.2.0/GAF/HUMAN/GAF_HUMAN_0.gaf.gz</a></td></tr>
+<tr><td class="file">GAF</td><td>FMS, 2026-11-18</td><td class="src"><a href="https://download.alliancegenome.org/10.0.0/GAF/HUMAN/GAF_HUMAN_0.gaf.gz">https://download.alliancegenome.org/10.0.0/GAF/HUMAN/GAF_HUMAN_0.gaf.gz</a></td></tr>
 <tr><td class="file">GENE</td><td>Downloads page, 2026-12-10</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/downloads/GENE_TSV_HUMAN.tsv.gz">https://download.alliancegenome.org/9.3.0/downloads/GENE_TSV_HUMAN.tsv.gz</a></td></tr>
 <tr><td class="file">INTERACTION-GEN</td><td>Downloads page, 2026-12-07</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/downloads/INTERACTION-GEN_TSV_HUMAN.tsv.gz">https://download.alliancegenome.org/9.3.0/downloads/INTERACTION-GEN_TSV_HUMAN.tsv.gz</a></td></tr>
 <tr><td class="file">INTERACTION-MOL</td><td>Downloads page, 2026-12-07</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/downloads/INTERACTION-MOL_TSV_HUMAN.tsv.gz">https://download.alliancegenome.org/9.3.0/downloads/INTERACTION-MOL_TSV_HUMAN.tsv.gz</a></td></tr>
@@ -311,7 +310,6 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
 <tr><td class="file">ONTOLOGY-HP</td><td>FMS, 2026-09-08</td><td class="src"><a href="https://download.alliancegenome.org/9.2.0/ONTOLOGY/HP/ONTOLOGY_HP_0.obo.gz">https://download.alliancegenome.org/9.2.0/ONTOLOGY/HP/ONTOLOGY_HP_0.obo.gz</a></td></tr>
 <tr><td class="file">PARALOGY</td><td>FMS, 2023-09-21</td><td class="src"><a href="https://download.alliancegenome.org/6.0.0/PARALOGY/HUMAN/1.0.2.3_PARALOGY_HUMAN_6.json.gz">https://download.alliancegenome.org/6.0.0/PARALOGY/HUMAN/1.0.2.3_PARALOGY_HUMAN_6.json.gz</a></td></tr>
 <tr><td class="file">PHENOTYPE-ALLIANCE</td><td>Downloads page, 2026-12-10</td><td class="src"><a href="https://download.alliancegenome.org/9.3.0/downloads/PHENOTYPE-ALLIANCE_TSV_HUMAN.tsv.gz">https://download.alliancegenome.org/9.3.0/downloads/PHENOTYPE-ALLIANCE_TSV_HUMAN.tsv.gz</a></td></tr>
-<tr><td class="file">VARIANT-ALLELE</td><td>FMS, 2021-02-26</td><td class="src"><a href="https://download.alliancegenome.org/4.0.0/VARIANT-ALLELE/NCBITaxon9606/VARIANT-ALLELE_NCBITaxon9606_5.tsv.gz">https://download.alliancegenome.org/4.0.0/VARIANT-ALLELE/NCBITaxon9606/VARIANT-ALLELE_NCBITaxon9606_5.tsv.gz</a></td></tr>
 </tbody></table></div></details>
     </div>
   </section>

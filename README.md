@@ -139,9 +139,10 @@ MOD's SPELL.
      `/api/downloads`): files made for that release. The Alliance file management system (`fms.alliancegenome.org`)
      lists a release's files too, but its snapshot carries many over from earlier releases (in 9.3.0: paralogy
      from 2023, disease and orthology from 9.0.0), so it gives only what the Downloads page lacks: the ontologies,
-     paralogy (DIOPT's), WormBase's GFF, human's GAF, the variant files of Xenbase and human, and the phenotype
-     files of WormBase, ZFIN and FlyBase, whose Downloads page files have no phenotype term IDs
-     (`fetch.FMS_ONLY`). The manifest records each file's source and date. The current release is the one the
+     paralogy (DIOPT's), WormBase's GFF, human's GAF (RGD's newest upload, `fetch.FMS_LATEST`: it is filed
+     under the next release before that release's snapshot exists), and the phenotype files of WormBase, ZFIN and
+     FlyBase, whose Downloads page files have no phenotype term IDs (`fetch.FMS_ONLY`; SCRUM-7160). Human and
+     Xenbase have no alleles, so their configs name no variant file. The manifest records each file's source and date. The current release is the one the
      Alliance website serves, once the FMS has its snapshot; the FMS's own current release can lag the website
      by days;
    - the species' *extra files*: the GO Consortium's GAF and GO ontology (every species but human), MOD downloads
