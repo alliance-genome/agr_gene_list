@@ -20,6 +20,8 @@ from .fetch import TIMEOUT, download, retry
 KINDS = ('regulation', 'complex', 'pathway', 'domain', 'ptm', 'literature', 'complementation', 'protein_properties',
          'refseq', 'variants', 'goslim', 'chemical', 'coexpression', 'features', 'simplemine', 'gaf', 'go_ontology',
          'genome', 'gene_models')
+# Other strains' gene models with their genomes ([strains] in the config, one GFF3 per strain): kinds strain:<name>
+STRAIN = 'strain:'
 # GO annotations and the GO ontology from the GO Consortium's site; a build uses them in place of the Alliance
 # release's GAF and GO ontology. They are taken again only with a new Alliance release (fetch_extras(hold=...)),
 # so GO data changes in step with the rest of the release.
@@ -82,10 +84,13 @@ def fetch_extras(raw_dir, cfg, log=print, hold=(), release=None):
     wanted = dict(cfg.get('extra_files', {}))
     base = wanted.pop('base', '')
     wanted = {k: v if re.match(r'https?://', v) else base + v for k, v in wanted.items()}
+    strains = dict(cfg.get('strains', {}))
+    base = strains.pop('base', '')
+    wanted.update({STRAIN + k: v if re.match(r'https?://', v) else base + v for k, v in strains.items()})
     out_dir = os.path.join(raw_dir, 'extras')
     if not wanted:
         return None, False
-    unknown = sorted(set(wanted) - set(KINDS))
+    unknown = sorted(k for k in set(wanted) - set(KINDS) if not k.startswith(STRAIN))
     if unknown:
         raise ValueError('[extra_files] has unknown kinds: %s' % ', '.join(unknown))
     os.makedirs(out_dir, exist_ok=True)
@@ -100,7 +105,7 @@ def fetch_extras(raw_dir, cfg, log=print, hold=(), release=None):
             continue
         try:
             url = _resolve(url, release)
-            name = kind + ('.gz' if url.endswith('.gz') else '.tab')
+            name = re.sub(r'[^\w.-]', '_', kind) + ('.gz' if url.endswith('.gz') else '.tab')
             target = os.path.join(out_dir, name)
             head = _head(url)
             if os.path.exists(target) and prev.get('url') == url and _version(head) and \

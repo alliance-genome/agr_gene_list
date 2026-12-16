@@ -43,6 +43,9 @@ CREATE TABLE protein_properties (gene_id TEXT PRIMARY KEY, properties TEXT);
 CREATE TABLE genome (chrom TEXT PRIMARY KEY, seq TEXT);
 CREATE TABLE gene_models (gene_id TEXT PRIMARY KEY, chrom TEXT, strand TEXT, start INTEGER, end INTEGER,
                           feature TEXT, cds TEXT);
+CREATE TABLE strain_contigs (strain TEXT, contig TEXT, length INTEGER, seq TEXT, PRIMARY KEY (strain, contig));
+CREATE TABLE strain_gene_models (strain TEXT, gene_id TEXT, contig TEXT, strand TEXT, start INTEGER, end INTEGER,
+                                 feature TEXT, cds TEXT, PRIMARY KEY (strain, gene_id));
 """
 INDEXES = """
 CREATE INDEX names_name ON names (name);
@@ -321,6 +324,16 @@ def load_extras(con, extras_dir, log=print):
         load('genome', 2, sequences.read_genome(have['genome']), 'genome sequences')
         load('gene_models', 7, {r[0]: r for r in sequences.read_gene_models(have['gene_models'], gene)}.values(),
              'gene models')
+    for kind in sorted(k for k in have if k.startswith(extras.STRAIN)):
+        # another strain's gene models and genome (one GFF3 with ##FASTA), read per request (gene_list.sequences)
+        strain, t = kind[len(extras.STRAIN):], time.time()
+        models = {r[0]: r for r in sequences.read_gene_models(have[kind], gene, sequences.contig_name)}
+        con.executemany('INSERT INTO strain_gene_models VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                        [(strain,) + r for r in models.values()])
+        contigs = [(strain, c, len(s), s) for c, s in sequences.read_gff_genome(have[kind])]
+        con.executemany('INSERT INTO strain_contigs VALUES (?, ?, ?, ?)', contigs)
+        log('  strain %s: %d genes, %d contigs, %s bases (%.0fs)' % (
+            strain, len(models), len(contigs), format(sum(c[2] for c in contigs), ','), time.time() - t))
     if 'protein_properties' in have:
         columns, rows = extras.read_protein_properties(have['protein_properties'], gene)
         load('protein_properties', 2, rows, 'protein properties')
@@ -341,7 +354,8 @@ def build_instance(p, cfg, release_dir, keep=3, log=print):
     tmp = os.path.join(p['builds'], stamp + '.tmp')
     os.makedirs(tmp, exist_ok=True)
     extras_dir = os.path.join(p['raw'], 'extras')
-    has_extras = bool(cfg.get('extra_files')) and os.path.exists(os.path.join(extras_dir, 'manifest.json'))
+    has_extras = bool(cfg.get('extra_files') or cfg.get('strains')) and \
+        os.path.exists(os.path.join(extras_dir, 'manifest.json'))
     build(release_dir, os.path.join(tmp, 'gene_list.sqlite'), cfg, extras_dir if has_extras else None, log=log)
     final = os.path.join(p['builds'], stamp)
     os.rename(tmp, final)

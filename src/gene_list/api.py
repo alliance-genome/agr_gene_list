@@ -99,6 +99,8 @@ class SequencesRequest(GenesRequest):
     up: int = Field(0, ge=0, le=sequences.MAX_FLANK, description='bases upstream (genomic only)')
     down: int = Field(0, ge=0, le=sequences.MAX_FLANK, description='bases downstream (genomic only)')
     reverse: bool = Field(False, description='reverse complement (DNA only)')
+    strains: list[str] = Field(default_factory=lambda: [sequences.REFERENCE], min_length=1, max_length=20,
+                               description='strains (the config lists them); each gene once per strain')
 
 
 class RegionRequest(BaseModel):
@@ -119,6 +121,7 @@ class SequenceAnalysisRequest(BaseModel):
     end: int | None = Field(None, ge=1)
     reverse: bool = False
     max_cuts: int = Field(0, ge=0, description='six-frame: mark only enzymes that cut at most this often (0: all)')
+    strain: str = Field(sequences.REFERENCE, max_length=50, description="the gene's strain")
 
 
 class ValuesRequest(BaseModel):
@@ -187,7 +190,8 @@ def mod_routes(app, inst):
                 'network_defaults': inst.network_defaults,
                 'go_evidence': list(GO_EVIDENCE), 'ortholog_species': inst.ortholog_species,
                 'go_slims': [{'key': s['key'], 'label': s['label']} for s in goterms.slim_choices(inst)],
-                'chromosomes': inst.chromosomes, 'sequence_links': inst.cfg.get('sequences', {}),
+                'chromosomes': inst.chromosomes, 'strains': inst.strains,
+                'sequence_links': inst.cfg.get('sequences', {}),
                 'gene_count': len(inst.genes)}
 
     @app.post(p + '/api/resolve')
@@ -351,17 +355,29 @@ def mod_routes(app, inst):
             seqs = inst.sequences
         except ValueError as e:
             raise HTTPException(422, str(e))
+        strains = list(dict.fromkeys(req.strains))
+        unknown = [s for s in strains if s not in (inst.strains or [sequences.REFERENCE])]
+        if unknown:
+            raise HTTPException(422, 'unknown strain: %s' % ', '.join(unknown))
+        ids = genes_of(req)
+        if len(ids) * len(strains) > sequences.MAX_SEQUENCES:
+            raise HTTPException(422, '%d genes in %d strains is %s sequences; at most %s at once' % (
+                len(ids), len(strains), format(len(ids) * len(strains), ','), format(sequences.MAX_SEQUENCES, ',')))
         out, missing = [], []
-        for g in genes_of(req):
-            s = seqs.gene(g, req.kind, req.up, req.down, req.reverse)
-            if s is None:
-                missing.append(g)
-                continue
-            s.update(symbol=inst.genes[g]['symbol'], systematic=inst.genes[g]['systematic'])
-            out.append(s)
-        brief = [{'id': g, 'symbol': inst.genes[g]['symbol'], 'model': g in seqs.models} for g in missing]
-        return {'kind': req.kind, 'up': req.up, 'down': req.down, 'reverse': req.reverse, 'sequences': out,
-                'missing': brief}
+        for g in ids:                        # each gene in every strain asked for, as SGD's tool lists them
+            for strain in strains:
+                s = seqs.gene(g, req.kind, req.up, req.down, req.reverse, strain)
+                if s is None:
+                    missing.append((g, strain))
+                    continue
+                s.update(symbol=inst.genes[g]['symbol'], systematic=inst.genes[g]['systematic'])
+                out.append(s)
+        # model: the strain has the gene, but no sequence of this kind (not protein-coding)
+        brief = [{'id': g, 'symbol': inst.genes[g]['symbol'], 'strain': strain,
+                  'model': (g in seqs.models) if strain == sequences.REFERENCE else
+                  seqs.gene(g, 'genomic', strain=strain) is not None} for g, strain in missing]
+        return {'kind': req.kind, 'up': req.up, 'down': req.down, 'reverse': req.reverse, 'strains': strains,
+                'sequences': out, 'missing': brief}
 
     @app.post(p + '/api/sequence-region')
     def region_sequence(req: RegionRequest):
@@ -384,9 +400,10 @@ def mod_routes(app, inst):
             if req.gene:
                 if req.gene not in inst.genes:
                     raise ValueError('unknown gene %s' % req.gene)
-                s = seqs.gene(req.gene, req.kind, req.up, req.down, req.reverse)
+                s = seqs.gene(req.gene, req.kind, req.up, req.down, req.reverse, req.strain)
                 if s is None:
-                    raise ValueError('%s has no %s DNA' % (inst.genes[req.gene]['symbol'], req.kind))
+                    raise ValueError('%s has no %s DNA in %s' % (inst.genes[req.gene]['symbol'], req.kind,
+                                                                 req.strain))
                 s.update(symbol=inst.genes[req.gene]['symbol'], systematic=inst.genes[req.gene]['systematic'])
             elif req.chrom and req.start and req.end:
                 s = seqs.region(req.chrom, req.start, req.end, req.reverse)
@@ -399,7 +416,7 @@ def mod_routes(app, inst):
             raise HTTPException(422, '%s bases; at most %s can be analyzed' % (
                 format(len(seq), ','), format(sequences.MAX_ANALYSIS, ',')))
         cutting, not_cutting = sequences.restriction_sites(seq)
-        table = 3 if s['chrom'] in sequences.MITOCHONDRIAL else 1
+        table = seqs.code(req.gene) if req.gene else 3 if s['chrom'] in sequences.MITOCHONDRIAL else 1
         out = dict(s, analysis=req.analysis, length=len(seq), kind=req.kind if req.gene else 'region',
                    reverse=req.reverse, enzymes=cutting, not_cutting=not_cutting, table=table,
                    rebase=sequences.rebase_version())

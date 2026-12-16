@@ -54,6 +54,23 @@ features = "chromosomal_feature/SGD_features.tab"
 genome = "https://s3.amazonaws.com/agrjbrowse/fasta/GCF_000146045.2_R64_genomic.fna.gz"
 gene_models = "https://s3.amazonaws.com/agrjbrowse/docker/{release}/SGD/yeast/GFF_SGD.sorted.gff.gz"
 
+# Other strains for the Sequences tab, as SGD's Gene/Sequence Resources offers them: SGD's assemblies (2015; SK1
+# 2018) in SGD's archive, one GFF3 per strain with its gene models and genome (after ##FASTA). Keys are SGD's strain
+# names (?tool=sequences&strains=W303,SK1).
+[strains]
+base = "https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/sequence/strains/"
+"CEN.PK" = "CEN.PK/CEN.PK2-1Ca/CEN.PK2-1Ca_SGD_2015_JRIV01000000/CEN.PK2-1Ca_JRIV01000000_SGD.gff.gz"
+"D273-10B" = "D273-10B/D273-10B_SGD_2015_JRIY00000000/D273-10B_JRIY00000000_SGD.gff.gz"
+FL100 = "FL100/FL100_SGD_2015_JRIT00000000/FL100_JRIT00000000_SGD.gff.gz"
+"JK9-3d" = "JK9-3d/JK9-3d_SGD_2015_JRIZ00000000/JK9-3d_JRIZ00000000_SGD.gff.gz"
+"RM11-1a" = "RM11-1a/RM11-1A_SGD_2015_JRIP00000000/RM11-1a_JRIP00000000_SGD.gff.gz"
+SEY6210 = "SEY6210/SEY6210_SGD_2015_JRIW00000000/SEY6210_JRIW00000000_SGD.gff.gz"
+Sigma1278b = "Sigma1278b/Sigma1278b-10560-6B_SGD_JRIQ00000000/Sigma1278b-10560-6B_JRIQ00000000_SGD.gff.gz"
+SK1 = "SK1/SK1_SGD_2018_NCSL00000000/SK1_NCSL00000000_SGD.gff.gz"
+W303 = "W303/W303_SGD_2015_JRIU00000000/W303_JRIU00000000_SGD.gff.gz"
+"X2180-1A" = "X2180-1A/X2180-1A_SGD_2015_JRIX00000000/X2180-1A_JRIX00000000_SGD.gff.gz"
+Y55 = "Y55/Y55_SGD_2015_JRIF00000000/Y55_JRIF00000000_SGD.gff.gz"
+
 # Links from the Sequences tab: a location in Alliance JBrowse 2 ({loc} is chrI:1..100) and Alliance BLAST
 [sequences]
 jbrowse = "https://www.alliancegenome.org/jbrowse2/?assembly=Saccharomyces_cerevisiae&loc={loc}&tracks=Saccharomyces_cerevisiae_all_genes,Saccharomyces_cerevisiae_non-gene_features"

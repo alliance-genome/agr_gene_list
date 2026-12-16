@@ -57,7 +57,7 @@ def cmd_fetch(args):
     cfg, p = config.load(args.root), config.paths(args.root)
     d = fetch.fetch(p['raw'], cfg, args.release)
     print('fetched %s' % d)
-    if cfg.get('extra_files'):
+    if cfg.get('extra_files') or cfg.get('strains'):
         extras.fetch_extras(p['raw'], cfg, release=os.path.basename(d))
         print('fetched the extra files')
     return 0
@@ -90,7 +90,7 @@ def cmd_update(args):
     new_release = not info or info.get('release') != release
     hold = () if new_release or args.force else tuple(extras.GO_KINDS)
     _, extras_changed = extras.fetch_extras(p['raw'], cfg, hold=hold, release=release) \
-        if cfg.get('extra_files') else (None, False)
+        if (cfg.get('extra_files') or cfg.get('strains')) else (None, False)
     if info and info.get('release') == release and not extras_changed and not args.force \
             and not missing_files(p, cfg, release):
         print('already built from release %s and the current extra files' % release)

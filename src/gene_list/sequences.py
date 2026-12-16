@@ -6,9 +6,15 @@ For each gene: its genomic DNA (for a protein-coding gene from the start codon t
 introns, as SGD gives it; otherwise the whole feature), optionally with bases upstream and downstream; its coding
 DNA (the CDS pieces joined); and its protein (the coding DNA translated, with the yeast mitochondrial code for
 mitochondrial genes). Any stretch of a chromosome can be had too. Every sequence can be reverse-complemented.
+
+Other strains (SGD: its assemblies of 11 strains, as SGD's Gene/Sequence Resources offers them) give the same per
+gene. Their genomes are kept in SQLite and only the stretch a request needs is read (substr), so they add no
+memory; the reference stays in memory.
 """
+import contextlib
 import gzip
 import re
+import sqlite3
 import threading
 from collections import defaultdict
 from urllib.parse import unquote
@@ -16,6 +22,8 @@ from urllib.parse import unquote
 MAX_FLANK = 10_000              # bases up- or downstream of a gene
 MAX_REGION = 2_000_000          # bases in a chromosome region (a whole yeast chromosome fits)
 MITOCHONDRIAL = {'chrmt', 'chrM', 'MT', 'mitochondrion_genome'}
+REFERENCE = 'S288C'             # the strain of the genome and gene models in memory
+MAX_SEQUENCES = 12_000          # genes x strains in one request (a 5,000-gene list in S288C alone still fits)
 # bases for restriction fragments or a six-frame translation (the longest yeast gene, MDN1, is under 15,000)
 MAX_ANALYSIS = 50_000
 LINE = 60                       # bases a line of a six-frame translation
@@ -151,28 +159,53 @@ def _open(path):
     return gzip.open(path, 'rt') if path.endswith('.gz') else open(path)
 
 
-def read_genome(path):
-    """(name, sequence) for each sequence of a FASTA file, upper case."""
+def contig_name(name):
+    """A strain contig's accession, as SGD shows it: gi|696448743|gb|JRIU01000216.1| is JRIU01000216.1."""
+    parts = [p for p in name.split('|') if p]
+    return next((p for p in reversed(parts) if re.match(r'^[A-Z]{4,6}\d+\.\d+$', p)), parts[-1] if parts else name)
+
+
+def _fasta(lines, rename=None):
     name, parts = None, []
-    with _open(path) as fh:
-        for line in fh:
-            if line.startswith('>'):
-                if name:
-                    yield name, ''.join(parts).upper()
-                name, parts = line[1:].split()[0], []
-            else:
-                parts.append(line.strip())
+    for line in lines:
+        if line.startswith('>'):
+            if name:
+                yield name, ''.join(parts).upper()
+            name, parts = line[1:].split()[0], []
+            if rename:
+                name = rename(name)
+        elif name is not None:
+            parts.append(line.strip())
     if name:
         yield name, ''.join(parts).upper()
 
 
-def read_gene_models(path, gene):
+def read_genome(path):
+    """(name, sequence) for each sequence of a FASTA file, upper case."""
+    with _open(path) as fh:
+        yield from _fasta(fh)
+
+
+def read_gff_genome(path):
+    """(contig, sequence) for each sequence after a GFF3 file's ##FASTA line (SGD's strain files carry their
+    genome there), contigs named by accession (contig_name)."""
+    with _open(path) as fh:
+        for line in fh:
+            if line.startswith('##FASTA'):
+                break
+        yield from _fasta(fh, contig_name)
+
+
+def read_gene_models(path, gene, rename=None):
     """(gene ID, chromosome, strand, start, end, feature type, CDS pieces) for each gene of a GFF3 file whose ID,
     name or curie names a gene of the build. The CDS pieces ("start-end,..." in chromosome order) are those of the
-    gene's transcript with the longest coding sequence; genes without one have none."""
+    gene's transcript with the longest coding sequence; genes without one have none. rename turns the file's
+    sequence names into the ones the build keeps (contig_name for strains)."""
     genes, parent_of, cds = {}, {}, defaultdict(set)
     with _open(path) as fh:
         for line in fh:
+            if line.startswith('##FASTA'):        # the genome follows (SGD's strain files)
+                break
             if line.startswith('#') or not line.strip():
                 continue
             c = line.rstrip('\n').split('\t')
@@ -184,7 +217,7 @@ def read_gene_models(path, gene):
                 for p in parents:
                     cds[p].add((int(c[3]), int(c[4])))
             elif not parents and fid:
-                genes[fid] = (c[0], c[6], int(c[3]), int(c[4]), c[2],
+                genes[fid] = (rename(c[0]) if rename else c[0], c[6], int(c[3]), int(c[4]), c[2],
                               [unquote(attrs.get(k, '')) for k in ('curie', 'gene_id', 'ID', 'Name')])
             elif fid:
                 parent_of[fid] = parents[0]
@@ -204,8 +237,13 @@ def read_gene_models(path, gene):
         yield gid, chrom, strand, start, end, feature, ','.join('%d-%d' % p for p in coding)
 
 
+def _pieces(cds):
+    return [tuple(map(int, p.split('-'))) for p in cds.split(',')] if cds else []
+
+
 class Sequences:
-    """The genome and gene models of one Instance's build, read on first use."""
+    """The genome and gene models of one Instance's build, read on first use: the reference's in memory, other
+    strains' read from the build as needed."""
 
     def __init__(self, inst):
         self.inst = inst
@@ -213,8 +251,12 @@ class Sequences:
             self.chromosomes = {name: seq for name, seq in con.execute('SELECT chrom, seq FROM genome')}
             self.models = {}
             for gid, chrom, strand, start, end, feature, cds in con.execute('SELECT * FROM gene_models'):
-                pieces = [tuple(map(int, p.split('-'))) for p in cds.split(',')] if cds else []
-                self.models[gid] = (chrom, strand, start, end, feature, pieces)
+                self.models[gid] = (chrom, strand, start, end, feature, _pieces(cds))
+            try:
+                self.strains = [r[0] for r in con.execute(
+                    'SELECT DISTINCT strain FROM strain_gene_models ORDER BY strain COLLATE NOCASE')]
+            except sqlite3.OperationalError:          # a build made before strains were kept
+                self.strains = []
 
     def _cut(self, chrom, start, end):
         """Bases start..end (1-based, inclusive) of a chromosome, within its ends; and the stretch actually cut."""
@@ -222,17 +264,43 @@ class Sequences:
         s, e = max(1, start), min(len(seq), end)
         return seq[s - 1:e], s, e
 
-    def gene(self, gid, kind='genomic', up=0, down=0, reverse=False):
-        """One gene's sequence as a dict (location, sequence, notes), or None when it has none of this kind."""
-        model = self.models.get(gid)
-        if not model:
-            return None
+    @contextlib.contextmanager
+    def _source(self, gid, strain):
+        """The gene's model in the strain and a cut(chrom, start, end) for the strain's genome."""
+        if strain == REFERENCE:
+            yield self.models.get(gid), self._cut
+            return
+        if strain not in self.strains:
+            raise ValueError('unknown strain %s' % strain)
+        with self.inst.db() as con:
+            row = con.execute('SELECT contig, strand, start, end, feature, cds FROM strain_gene_models '
+                              'WHERE strain = ? AND gene_id = ?', (strain, gid)).fetchone()
+
+            def cut(contig, start, end):
+                n = con.execute('SELECT length FROM strain_contigs WHERE strain = ? AND contig = ?',
+                                (strain, contig)).fetchone()[0]
+                s, e = max(1, start), min(n, end)
+                seq = con.execute('SELECT substr(seq, ?, ?) FROM strain_contigs WHERE strain = ? AND contig = ?',
+                                  (s, max(0, e - s + 1), strain, contig)).fetchone()[0] if e >= s else ''
+                return seq, s, e
+            yield (tuple(row[:5]) + (_pieces(row[5]),) if row else None), cut
+
+    def gene(self, gid, kind='genomic', up=0, down=0, reverse=False, strain=REFERENCE):
+        """One gene's sequence in a strain as a dict (strain, location, sequence, notes), or None when the strain
+        has no such gene or it has none of this kind."""
+        with self._source(gid, strain) as (model, cut):
+            return self._gene(gid, kind, up, down, reverse, strain, model, cut) if model else None
+
+    def _gene(self, gid, kind, up, down, reverse, strain, model, cut):
         chrom, strand, start, end, feature, pieces = model
         notes = []
         if kind == 'genomic':
-            s, e = (pieces[0][0], pieces[-1][1]) if pieces else (start, end)
+            # the reference: from the start codon to the stop codon (the Alliance's gene features can include
+            # UTRs); another strain: its gene feature, as SGD's strain files give it (a few strain genes have
+            # coding pieces that stop short of the gene)
+            s, e = (pieces[0][0], pieces[-1][1]) if pieces and strain == REFERENCE else (start, end)
             lo, hi = (s - up, e + down) if strand != '-' else (s - down, e + up)
-            seq, lo2, hi2 = self._cut(chrom, lo, hi)
+            seq, lo2, hi2 = cut(chrom, lo, hi)
             if (lo2, hi2) != (lo, hi):
                 notes.append('flank stops at the end of %s' % chrom)
             if strand == '-':
@@ -246,15 +314,21 @@ class Sequences:
             if not pieces:
                 return None
             order = pieces if strand != '-' else pieces[::-1]
-            parts = [self._cut(chrom, s, e)[0] for s, e in order]
+            parts = [cut(chrom, s, e)[0] for s, e in order]
             seq = ''.join(reverse_complement(p) if strand == '-' else p for p in parts)
             if kind == 'protein':
-                seq = translate(seq, 3 if chrom in MITOCHONDRIAL else 1)
+                seq = translate(seq, self.code(gid))
             loc = (pieces[0][0], pieces[-1][1])
         if reverse and kind != 'protein':
             seq = reverse_complement(seq)
-        return {'id': gid, 'chrom': chrom, 'start': loc[0], 'end': loc[1], 'strand': strand, 'feature': feature,
-                'introns': max(0, len(pieces) - 1), 'seq': seq, 'notes': notes}
+        return {'id': gid, 'strain': strain, 'chrom': chrom, 'start': loc[0], 'end': loc[1], 'strand': strand,
+                'feature': feature, 'introns': max(0, len(pieces) - 1), 'seq': seq, 'notes': notes}
+
+    def code(self, gid):
+        """The genetic code of a gene's protein: the yeast mitochondrial code for a gene on the reference's
+        mitochondrial genome (strain contigs don't say which genome they are), else the standard code."""
+        model = self.models.get(gid)
+        return 3 if model and model[0] in MITOCHONDRIAL else 1
 
     def region(self, chrom, start, end, reverse=False):
         """A chromosome region; start after end means the minus strand (as SGD's tool takes it)."""

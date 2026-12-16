@@ -100,11 +100,19 @@ The development site is https://genelist.dev.yeastgenome.org.
   -sitelen 4`): the commercially available ones with sites of 4 or more bases, one per set of isoschizomers with
   the same site and cuts. They are the only data not from the Alliance or GO: REBASE, as bundled with Biopython
   (pinned in `pyproject.toml`, so the REBASE release changes only with it).
+  **Other strains (SGD):** the same per-gene sequences for SGD's assemblies of 11 other strains (CEN.PK, D273-10B,
+  FL100, JK9-3d, RM11-1a, SEY6210, Sigma1278b, SK1, W303, X2180-1A, Y55: SGD's 2015 assemblies, SK1's from 2018),
+  several at once as on SGD, each FASTA header starting GENE_STRAIN. Each comes from one GFF3 in SGD's archive
+  (`sequence/strains/`) with the strain's gene models and, after `##FASTA`, its genome (contigs, named by accession
+  as SGD shows them); genes match by SGD ID. A strain's gene is its own model (W303's ACT1 has no intron), and a
+  gene a strain lacks is listed as missing. Strain genomes stay in SQLite (`strain_contigs`, `strain_gene_models`)
+  and each request reads only the stretch it needs (`substr`), so the 11 strains (about 130 Mb) add no memory. The
+  region box is for S288C only.
 - **Links to a tool.** `<mod>/?tool=go-term-finder`, `<mod>/?tool=go-slim` or `<mod>/?tool=sequences` opens that
   tool once the list is analyzed, for a MOD's own GO Term Finder, GO Slim Mapper and sequence links; adding
   `&genes=ATG1,ATG13` (commas, spaces or semicolons) fills in the list and runs it at once. `?genes=` alone opens
   the gene table. With sequences, `&emboss=restrict` or `&emboss=remap` (the names in SGD's links) also opens the
-  first gene's restriction fragments or six-frame translation.
+  first gene's restriction fragments or six-frame translation, and `&strains=W303,SK1` picks the strains.
 - **Network.** Connections among the list genes:
   - protein-protein, genetic and other molecular interactions, and SGD regulation;
   - SPELL co-expression, co-cited papers and paralogs;
@@ -251,6 +259,10 @@ go_ontology = "https://current.geneontology.org/ontology/go-basic.obo"       # a
 base = "https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/"
 regulation = "literature/regulation.tab"     # relative URLs are joined to base
 
+[strains]                         # optional: other strains for the Sequences tab, one GFF3 each with ##FASTA
+base = "https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/sequence/strains/"
+W303 = "W303/W303_SGD_2015_JRIU00000000/W303_JRIU00000000_SGD.gff.gz"     # downloaded like the extra files
+
 [links]                           # optional: term pages by ID prefix ({id}, {local}, {name}), e.g.
 # GO = "https://www.yeastgenome.org/go/{id}"
 ```
@@ -358,9 +370,9 @@ Each species has its API under `/<mod>/api/`, documented at `/api/docs`:
 | `POST go-term-finder` | GO Term Finder (`genes`, `aspects`, `exclude_evidence`, `correction`, `fdr`, `cutoff`, `background`) |
 | `POST go-term-finder/graph` | one aspect's GO tree: nodes and edges (the same fields, plus `aspect`) |
 | `GET go-slims`, `POST go-slim` | the species' GO slims and their terms; the GO Slim Mapper (`genes`, `slim`, `aspect`, `terms`) |
-| `POST sequences` | each gene's sequence (`genes`, `kind`: genomic, coding or protein, `up`, `down`, `reverse`) |
+| `POST sequences` | each gene's sequence (`genes`, `kind`: genomic, coding or protein, `up`, `down`, `reverse`, `strains`: default S288C) |
 | `POST sequence-region` | a chromosome region (`chrom`, `start`, `end`, `reverse`) |
-| `POST sequence-analysis` | restriction fragments or a six-frame translation (`analysis`: restriction or six-frame; a `gene` with `kind`, `up`, `down`, or `chrom`, `start`, `end`; `reverse`; `max_cuts`) |
+| `POST sequence-analysis` | restriction fragments or a six-frame translation (`analysis`: restriction or six-frame; a `gene` with `kind`, `up`, `down`, or `chrom`, `start`, `end`; `reverse`; `max_cuts`; `strain` for a gene) |
 | `POST network` | nodes and edges (`kinds`, `min_evidence`, `neighbors`, `term_nodes`) |
 | `POST annotations` | one annotation type as TSV |
 | `POST orthologs` | the list's orthologs in one species (`genes`, `species`, `level`: `best`, `best_reverse`, `all`) |

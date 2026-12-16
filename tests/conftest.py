@@ -278,6 +278,20 @@ GENE_MODELS = ''.join('\t'.join(r) + '\n' for r in [
 ])
 
 
+# A toy W303 (one contig, named as in SGD's strain files): ATG1 without its intron at 3-14, ACT1 on the minus strand
+# at 17-25, no TUB1; its genome follows ##FASTA, as in SGD's strain GFFs
+W303_CONTIG = 'GG' + 'ATGAAATTTTAA' + 'CC' + 'TCACCACAT' + 'GG'
+W303_GFF = ''.join('\t'.join(r) + '\n' for r in [
+    ('##gff-version 3',),
+    ('gi|1|gb|JRIU01000001.1|', 'SGD', 'contig', '1', '27', '.', '.', '.', 'ID=gi|1|gb|JRIU01000001.1'),
+    ('gi|1|gb|JRIU01000001.1|', 'SGD', 'gene', '3', '14', '.', '+', '.', 'ID=YGL180W;Name=YGL180W;curie=SGD:S1'),
+    ('gi|1|gb|JRIU01000001.1|', 'SGD', 'CDS', '3', '14', '.', '+', '0', 'Parent=YGL180W'),
+    ('gi|1|gb|JRIU01000001.1|', 'SGD', 'gene', '17', '25', '.', '-', '.', 'ID=YFL039C;Name=YFL039C;curie=SGD:S4'),
+    ('gi|1|gb|JRIU01000001.1|', 'SGD', 'CDS', '17', '25', '.', '-', '0', 'Parent=YFL039C')]) + \
+    '##FASTA\n>gi|1|gb|JRIU01000001.1| Saccharomyces cerevisiae strain W303 scaffold-0\n' + \
+    W303_CONTIG[:15] + '\n' + W303_CONTIG[15:] + '\n'
+
+
 def write_extras(raw):
     """Small SGD extra files for the toy genes, with the manifest fetch_extras() writes."""
     d = os.path.join(raw, 'extras')
@@ -319,12 +333,14 @@ def write_extras(raw):
         # the genome and gene models (test_sequences.py has what each gene's sequences should be)
         'genome': '>chrI toy\n' + CHR_I[:20].lower() + '\n' + CHR_I[20:] + '\n>chrmt\n' + CHR_MT + '\n',
         'gene_models': GENE_MODELS,
+        'strain:W303': W303_GFF,
     }
+    name = lambda kind: kind.replace(':', '_') + '.tab'      # noqa: E731  (as fetch_extras names them)
     for kind, text in files.items():
-        with open(os.path.join(d, kind + '.tab'), 'w') as fh:
+        with open(os.path.join(d, name(kind)), 'w') as fh:
             fh.write(text)
     with open(os.path.join(d, 'manifest.json'), 'w') as fh:
-        json.dump({k: {'url': 'test://' + k, 'file': k + '.tab', 'etag': '"1"'} for k in files}, fh)
+        json.dump({k: {'url': 'test://' + k, 'file': name(k), 'etag': '"1"'} for k in files}, fh)
 
 
 @pytest.fixture

@@ -55,8 +55,8 @@ def test_pseudogenes_and_genes_without_sequence(client):
     res = seqs(client, ['SGD:S3', 'SGD:S5', 'SGD:S6'], kind='coding')
     assert by_symbol(res)['ATG17']['seq'] == 'ATGAAA' and by_symbol(res)['ATG17']['notes']
     # CDC28 has a gene model but no coding sequence; TUB1 has no gene model at all
-    assert res['missing'] == [{'id': 'SGD:S5', 'symbol': 'CDC28', 'model': True},
-                              {'id': 'SGD:S6', 'symbol': 'TUB1', 'model': False}]
+    assert res['missing'] == [{'id': 'SGD:S5', 'symbol': 'CDC28', 'strain': 'S288C', 'model': True},
+                              {'id': 'SGD:S6', 'symbol': 'TUB1', 'strain': 'S288C', 'model': False}]
     assert by_symbol(seqs(client, ['SGD:S5']))['CDC28']['seq'] == 'AAA'     # its genomic DNA is the feature
 
 
@@ -153,3 +153,51 @@ def test_sequence_analysis_rejects_what_it_cannot_do(client, monkeypatch):
     monkeypatch.setattr(sequences, 'MAX_ANALYSIS', 10)
     r = analysis(client, analysis='six-frame', gene='SGD:S1')
     assert r.status_code == 422 and 'at most 10' in r.json()['detail']
+
+
+# ----- other strains (SGD's assemblies; conftest's toy W303), read from the build per request
+
+
+def test_strains_are_listed_and_read_per_request(client):
+    assert client.get('/sgd/api/config').json()['strains'] == ['S288C', 'W303']
+    res = seqs(client, ['SGD:S1', 'SGD:S4', 'SGD:S6'], strains=['S288C', 'W303'])
+    # each gene in each strain, gene by gene; TUB1 is in neither
+    assert [(s['symbol'], s['strain']) for s in res['sequences']] == [
+        ('ATG1', 'S288C'), ('ATG1', 'W303'), ('ACT1', 'S288C'), ('ACT1', 'W303')]
+    w = {s['symbol']: s for s in res['sequences'] if s['strain'] == 'W303'}
+    assert w['ATG1']['seq'] == 'ATGAAATTTTAA' and w['ATG1']['introns'] == 0          # no intron in W303
+    assert (w['ATG1']['chrom'], w['ATG1']['start'], w['ATG1']['end']) == ('JRIU01000001.1', 3, 14)
+    assert w['ACT1']['seq'] == 'ATGTGGTGA' and w['ACT1']['strand'] == '-'
+    assert res['missing'] == [{'id': 'SGD:S6', 'symbol': 'TUB1', 'strain': s, 'model': False}
+                              for s in ('S288C', 'W303')]
+    assert res['strains'] == ['S288C', 'W303']
+
+
+def test_strain_flanks_coding_and_protein(client):
+    w = by_symbol(seqs(client, ['SGD:S1'], strains=['W303'], up=5, down=1))['ATG1']
+    # 5 upstream reach past the contig's start: 2 bases there, and a note
+    assert w['seq'] == 'GG' + 'ATGAAATTTTAA' + 'C' and w['start'] == 1 and w['notes']
+    assert by_symbol(seqs(client, ['SGD:S1'], strains=['W303'], kind='protein'))['ATG1']['seq'] == 'MKF'
+    assert seqs(client, ['SGD:S1'])['sequences'][0]['strain'] == 'S288C'               # the default
+    r = client.post('/sgd/api/sequences', json={'genes': ['SGD:S1'], 'strains': ['Nope']})
+    assert r.status_code == 422 and 'Nope' in r.json()['detail']
+
+
+def test_strain_requests_are_capped(client, monkeypatch):
+    monkeypatch.setattr(sequences, 'MAX_SEQUENCES', 3)
+    assert client.post('/sgd/api/sequences', json={'genes': ['SGD:S1', 'SGD:S4', 'SGD:S6']}).status_code == 200
+    r = client.post('/sgd/api/sequences', json={'genes': ['SGD:S1', 'SGD:S4'], 'strains': ['S288C', 'W303']})
+    assert r.status_code == 422 and 'at most 3' in r.json()['detail']
+
+
+def test_strain_analysis(client):
+    j = analysis(client, analysis='six-frame', gene='SGD:S1', strain='W303').json()
+    assert (j['strain'], j['length'], j['chrom']) == ('W303', 12, 'JRIU01000001.1')
+    assert ' +1  M  K  F  *' in j['text'].splitlines()
+    r = analysis(client, analysis='restriction', gene='SGD:S6', strain='W303')
+    assert r.status_code == 422 and 'W303' in r.json()['detail']
+
+
+def test_contig_names():
+    assert sequences.contig_name('gi|696448743|gb|JRIU01000216.1|') == 'JRIU01000216.1'
+    assert sequences.contig_name('chrI') == 'chrI'

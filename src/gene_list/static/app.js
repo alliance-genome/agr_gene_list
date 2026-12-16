@@ -1509,6 +1509,7 @@ function buildSequences() {
   tab.hidden = !(cfg.chromosomes || []).length;
   if (tab.hidden) return;
   $('#seq-genome').textContent = `${cfg.species}, ${cfg.chromosomes.length} chromosomes`;
+  buildStrains();
   const sync = () => {
     const kind = seqKind();
     $('#seq-up').disabled = $('#seq-down').disabled = kind !== 'genomic';
@@ -1523,6 +1524,39 @@ function buildSequences() {
   sync();
   $('#run-sequences').onclick = runSequences;
   $('#seq-region').replaceChildren(regionForm());
+}
+
+// Other strains (SGD's assemblies): checkboxes, the reference first and checked; several at once, as on SGD
+const REFERENCE = () => (cfg.strains || [])[0];
+const chosenStrains = () => [...document.querySelectorAll('#seq-strains input:checked')].map((i) => i.value);
+
+function buildStrains() {
+  const box = $('#seq-strains');
+  const strains = cfg.strains || [];
+  box.hidden = strains.length < 2;
+  if (box.hidden) return;
+  const rerun = () => {
+    if (!chosenStrains().length) box.querySelector('input').checked = true;     // at least the reference
+    if (drawn.sequences) runSequences();
+  };
+  const boxes = strains.map((s, i) => el('label', {}, el('input', { type: 'checkbox', value: s, checked: i === 0,
+    onchange: rerun }), ` ${s}`));
+  const pick = (label, all) => el('button', { class: 'link small', onclick: () => {
+    for (const b of box.querySelectorAll('input')) b.checked = all || b.value === REFERENCE();
+    rerun();
+  } }, label);
+  box.replaceChildren(el('span', { class: 'label' }, 'Strains:'), ...boxes, pick('all', true),
+    pick(`${REFERENCE()} only`, false));
+  $('#seq-strain-note').textContent = ` Other strains: SGD's assemblies (${strains.length - 1}), from SGD's archive; `
+    + 'their genes come from each strain\'s own gene models, so a gene can differ from the reference (W303\'s ACT1 '
+    + 'has no intron) or be missing. The chromosome region box is for the reference.';
+}
+
+function setStrains(names) {
+  const wanted = new Set(names);
+  const boxes = [...document.querySelectorAll('#seq-strains input')];
+  if (!boxes.some((b) => wanted.has(b.value))) return;
+  for (const b of boxes) b.checked = wanted.has(b.value);
 }
 
 function jbrowseLink(chrom, start, end, text) {
@@ -1543,6 +1577,7 @@ async function runSequences() {
   const genomic = kind === 'genomic';
   const req = { genes: geneIds(), kind, up: genomic ? +$('#seq-up').value || 0 : 0,
     down: genomic ? +$('#seq-down').value || 0 : 0, reverse: kind !== 'protein' && $('#seq-reverse').checked };
+  if ((cfg.strains || []).length > 1) req.strains = chosenStrains();
   busy(box, 'Getting the sequences…');
   let res;
   try {
@@ -1555,8 +1590,8 @@ async function runSequences() {
   $('#seq-analysis').replaceChildren();
   if (pendingAnalysis && res.sequences.length && kind !== 'protein') {
     const s = res.sequences[0];
-    runAnalysis({ analysis: pendingAnalysis, gene: s.id, kind, up: res.up, down: res.down, reverse: res.reverse },
-      $('#seq-analysis'));
+    runAnalysis({ analysis: pendingAnalysis, gene: s.id, kind, up: res.up, down: res.down, reverse: res.reverse,
+      strain: s.strain }, $('#seq-analysis'));
   }
   pendingAnalysis = null;
 }
@@ -1564,8 +1599,10 @@ async function runSequences() {
 function sequenceResults(r) {
   const what = SEQ_KINDS[r.kind] + (r.up || r.down ? `, plus ${r.up} bases upstream and ${r.down} downstream` : '')
     + (r.reverse ? ', reverse complement' : '');
-  const header = (s) => `${s.systematic || s.id} ${s.symbol} ${s.id} ${s.chrom}:${s.start}-${s.end}(${s.strand}) `
-    + what;
+  // with strains, each header starts GENE_STRAIN, as on SGD
+  const strained = (cfg.strains || []).length > 1;
+  const header = (s) => `${s.systematic || s.id}${strained ? '_' + s.strain : ''} ${s.symbol} ${s.id} `
+    + `${s.chrom}:${s.start}-${s.end}(${s.strand}) ` + what;
   const text = r.sequences.map((s) => fastaEntry(header(s), s.seq)).join('');
   const unit = r.kind === 'protein' ? 'aa' : 'bp';
   const save = el('button', {}, 'Download FASTA');
@@ -1574,27 +1611,36 @@ function sequenceResults(r) {
   copy.onclick = () => navigator.clipboard.writeText(text).then(() => { copy.textContent = 'Copied'; });
   const parts = [el('h3', {}, `${r.sequences.length} sequences`, el('span', { class: 'count' }, ` ${what}`)),
     el('div', { class: 'row' }, save, copy)];
-  if (r.missing.length) {
-    const none = r.missing.filter((g) => g.model).map((g) => g.symbol);
-    const unplaced = r.missing.filter((g) => !g.model).map((g) => g.symbol);
-    if (none.length) parts.push(el('p', { class: 'note' }, `No ${SEQ_KINDS[r.kind]} (not protein-coding): `
+  for (const strain of r.strains || [undefined]) {
+    const these = r.missing.filter((g) => !strain || g.strain === strain);
+    const none = these.filter((g) => g.model).map((g) => g.symbol);
+    const unplaced = these.filter((g) => !g.model).map((g) => g.symbol);
+    const where = strained ? ` in ${strain}` : '';
+    if (none.length) parts.push(el('p', { class: 'note' }, `No ${SEQ_KINDS[r.kind]}${where} (not protein-coding): `
       + none.join(', ')));
-    if (unplaced.length) parts.push(el('p', { class: 'warn' }, 'Not in the genome annotation: ' + unplaced.join(', ')));
+    if (unplaced.length) parts.push(el('p', { class: 'warn' }, (strain && strain !== REFERENCE()
+      ? `Not in ${strain}'s gene models: ` : `Not in the genome annotation${where}: `) + unplaced.join(', ')));
   }
   if (!r.sequences.length) return el('section', { class: 'enrich' }, ...parts);
   const byId = Object.fromEntries(genes.map((g) => [g.id, g]));
   const dna = r.kind !== 'protein';
   const analyze = (s, analysis) => runAnalysis({ analysis, gene: s.id, kind: r.kind, up: r.up, down: r.down,
-    reverse: r.reverse }, $('#seq-analysis'));
+    reverse: r.reverse, strain: s.strain }, $('#seq-analysis'));
+  const several = (r.strains || []).length > 1;
+  // Alliance JBrowse shows the reference only; another strain's location is its contig's
+  const where = (s) => (!s.strain || s.strain === REFERENCE() ? jbrowseLink(s.chrom, s.start, s.end)
+    : `${s.chrom}:${s.start}..${s.end}`);
   const rows = r.sequences.map((s) => el('tr', {},
     el('td', {}, byId[s.id] ? geneLink(byId[s.id]) : s.symbol, el('span', { class: 'id' }, ` ${s.systematic || ''}`)),
-    el('td', {}, jbrowseLink(s.chrom, s.start, s.end), ` (${s.strand})`),
+    ...(several ? [el('td', {}, s.strain)] : []),
+    el('td', {}, where(s), ` (${s.strand})`),
     el('td', { class: 'n' }, `${s.seq.length.toLocaleString()} ${unit}`),
     el('td', {}, s.feature.replace(/_/g, ' ') + (s.introns ? `, ${s.introns} intron${s.introns > 1 ? 's' : ''}` : '')
       + (s.notes.length ? `; ${s.notes.join('; ')}` : '')),
     ...(dna ? [el('td', {}, ...ANALYSES.map(([key, label], i) => [i ? ' · ' : '',
       el('button', { class: 'link small', onclick: () => analyze(s, key) }, label)]).flat())] : [])));
-  const heads = ['Gene', 'Location (JBrowse)', 'Length', 'Feature', ...(dna ? ['Analyze'] : [])];
+  const heads = ['Gene', ...(several ? ['Strain'] : []), 'Location (JBrowse)', 'Length', 'Feature',
+    ...(dna ? ['Analyze'] : [])];
   const table = el('div', { class: 'scroll seq-table' }, el('table', { class: 'grid' },
     el('thead', {}, el('tr', {}, ...heads.map((h) => el('th', {}, h)))),
     el('tbody', {}, ...rows)));
@@ -1666,14 +1712,18 @@ async function runAnalysis(req, box) {
 function analysisResult(r, req, box) {
   const title = Object.fromEntries(ANALYSES)[r.analysis];
   const loc = `${r.chrom}:${r.start}-${r.end}(${r.strand})`;
+  const other = r.strain && r.strain !== REFERENCE();
   const what = r.kind === 'region' ? `${loc}${r.reverse ? ', reverse complement' : ''}`
-    : `${r.systematic || r.id} ${r.symbol} · ${SEQ_KINDS[r.kind]}` + (req.up || req.down
-      ? `, plus ${req.up} bases upstream and ${req.down} downstream` : '') + (r.reverse ? ', reverse complement' : '');
-  const name = r.kind === 'region' ? `${r.chrom}_${r.start}-${r.end}` : r.systematic || r.symbol || r.id;
+    : `${r.systematic || r.id} ${r.symbol}${other ? ' · ' + r.strain : ''} · ${SEQ_KINDS[r.kind]}`
+      + (req.up || req.down ? `, plus ${req.up} bases upstream and ${req.down} downstream` : '')
+      + (r.reverse ? ', reverse complement' : '');
+  const name = r.kind === 'region' ? `${r.chrom}_${r.start}-${r.end}`
+    : (r.systematic || r.symbol || r.id) + (other ? '_' + r.strain : '');
   const limit = el('select', {}, ...CUT_LIMITS.map(([n, label]) => el('option', { value: n }, label)));
   limit.value = r.analysis === 'six-frame' ? r.max_cuts || 0 : 0;
   const head = [el('h3', {}, title, el('span', { class: 'count' }, ` ${what}`)),
-    el('p', { class: 'note' }, jbrowseLink(r.chrom, r.start, r.end, loc), ` · ${r.length.toLocaleString()} bp · `
+    el('p', { class: 'note' }, other ? loc : jbrowseLink(r.chrom, r.start, r.end, loc),
+      ` · ${r.length.toLocaleString()} bp · `
       + `commercially available enzymes with sites of 4 or more bases, one per set of isoschizomers (${r.rebase})`
       + (r.table === 3 ? ' · yeast mitochondrial code' : ''))];
   const cutsLabel = el('label', {}, 'Enzymes that cut ', limit);
@@ -1726,7 +1776,8 @@ const TOOLS = {
   'go-slim': ['goslim', 'GO Slim Mapper', 'Sort your genes into broad GO categories, the terms of a GO slim. ' +
     'Paste or upload your genes and click Run GO Slim Mapper; choose the slim, the aspect and its terms below.'],
   sequences: ['sequences', 'Gene/Sequence Resources', 'Get the genomic DNA (with flanking bases if you like), ' +
-    'coding DNA or protein of your genes, and their restriction fragments or six-frame translations. Paste or ' +
+    'coding DNA or protein of your genes (in S288C or other strains), and their restriction fragments or ' +
+    'six-frame translations. Paste or ' +
     'upload your genes and click Get sequences; or get any stretch of a chromosome below.', 'Get sequences'],
 };
 // a tool a species does not have (no GO slims, no genome sequence here) opens the page as usual
@@ -1740,7 +1791,12 @@ function openTool() {
   if (!tool && !listed.length) return false;
   // SGD's links name EMBOSS programs: emboss=restrict (restriction fragments) or remap (six-frame translation)
   const wanted = { restrict: 'restriction', remap: 'six-frame', restriction: 'restriction', 'six-frame': 'six-frame' };
-  if (tool && tool[0] === 'sequences') pendingAnalysis = wanted[params.get('emboss') || params.get('analysis')] || null;
+  if (tool && tool[0] === 'sequences') {
+    pendingAnalysis = wanted[params.get('emboss') || params.get('analysis')] || null;
+    // &strains=W303,SK1 (or &strain=W303; SGD's own links say strains=W303|S288C)
+    const strains = (params.get('strains') || params.get('strain') || '').split(/[\s,;|]+/).filter(Boolean);
+    if (strains.length) setStrains(strains);
+  }
   if (tool && !toolMissing(tool[0])) {
     if (tool[0] === 'enrichment') {
       document.querySelector('[name=enrich-method][value=gotf]').checked = true;

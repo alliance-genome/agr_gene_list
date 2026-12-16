@@ -282,6 +282,10 @@ class Instance:
             self.chromosomes = [{'name': c, 'length': n} for c, n in con.execute(
                 'SELECT chrom, length(seq) FROM genome ORDER BY rowid')] if 'genome' in present and \
                 con.execute('SELECT 1 FROM gene_models LIMIT 1').fetchone() else []
+            # other strains with gene sequences (SGD's), after the reference; builds without them have none
+            self.strains = ([sequences.REFERENCE] + [r[0] for r in con.execute(
+                'SELECT DISTINCT strain FROM strain_gene_models ORDER BY strain COLLATE NOCASE')]) \
+                if self.chromosomes and 'strain_gene_models' in present else []
             # GO slims (go-basic.obo subsets); builds made before they were kept have none
             self.subsets = defaultdict(set)
             if 'term_subsets' in present:
