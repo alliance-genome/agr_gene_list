@@ -134,7 +134,11 @@ def cmd_serve(args):
     from . import api
     app = api.create_app(args.roots)
     uvicorn.run(app, host=args.host, port=args.port, proxy_headers=True, forwarded_allow_ips='*')
-    return 0
+    # Exit without freeing the loaded species one object at a time (about 17 s for all nine, past docker's 10 s
+    # stop limit, so every restart waited to be killed); the app only reads its data, so nothing is left to write
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)
 
 
 def main(argv=None):
