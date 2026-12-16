@@ -92,6 +92,17 @@ def test_term_search_and_genes(client):
     assert client.get('/sgd/api/terms', params={'kind': 'go', 'q': 'autophagy'}).json()['terms'][0]['id'] == \
         'GO:0006914'
     assert client.get('/sgd/api/terms', params={'kind': 'x', 'q': 'a'}).status_code == 422
+    # exact synonyms find their term (and say which synonym matched); a name ranks before a synonym as good
+    hits = client.get('/sgd/api/terms', params={'kind': 'go', 'q': 'autophagy'}).json()['terms']
+    assert [(t['id'], t.get('synonym')) for t in hits[:2]] == [('GO:0006914', None), ('GO:0000045', 'autophagy')]
+    hits = client.get('/sgd/api/terms', params={'kind': 'disease', 'q': 'malignant'}).json()['terms']
+    assert [(t['id'], t['name'], t['synonym'], t['genes']) for t in hits] == \
+        [('DOID:162', 'cancer', 'malignant neoplasm', 1)]
+    assert 'synonym' not in client.get('/sgd/api/terms', params={'kind': 'disease', 'q': 'cancer'}).json()['terms'][0]
+    # other scopes (RELATED, NARROW) are not the same term; LIKE's wildcards match only themselves
+    for q in ('tumour', 'PAS formation', 'v%le', 'vacuole_formation'):
+        assert client.get('/sgd/api/terms', params={'kind': 'go' if 'a' in q else 'disease', 'q': q}).json() == \
+            {'terms': []}, q
     res = client.get('/sgd/api/term-genes', params={'kind': 'go', 'term': 'GO:0000045',
                                                     'evidence': 'experimental,bogus'}).json()
     assert res['term']['name'] == 'autophagosome assembly' and len(res['genes']) == 3
