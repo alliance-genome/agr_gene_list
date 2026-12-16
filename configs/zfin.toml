@@ -9,14 +9,13 @@ gene_url = "https://zfin.org/{local_id}"
 example = "atg5\natg7\natg12\natg16l1\nbecn1\nulk1b\nmap1lc3b\nsqstm1\natg3\natg10\natg13\nrb1cc1"
 
 [files]
-BGI = "ZFIN"
-GENE-DESCRIPTION-TSV = "ZFIN"
-PHENOTYPE = "ZFIN"
+GENE = "ZFIN"
+PHENOTYPE-ALLIANCE = "ZFIN"
 DISEASE-ALLIANCE = "ZFIN"
 EXPRESSION-ALLIANCE = "ZFIN"
 INTERACTION-MOL = "ZFIN"
 INTERACTION-GEN = "ZFIN"
-VARIANT-ALLELE = "NCBITaxon7955"
+VARIANT-ALLELE = "ZFIN"
 ORTHOLOGY-ALLIANCE = "COMBINED"
 PARALOGY = "ZFIN"
 

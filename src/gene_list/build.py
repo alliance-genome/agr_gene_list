@@ -93,6 +93,31 @@ def phenotype_term_picker(con, cfg):
     return pick
 
 
+# The Downloads page's GENE file lists every genomic feature a MOD submits (MGI's enhancers and CTCF binding sites,
+# WormBase's TF binding sites: 9 in 10 of their rows). Its genes are the features of these SO types or their is_a
+# descendants: genes, pseudogenes and transcripts (RGD types some RNA genes as transcripts: scaRNA, mt_tRNA), and
+# the other types MODs submitted to the FMS's gene files: heritable phenotypic markers (MGI), blocked reading frames
+# and non-transcribed regions (SGD), gene segments (MGI's immunoglobulin segments), antisense (RGD). For 9.3.0 this
+# keeps every gene the FMS's files had but 8 human biological regions (MGI has 21,261 features of that type).
+GENE_TYPES = ('SO:0000704', 'SO:0000336', 'SO:0000673', 'SO:0001500', 'SO:0000718', 'SO:0000183', 'SO:3000000',
+              'SO:0001741', 'SO:0000077')
+
+
+def gene_types(so):
+    """GENE_TYPES and their is_a descendants in the Sequence Ontology."""
+    children = {}
+    for t, v in so.items():
+        for p in v['is_a']:
+            children.setdefault(p, []).append(t)
+    out, todo = set(GENE_TYPES), list(GENE_TYPES)
+    while todo:
+        for c in children.get(todo.pop(), ()):
+            if c not in out:
+                out.add(c)
+                todo.append(c)
+    return out
+
+
 def build(release_dir, out_path, cfg, extras_dir=None, log=print):
     with open(os.path.join(release_dir, 'manifest.json')) as fh:
         manifest = json.load(fh)
@@ -111,12 +136,14 @@ def build(release_dir, out_path, cfg, extras_dir=None, log=print):
     con.executescript(SCHEMA)
     t0 = time.time()
 
-    genes = list(readers.read_bgi(files['BGI'], mod['taxon']))
-    descriptions = readers.read_descriptions(files['GENE-DESCRIPTION-TSV']) \
-        if 'GENE-DESCRIPTION-TSV' in files else {}
+    so = readers.read_obo(files['ONTOLOGY-SO']) if 'ONTOLOGY-SO' in files else {}
+    # the Downloads page's GENE file has the automated descriptions; the FMS's BGI file had a file of its own
+    genes = list(readers.read_genes(files.get('GENE') or files['BGI'], mod['taxon'], gene_types(so) if so else None))
+    descriptions = {g['id']: g['description'] for g in genes if g.get('description')}
+    if 'GENE-DESCRIPTION-TSV' in files:
+        descriptions = readers.read_descriptions(files['GENE-DESCRIPTION-TSV'])
     gene_ids = {g['id'] for g in genes}
-    if 'ONTOLOGY-SO' in files:          # feature types by name (protein coding gene, ncRNA gene, ...)
-        so = readers.read_obo(files['ONTOLOGY-SO'])
+    if so:                              # feature types by name (protein coding gene, ncRNA gene, ...)
         for g in genes:
             if g['biotype'] in so:
                 g['biotype'] = so[g['biotype']]['name'].replace('_', ' ')
@@ -154,6 +181,8 @@ def build(release_dir, out_path, cfg, extras_dir=None, log=print):
         for kind in ('ncbi', 'uniprot', 'ensembl', 'refseq', 'panther'):
             for v in x.get(kind, []):
                 add_name(v, g['id'], kind)
+                if kind == 'refseq' and '.' in v:       # NM_001179032.1 is also NM_001179032
+                    add_name(v.split('.')[0], g['id'], kind)
     # symbols and systematic names win over synonyms when the interaction files are mapped
     for n, gid, kind in names:
         if kind in ('id', 'symbol', 'systematic'):
@@ -182,12 +211,14 @@ def build(release_dir, out_path, cfg, extras_dir=None, log=print):
         log('  %s: %d rows (%.0fs)' % (label, len(rows), time.time() - t))
 
     load('go', 8, (r for r in readers.read_gaf(files['GAF']) if r[0] in gene_ids), 'GO annotations')
-    if 'PHENOTYPE' in files:
+    if 'PHENOTYPE' in files and 'PHENOTYPE-ALLIANCE' not in files:      # the FMS's name for it
+        files['PHENOTYPE-ALLIANCE'] = files['PHENOTYPE']
+    if 'PHENOTYPE-ALLIANCE' in files:
         # SGD's APO statements pair a qualifier (decreased) with an observable (resistance to chemicals);
         # the observable is the term enrichment and networks use, the statement keeps the whole phenotype
         pick = phenotype_term_picker(con, cfg)
         load('phenotype', 4, ((g, pick(ts), st, ref) for g, ts, st, ref in
-                              readers.read_phenotypes(files['PHENOTYPE'], gene_ids)), 'phenotypes')
+                              readers.read_phenotypes(files['PHENOTYPE-ALLIANCE'], gene_ids)), 'phenotypes')
     if 'DISEASE-ALLIANCE' in files:
         load('disease', 6, readers.read_disease(files['DISEASE-ALLIANCE'], gene_ids), 'disease')
     if 'EXPRESSION-ALLIANCE' in files:

@@ -11,8 +11,8 @@ lists where each species' data comes from (static/data-sources.html; edit it whe
 
 | Page | Species | Data beyond the Alliance release |
 |---|---|---|
-| `/sgd/` | *Saccharomyces cerevisiae* | SGD download files, SGD SPELL, NCBI RefSeq |
-| `/wb/` | *Caenorhabditis elegans* | WormBase SimpleMine fields, WormBase variants, WormBase SPELL, NCBI RefSeq |
+| `/sgd/` | *Saccharomyces cerevisiae* | SGD download files, SGD SPELL |
+| `/wb/` | *Caenorhabditis elegans* | WormBase SimpleMine fields, WormBase variants, WormBase SPELL |
 | `/mgi/` | *Mus musculus* | — |
 | `/rgd/` | *Rattus norvegicus* | — |
 | `/zfin/` | *Danio rerio* | — |
@@ -107,11 +107,17 @@ Nothing is fetched from the Alliance while the app runs. The only exception is t
 MOD's SPELL.
 
 1. `gene-list fetch` downloads the files named in a species' `mod.toml`:
-   - the Alliance release's files, listed by the Alliance file management system (`fms.alliancegenome.org`). The
-     current release is the one the Alliance website serves, once the FMS has its files; the FMS's own current
-     release can lag the website by days;
-   - the species' *extra files*: the GO Consortium's GAF and GO ontology (every species but human), MOD downloads,
-     SPELL's precomputed co-expression and NCBI RefSeq.
+   - the Alliance release's files from its Downloads page (www.alliancegenome.org/downloads, listed by
+     `/api/downloads`): files made for that release. The Alliance file management system (`fms.alliancegenome.org`)
+     lists a release's files too, but its snapshot carries many over from earlier releases (in 9.3.0: paralogy
+     from 2023, disease and orthology from 9.0.0), so it gives only what the Downloads page lacks: the ontologies,
+     paralogy (DIOPT's), WormBase's GFF, human's GAF, the variant files of Xenbase and human, and the phenotype
+     files of WormBase, ZFIN and FlyBase, whose Downloads page files have no phenotype term IDs
+     (`fetch.FMS_ONLY`). The manifest records each file's source and date. The current release is the one the
+     Alliance website serves, once the FMS has its snapshot; the FMS's own current release can lag the website
+     by days;
+   - the species' *extra files*: the GO Consortium's GAF and GO ontology (every species but human), MOD downloads
+     and SPELL's precomputed co-expression.
 2. `gene-list build` loads them into one SQLite database per species and switches the site to it. Builds take
    seconds to a minute.
 3. `gene-list serve` serves every species from one FastAPI process. Each species keeps its enrichment term sets in
@@ -188,19 +194,19 @@ example = "ATG1\nATG13\n..."      # the Example button
 # homeolog_suffixes = [".L", ".S"]     # X. laevis: a name without the suffix stands for every homeolog
 # logo / homepage                      # override the masthead logo and MOD home page (api.MOD_BRANDING)
 
-[files]                           # Alliance release files: data type = sub type, as the FMS lists them
-BGI = "SGD"                       # required
+[files]                           # Alliance release files: data type = sub type, as the Downloads page lists them
+GENE = "SGD"                      # required: genes and their automated descriptions
 # GAF = "HUMAN"                   # GO annotations: needed unless [extra_files] gaf gives the GO site's file
-GENE-DESCRIPTION-TSV = "SGD"
-PHENOTYPE = "SGD"
+PHENOTYPE-ALLIANCE = "SGD"
 DISEASE-ALLIANCE = "SGD"
 EXPRESSION-ALLIANCE = "SGD"
 INTERACTION-MOL = "SGD"
 INTERACTION-GEN = "SGD"
-VARIANT-ALLELE = "NCBITaxon559292"
+VARIANT-ALLELE = "SGD"
 ORTHOLOGY-ALLIANCE = "COMBINED"
-PARALOGY = "SGD"
-# GFF = "WB"                      # WormBase: sequence names, WormPep IDs, interpolated map positions
+PARALOGY = "SGD"                  # (FMS)
+# GFF = "WB"                      # (FMS) WormBase: sequence names, WormPep IDs, interpolated map positions
+# Older configs' FMS names still work: BGI and GENE-DESCRIPTION-TSV (= GENE), PHENOTYPE, VARIANT-ALLELE by taxon
 
 [ontologies]                      # ONTOLOGY files by kind; a kind can list several
 go = "GO"                         # required
@@ -224,7 +230,6 @@ gaf = "https://current.geneontology.org/annotations/gaf/YEAST-mod.gaf.gz"    # G
 go_ontology = "https://current.geneontology.org/ontology/go-basic.obo"       # and the GO ontology to match
 base = "https://s3-us-west-2.amazonaws.com/sgd-archive.yeastgenome.org/curation/"
 regulation = "literature/regulation.tab"     # relative URLs are joined to base
-refseq = "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/146/045/GCF_000146045.2_R64/GCF_000146045.2_R64_genomic.gff.gz"
 
 [links]                           # optional: term pages by ID prefix ({id}, {local}, {name}), e.g.
 # GO = "https://www.yeastgenome.org/go/{id}"
@@ -248,7 +253,7 @@ Extra-file kinds, and what each adds:
 | `protein_properties` | SGD `calculated_protein_info/protein_properties.tab` | download |
 | `features` | SGD `chromosomal_feature/SGD_features.tab` | feature status (Verified, Uncharacterized, Dubious) column |
 | `coexpression` | SPELL `/api/downloads/coexpression_genes*.tsv.gz` (top 100 per gene) | co-expressed genes input, co-expression edges, column, download |
-| `refseq` | NCBI RefSeq genome annotation GFF | RefSeq IDs (column and input) |
+| `refseq` | NCBI RefSeq genome annotation GFF | RefSeq IDs (column and input); no species uses it since the GENE files carry RefSeq IDs (SGD, WormBase, Xenbase; 9.3.0) |
 | `variants` | WormBase `c_elegans.PRJNA13758.{WS}.variations.vcf.gz` | variants with the genes they affect |
 | `simplemine` | WormBase SimpleMine's source file (Wen Chen, Caltech `.../sourceFile/c_elegans/SimpleMineSourceData.csv`) | the *WormBase SimpleMine* columns (transcripts, operons, protein domains, TreeFam, RefSeq mRNA/protein, RNAi clones, genetic map, balancers, transcription factors, RNAi/allele phenotypes, non-silent alleles, interacting genes, expression pattern/genomic study tissue and stage, expression clusters, references); transcript, WormPep, RefSeq, RNAi clone, operon and TreeFam IDs as input |
 
@@ -341,7 +346,7 @@ Across species: `GET /api/species`, `POST /api/any/resolve` and `POST /api/any/t
 
 ```
 src/gene_list/
-  fetch.py      Alliance release files (FMS); retries on network errors
+  fetch.py      Alliance release files (Downloads page, else FMS); retries on network errors
   extras.py     extra files (MOD downloads, SPELL, NCBI, WormBase) and their readers
   readers.py    readers for the Alliance files
   build.py      the SQLite build, switching and pruning builds

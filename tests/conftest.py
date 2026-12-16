@@ -169,7 +169,9 @@ def write_release(d):
         [[TAXON, 'S. cerevisiae', 'gene', 'SGD:S5', 'CDC28', 'implicated_via_orthology', 'DOID:162', 'cancer',
           'HGNC:1771', '', '', '', '', 'ECO:1', 'orthology', 'PMID:4', '2020', 'Alliance'],
          [TAXON, 'S. cerevisiae', 'allele', 'SGD:A1', 'x', 'is_implicated_in', 'DOID:162', 'cancer', '', '', '', '', '',
-          'ECO:1', 'x', 'PMID:4', '2020', 'SGD']])
+          'ECO:1', 'x', 'PMID:4', '2020', 'SGD'],
+         [TAXON, 'S. cerevisiae', 'gene', 'SGD:S6', 'TUB1', 'is_not_implicated_in', 'DOID:162', 'cancer', '', '', '',
+          '', '', 'ECO:1', 'x', 'PMID:6', '2020', 'SGD']])
     tsv(os.path.join(d, 'expr.tsv.gz'), ['Species', 'SpeciesID', 'GeneID', 'GeneSymbol', 'Location', 'StageTerm',
                                          'AssayID', 'AssayTermName', 'CellularComponentID', 'AnatomyTermID',
                                          'Source', 'Reference'],
@@ -218,8 +220,10 @@ def write_release(d):
     gz(os.path.join(d, 'gen.tsv.gz'), head
        + mitab('entrez gene/locuslink:999', 'entrez gene/locuslink:850506', 'genetic interference', 'suppression',
                extra_a='entrez gene/locuslink:YFL039C'))
-    files = {'BGI': 'bgi.json.gz', 'GENE-DESCRIPTION-TSV': 'desc.tsv.gz', 'GAF': 'gaf.gaf.gz',
-             'PHENOTYPE': 'pheno.json.gz', 'DISEASE-ALLIANCE': 'disease.tsv.gz', 'EXPRESSION-ALLIANCE': 'expr.tsv.gz',
+    # the FMS's formats under the Downloads page's names (test_readers has the page's formats)
+    files = {'GENE': 'bgi.json.gz', 'GENE-DESCRIPTION-TSV': 'desc.tsv.gz', 'GAF': 'gaf.gaf.gz',
+             'PHENOTYPE-ALLIANCE': 'pheno.json.gz', 'DISEASE-ALLIANCE': 'disease.tsv.gz',
+             'EXPRESSION-ALLIANCE': 'expr.tsv.gz',
              'ORTHOLOGY-ALLIANCE': 'ortho.tsv.gz', 'VARIANT-ALLELE': 'alleles.tsv.gz', 'INTERACTION-MOL': 'mol.tsv.gz',
              'INTERACTION-GEN': 'gen.tsv.gz', 'ONTOLOGY-GO': 'go.obo.gz', 'ONTOLOGY-APO': 'apo.obo.gz',
              'ONTOLOGY-DOID': 'doid.obo.gz', 'ONTOLOGY-SO': 'so.obo.gz'}

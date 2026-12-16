@@ -9,13 +9,12 @@ gene_url = "https://www.xenbase.org/xenbase/gene/showgene.do?method=display&gene
 example = "atg5\natg7\natg12\natg16l1\nbecn1\nulk1\nmap1lc3b\nsqstm1\natg3\natg10\natg13\nrb1cc1"
 
 [files]
-BGI = "XBXT"
-GENE-DESCRIPTION-TSV = "XBXT"
-PHENOTYPE = "XBXT"
+GENE = "XBXT"
+PHENOTYPE-ALLIANCE = "XBXT"
 DISEASE-ALLIANCE = "XBXT"
 EXPRESSION-ALLIANCE = "XBXT"
 INTERACTION-MOL = "XBXT"
-VARIANT-ALLELE = "NCBITaxon8364"
+VARIANT-ALLELE = "XBXT"
 ORTHOLOGY-ALLIANCE = "COMBINED"
 PARALOGY = "XBXT"
 

@@ -9,14 +9,13 @@ gene_url = "https://flybase.org/reports/{local_id}"
 example = "Atg1\nAtg13\nAtg17\nAtg101\nAtg5\nAtg7\nAtg12\nAtg16\nAtg3\nAtg8a\nAtg9\nAtg18a"
 
 [files]
-BGI = "FB"
-GENE-DESCRIPTION-TSV = "FB"
-PHENOTYPE = "FB"
+GENE = "FB"
+PHENOTYPE-ALLIANCE = "FB"
 DISEASE-ALLIANCE = "FB"
 EXPRESSION-ALLIANCE = "FB"
 INTERACTION-MOL = "FB"
 INTERACTION-GEN = "FB"
-VARIANT-ALLELE = "NCBITaxon7227"
+VARIANT-ALLELE = "FB"
 ORTHOLOGY-ALLIANCE = "COMBINED"
 PARALOGY = "FB"
 

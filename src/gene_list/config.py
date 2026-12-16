@@ -8,8 +8,7 @@
 import os
 import tomllib
 
-REQUIRED = {'mod': ('key', 'name', 'title', 'species', 'taxon', 'gene_url'), 'files': ('BGI',),
-            'ontologies': ('go',)}
+REQUIRED = {'mod': ('key', 'name', 'title', 'species', 'taxon', 'gene_url'), 'ontologies': ('go',)}
 
 
 def ontology_names(cfg):
@@ -26,6 +25,9 @@ def load(root):
         for key in keys:
             if key not in cfg.get(section, {}):
                 raise ValueError('mod.toml needs [%s] %s' % (section, key))
+    # the gene file: GENE (the Downloads page's name) or BGI (the FMS's, in older configs)
+    if 'GENE' not in cfg.get('files', {}) and 'BGI' not in cfg.get('files', {}):
+        raise ValueError('mod.toml needs [files] GENE')
     # GO annotations: the GO site's file ([extra_files] gaf) or the Alliance release's ([files] GAF)
     if 'GAF' not in cfg['files'] and 'gaf' not in cfg.get('extra_files', {}):
         raise ValueError('mod.toml needs [files] GAF or [extra_files] gaf')

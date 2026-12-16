@@ -11,14 +11,13 @@ spell_url = "https://www.alliancegenome.org/spell/sgd"
 example = "ATG1\nATG13\nATG17\nATG29\nATG31\nATG8\nATG5\nATG12\nATG16\nATG7\nATG10\nATG3"
 
 [files]
-BGI = "SGD"
-GENE-DESCRIPTION-TSV = "SGD"
-PHENOTYPE = "SGD"
+GENE = "SGD"
+PHENOTYPE-ALLIANCE = "SGD"
 DISEASE-ALLIANCE = "SGD"
 EXPRESSION-ALLIANCE = "SGD"
 INTERACTION-MOL = "SGD"
 INTERACTION-GEN = "SGD"
-VARIANT-ALLELE = "NCBITaxon559292"
+VARIANT-ALLELE = "SGD"
 ORTHOLOGY-ALLIANCE = "COMBINED"
 PARALOGY = "SGD"
 
@@ -50,5 +49,3 @@ chemical = "literature/phenotype_data.tab"
 coexpression = "https://www.alliancegenome.org/spell/sgd/api/downloads/coexpression_genes.tsv.gz"
 # Verified / Uncharacterized / Dubious
 features = "chromosomal_feature/SGD_features.tab"
-# RefSeq transcripts by NCBI Gene ID, from NCBI's RefSeq annotation of the genome
-refseq = "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/146/045/GCF_000146045.2_R64/GCF_000146045.2_R64_genomic.gff.gz"
