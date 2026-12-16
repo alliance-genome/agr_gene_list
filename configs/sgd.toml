@@ -52,3 +52,12 @@ coexpression = "https://www.alliancegenome.org/spell/sgd/api/downloads/coexpress
 features = "chromosomal_feature/SGD_features.tab"
 # RefSeq transcripts by NCBI Gene ID, from NCBI's RefSeq annotation of the genome
 refseq = "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/146/045/GCF_000146045.2_R64/GCF_000146045.2_R64_genomic.gff.gz"
+# The S288C genome and gene models that Alliance JBrowse 2 shows, for gene and region sequences (the Sequences tab;
+# gene_list.sequences). The gene models are kept per Alliance release.
+genome = "https://s3.amazonaws.com/agrjbrowse/fasta/GCF_000146045.2_R64_genomic.fna.gz"
+gene_models = "https://s3.amazonaws.com/agrjbrowse/docker/{release}/SGD/yeast/GFF_SGD.sorted.gff.gz"
+
+# Links from the Sequences tab: a location in Alliance JBrowse 2 ({loc} is chrI:1..100) and Alliance BLAST
+[sequences]
+jbrowse = "https://www.alliancegenome.org/jbrowse2/?assembly=Saccharomyces_cerevisiae&loc={loc}&tracks=Saccharomyces_cerevisiae_all_genes,Saccharomyces_cerevisiae_non-gene_features"
+blast = "https://www.alliancegenome.org/blast/SGD/"

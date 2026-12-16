@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import config
-from . import goterms
+from . import goterms, sequences
 from .analysis import GO_EVIDENCE, MAX_LIST, SPLIT, Instance
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), 'static')
@@ -94,6 +94,20 @@ class GoSlimRequest(GenesRequest):
     terms: list[str] | None = Field(None, max_length=1000, description='slim terms to use; default: all')
 
 
+class SequencesRequest(GenesRequest):
+    kind: str = Field('genomic', description='genomic, coding or protein')
+    up: int = Field(0, ge=0, le=sequences.MAX_FLANK, description='bases upstream (genomic only)')
+    down: int = Field(0, ge=0, le=sequences.MAX_FLANK, description='bases downstream (genomic only)')
+    reverse: bool = Field(False, description='reverse complement (DNA only)')
+
+
+class RegionRequest(BaseModel):
+    chrom: str = Field(..., max_length=100)
+    start: int = Field(..., ge=1)
+    end: int = Field(..., ge=1, description='before start: the minus strand')
+    reverse: bool = False
+
+
 class ValuesRequest(BaseModel):
     spell_ids: list[int] = Field(..., max_length=HEATMAP_MAX_GENES)
 
@@ -160,6 +174,7 @@ def mod_routes(app, inst):
                 'network_defaults': inst.network_defaults,
                 'go_evidence': list(GO_EVIDENCE), 'ortholog_species': inst.ortholog_species,
                 'go_slims': [{'key': s['key'], 'label': s['label']} for s in goterms.slim_choices(inst)],
+                'chromosomes': inst.chromosomes, 'sequence_links': inst.cfg.get('sequences', {}),
                 'gene_count': len(inst.genes)}
 
     @app.post(p + '/api/resolve')
@@ -313,6 +328,35 @@ def mod_routes(app, inst):
             t['genes'] = brief(t['genes'])
         res['other'], res['unannotated'] = brief(res['other']), brief(res['unannotated'])
         return res
+
+    @app.post(p + '/api/sequences')
+    def gene_sequences(req: SequencesRequest):
+        """Each list gene's genomic DNA (with flanks), coding DNA or protein, from the Alliance's genome files."""
+        if req.kind not in ('genomic', 'coding', 'protein'):
+            raise HTTPException(422, 'kind must be genomic, coding or protein')
+        try:
+            seqs = inst.sequences
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        out, missing = [], []
+        for g in genes_of(req):
+            s = seqs.gene(g, req.kind, req.up, req.down, req.reverse)
+            if s is None:
+                missing.append(g)
+                continue
+            s.update(symbol=inst.genes[g]['symbol'], systematic=inst.genes[g]['systematic'])
+            out.append(s)
+        brief = [{'id': g, 'symbol': inst.genes[g]['symbol'], 'model': g in seqs.models} for g in missing]
+        return {'kind': req.kind, 'up': req.up, 'down': req.down, 'reverse': req.reverse, 'sequences': out,
+                'missing': brief}
+
+    @app.post(p + '/api/sequence-region')
+    def region_sequence(req: RegionRequest):
+        """A stretch of a chromosome (end before start: the minus strand)."""
+        try:
+            return inst.sequences.region(req.chrom, req.start, req.end, req.reverse)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
 
     @app.post(p + '/api/network')
     def network(req: NetworkRequest):

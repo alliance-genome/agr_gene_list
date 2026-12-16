@@ -58,6 +58,13 @@ h3 { font-size: 1.05rem; margin: 1.2rem 0 .4rem; }
 .tool-banner h2 { margin: 0 0 4px; font-size: 1.25rem; }
 .tool-banner p { margin: 0 0 4px; }
 .tool-banner p.note { margin: 0; }
+.tool-region { margin: 6px 0; }
+input.bp { width: 7em; }
+input.coord { width: 9em; }
+pre.fasta { max-height: 420px; overflow: auto; background: var(--bg); border: 1px solid var(--border);
+  border-radius: 6px; padding: 8px 10px; font-size: .8rem; line-height: 1.35; white-space: pre; }
+.seq-table { max-height: 360px; overflow: auto; margin: 6px 0; }
+.seq-table td.n { white-space: nowrap; text-align: right; }
 .card {
   background: var(--surface);
   border: 1px solid var(--border);

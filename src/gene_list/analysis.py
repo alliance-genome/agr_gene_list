@@ -8,7 +8,7 @@ import threading
 import urllib.parse
 from collections import defaultdict
 
-from . import extras, goterms
+from . import extras, goterms, sequences
 
 MAX_LIST = 5000             # genes analysed at once (the gene table takes the whole genome)
 SPLIT = re.compile(r'[\s,;]+')
@@ -275,6 +275,10 @@ class Instance:
             self.props = [r[0] for r in con.execute('SELECT DISTINCT prop FROM gene_props')] \
                 if 'gene_props' in present else []
             self.has_refseq = bool(con.execute("SELECT 1 FROM genes WHERE refseq <> '' LIMIT 1").fetchone())
+            # chromosomes for gene and region sequences (gene_list.sequences); builds without the genome have none
+            self.chromosomes = [{'name': c, 'length': n} for c, n in con.execute(
+                'SELECT chrom, length(seq) FROM genome ORDER BY rowid')] if 'genome' in present and \
+                con.execute('SELECT 1 FROM gene_models LIMIT 1').fetchone() else []
             # GO slims (go-basic.obo subsets); builds made before they were kept have none
             self.subsets = defaultdict(set)
             if 'term_subsets' in present:
@@ -861,6 +865,13 @@ class Instance:
         return label, header, out
 
     # ----- enrichment
+
+    @property
+    def sequences(self):
+        """Gene and region sequences (sequences.Sequences), read on first use."""
+        if not self.chromosomes:
+            raise ValueError('this species has no genome sequence here')
+        return sequences.for_instance(self)
 
     @property
     def go_tools(self):

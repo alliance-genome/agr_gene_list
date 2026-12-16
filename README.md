@@ -82,9 +82,22 @@ The development site is https://genelist.dev.yeastgenome.org.
   are the GO Consortium's subsets in go-basic.obo: the Alliance slim (`goslim_agr`), the generic slim and, for
   SGD, MGI and FlyBase, the species' own (`goslim_yeast`, `goslim_mouse`, `goslim_drosophila`). Builds keep them in
   the `term_subsets` table; a build made before that has no GO Slim tab until it is rebuilt.
-- **Links to a tool.** `<mod>/?tool=go-term-finder` or `<mod>/?tool=go-slim` opens that tool once the list is
-  analyzed, for a MOD's own GO Term Finder and GO Slim Mapper links; adding `&genes=ATG1,ATG13` (commas,
-  spaces or semicolons) fills in the list and runs it at once. `?genes=` alone opens the gene table.
+- **Sequences.** SGD's Gene/Sequence Resources, for SGD (S288C) so far: each list gene's genomic DNA (for a
+  protein-coding gene from the start codon to the stop codon, with any introns; otherwise the whole feature), with
+  up to 10,000 bases up- and downstream; its coding DNA (the CDS pieces joined); or its protein (the coding DNA
+  translated, with the yeast mitochondrial code for mitochondrial genes); and any stretch of a chromosome (up to
+  2,000,000 bases; end before start for the minus strand), each reverse-complemented if asked, as FASTA, with
+  Alliance JBrowse 2 links. They come from the Alliance's genome files, the genome FASTA and the gene models
+  (GFF3) that Alliance JBrowse 2 shows (`[extra_files]` `genome` and `gene_models`, the latter per release via
+  `{release}`), kept in the `genome` and `gene_models` tables (`gene_list.sequences`). Checked against SGD's
+  own ORF files (orf_genomic_all, orf_coding_all, orf_trans_all): all 6,722 ORFs identical in genomic DNA, coding
+  DNA and protein. Pseudogenes have no CDS in the gene models; as on SGD, their coding sequence is the whole
+  feature. Other species need their genome and gene model URLs in their config (their genomes are larger: the
+  build keeps whole chromosomes in SQLite, which suits yeast's 12 Mb).
+- **Links to a tool.** `<mod>/?tool=go-term-finder`, `<mod>/?tool=go-slim` or `<mod>/?tool=sequences` opens that
+  tool once the list is analyzed, for a MOD's own GO Term Finder, GO Slim Mapper and sequence links; adding
+  `&genes=ATG1,ATG13` (commas, spaces or semicolons) fills in the list and runs it at once. `?genes=` alone opens
+  the gene table.
 - **Network.** Connections among the list genes:
   - protein-protein, genetic and other molecular interactions, and SGD regulation;
   - SPELL co-expression, co-cited papers and paralogs;
@@ -330,6 +343,8 @@ Each species has its API under `/<mod>/api/`, documented at `/api/docs`:
 | `POST go-term-finder` | GO Term Finder (`genes`, `aspects`, `exclude_evidence`, `correction`, `fdr`, `cutoff`, `background`) |
 | `POST go-term-finder/graph` | one aspect's GO tree: nodes and edges (the same fields, plus `aspect`) |
 | `GET go-slims`, `POST go-slim` | the species' GO slims and their terms; the GO Slim Mapper (`genes`, `slim`, `aspect`, `terms`) |
+| `POST sequences` | each gene's sequence (`genes`, `kind`: genomic, coding or protein, `up`, `down`, `reverse`) |
+| `POST sequence-region` | a chromosome region (`chrom`, `start`, `end`, `reverse`) |
 | `POST network` | nodes and edges (`kinds`, `min_evidence`, `neighbors`, `term_nodes`) |
 | `POST annotations` | one annotation type as TSV |
 | `POST orthologs` | the list's orthologs in one species (`genes`, `species`, `level`: `best`, `best_reverse`, `all`) |

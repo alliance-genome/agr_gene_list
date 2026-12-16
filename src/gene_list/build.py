@@ -5,7 +5,7 @@ import shutil
 import sqlite3
 import time
 
-from . import config, extras, readers
+from . import config, extras, readers, sequences
 
 SCHEMA = """
 CREATE TABLE genes (id TEXT PRIMARY KEY, local_id TEXT, symbol TEXT, name TEXT, synopsis TEXT, description TEXT,
@@ -39,6 +39,9 @@ CREATE TABLE literature (gene_id TEXT, reference TEXT, citation TEXT, topics TEX
 CREATE TABLE complementation (gene_id TEXT, human_gene TEXT, hgnc TEXT, direction TEXT, reference TEXT, source TEXT,
     note TEXT);
 CREATE TABLE protein_properties (gene_id TEXT PRIMARY KEY, properties TEXT);
+CREATE TABLE genome (chrom TEXT PRIMARY KEY, seq TEXT);
+CREATE TABLE gene_models (gene_id TEXT PRIMARY KEY, chrom TEXT, strand TEXT, start INTEGER, end INTEGER,
+                          feature TEXT, cds TEXT);
 """
 INDEXES = """
 CREATE INDEX names_name ON names (name);
@@ -279,6 +282,11 @@ def load_extras(con, extras_dir, log=print):
         rows = extras.read_variants(have['variants'], gene)
         load('alleles', 5, ((g, vid, name, '', csq) for g, vid, name, csq in rows if (g, vid) not in known),
              'variants')
+    if 'genome' in have and 'gene_models' in have:
+        # the genome and gene models Alliance JBrowse 2 shows, for gene and region sequences (gene_list.sequences)
+        load('genome', 2, sequences.read_genome(have['genome']), 'genome sequences')
+        load('gene_models', 7, {r[0]: r for r in sequences.read_gene_models(have['gene_models'], gene)}.values(),
+             'gene models')
     if 'protein_properties' in have:
         columns, rows = extras.read_protein_properties(have['protein_properties'], gene)
         load('protein_properties', 2, rows, 'protein properties')

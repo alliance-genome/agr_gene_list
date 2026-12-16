@@ -78,6 +78,7 @@
       <button data-tab="genes" class="active">Genes</button>
       <button data-tab="enrichment">Enrichment</button>
       <button data-tab="goslim" hidden>GO Slim</button>
+      <button data-tab="sequences" hidden>Sequences</button>
       <button data-tab="network">Network</button>
       <button data-tab="expression">Expression</button>
       <button data-tab="downloads">Download annotations</button>
@@ -172,6 +173,28 @@
       <p class="note">Each list gene counts under every slim term it is annotated to, directly or through a more
         specific term, so a gene can count more than once. The slims are the GO Consortium's (go-basic.obo).</p>
       <div id="goslim"></div>
+    </div>
+
+    <div class="card tab" id="tab-sequences" hidden>
+      <div class="row" role="radiogroup" aria-label="Sequence">
+        <label><input type="radio" name="seq-kind" value="genomic" checked> Genomic DNA</label>
+        <label><input type="radio" name="seq-kind" value="coding"> Coding DNA</label>
+        <label><input type="radio" name="seq-kind" value="protein"> Protein</label>
+      </div>
+      <div class="row">
+        <label>plus <input type="number" id="seq-up" min="0" max="10000" value="0" class="bp"> bases upstream</label>
+        <label>and <input type="number" id="seq-down" min="0" max="10000" value="0" class="bp"> downstream</label>
+        <label><input type="checkbox" id="seq-reverse"> Reverse complement</label>
+        <button id="run-sequences">Get sequences</button>
+      </div>
+      <p class="note">From the Alliance's genome files: the reference genome and gene models that Alliance JBrowse 2
+        shows (<span id="seq-genome"></span>). Genomic DNA runs from the start codon to the stop codon, with any
+        introns (other genes: the whole feature); flanking bases count from there, upstream before the start.
+        Coding DNA joins the coding pieces; protein is its translation (the yeast mitochondrial code for
+        mitochondrial genes).</p>
+      <div id="sequences"></div>
+      <h3>A chromosome region</h3>
+      <div id="seq-region"></div>
     </div>
 
     <div class="card tab" id="tab-network" hidden>

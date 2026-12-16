@@ -1,9 +1,10 @@
 """MOD download files with data the Alliance files don't carry (for SGD: regulation, complexes, pathways, protein
 domains, PTMs, literature, functional complementation and protein properties).
 
-The config's [extra_files] maps a kind to a URL (relative URLs are joined to its `base`). fetch_extras() keeps
-them in raw/extras/ with manifest.json (ETag, Last-Modified and size of each file); a file is downloaded again only
-when its ETag (or, without one, its date or size) changes. These files change
+The config's [extra_files] maps a kind to a URL (relative URLs are joined to its `base`; {release} in a URL is
+the Alliance release being built, for files kept per release such as the gene models Alliance JBrowse 2 shows).
+fetch_extras() keeps them in raw/extras/ with manifest.json (ETag, Last-Modified and size of each file); a file is
+downloaded again only when its ETag (or, without one, its date or size) changes. These files change
 weekly, more often than Alliance releases.
 """
 import gzip
@@ -17,7 +18,8 @@ from .fetch import TIMEOUT, download, retry
 
 # The extra kinds a build knows how to read; each kind's reader is below
 KINDS = ('regulation', 'complex', 'pathway', 'domain', 'ptm', 'literature', 'complementation', 'protein_properties',
-         'refseq', 'variants', 'goslim', 'chemical', 'coexpression', 'features', 'simplemine', 'gaf', 'go_ontology')
+         'refseq', 'variants', 'goslim', 'chemical', 'coexpression', 'features', 'simplemine', 'gaf', 'go_ontology',
+         'genome', 'gene_models')
 # GO annotations and the GO ontology from the GO Consortium's site; a build uses them in place of the Alliance
 # release's GAF and GO ontology. They are taken again only with a new Alliance release (fetch_extras(hold=...)),
 # so GO data changes in step with the rest of the release.
@@ -62,16 +64,21 @@ def _version(head):
     return head.get('etag') or (head.get('last_modified') and (head.get('last_modified'), head.get('length')))
 
 
-def _resolve(url):
-    """A URL with {WS} is a path in the newest WormBase release that has it."""
+def _resolve(url, release=None):
+    """A URL with {WS} is a path in the newest WormBase release that has it; {release} is the Alliance release."""
+    if '{release}' in url:
+        if not release:
+            raise ValueError('%s needs the Alliance release' % url)
+        url = url.replace('{release}', release)
     if '{WS}' not in url:
         return url
     return latest_wormbase_release(url.split('/releases/', 1)[1] if '/releases/' in url else url)
 
 
-def fetch_extras(raw_dir, cfg, log=print, hold=()):
+def fetch_extras(raw_dir, cfg, log=print, hold=(), release=None):
     """Download changed extra files into raw_dir/extras/; return (directory, whether anything changed). Kinds in
-    hold keep the copy already downloaded, if there is one, without asking the server."""
+    hold keep the copy already downloaded, if there is one, without asking the server. release fills in {release}
+    in URLs."""
     wanted = dict(cfg.get('extra_files', {}))
     base = wanted.pop('base', '')
     wanted = {k: v if re.match(r'https?://', v) else base + v for k, v in wanted.items()}
@@ -92,7 +99,7 @@ def fetch_extras(raw_dir, cfg, log=print, hold=()):
             manifest[kind] = prev
             continue
         try:
-            url = _resolve(url)
+            url = _resolve(url, release)
             name = kind + ('.gz' if url.endswith('.gz') else '.tab')
             target = os.path.join(out_dir, name)
             head = _head(url)

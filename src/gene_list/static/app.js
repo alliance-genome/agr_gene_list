@@ -129,6 +129,7 @@ async function init() {
   $('#run-gotf').onclick = runGoTermFinder;
   $('#gotf-fdr').onchange = () => { gotfFdrChosen = true; };
   buildSlimPicker();
+  buildSequences();
   $('#run-network').onclick = runNetwork;
   $('#layout').onchange = () => network && network.layout(layoutOptions()).run();
   $('#show-alone').onchange = runNetwork;
@@ -147,7 +148,8 @@ async function init() {
 
 // Each tab's results are made the first time the tab is opened for a list (grids and the network need a
 // visible container to lay out).
-const drawn = { genes: false, enrichment: false, network: false, expression: false, goslim: false };
+const drawn = { genes: false, enrichment: false, network: false, expression: false, goslim: false,
+  sequences: false };
 
 function showTab(name) {
   for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('active', b.dataset.tab === name);
@@ -155,6 +157,7 @@ function showTab(name) {
   if (name === 'genes' && !drawn.genes) showTable();
   if (name === 'enrichment' && !drawn.enrichment) runEnrichment();
   if (name === 'goslim' && !drawn.goslim) runSlim();
+  if (name === 'sequences' && !drawn.sequences) runSequences();
   if (name === 'network') {
     if (!drawn.network) runNetwork();
     else if (network) network.resize();
@@ -181,8 +184,9 @@ async function analyze() {
   }
   genes = res.genes;
   inputRows = res.rows;
+  // (no orthologs picker when the server has no other species: replaceChildren would print its null)
   box.replaceChildren(...(sourceNote ? [el('p', { class: 'source-note' }, sourceNote)] : []), resolveSummary(res),
-    orthologPicker());
+    ...[orthologPicker()].filter(Boolean));
   if (!genes.length && !res.ambiguous.length) return;
   startAnalysis();
 }
@@ -233,7 +237,7 @@ function startAnalysis() {
   $('#results').hidden = !genes.length;
   if (!genes.length) return;
   network = null;
-  drawn.genes = drawn.enrichment = drawn.network = drawn.expression = drawn.goslim = false;
+  drawn.genes = drawn.enrichment = drawn.network = drawn.expression = drawn.goslim = drawn.sequences = false;
   $('#enrichment').replaceChildren();
   $('#datasets').replaceChildren();
   $('#heatmap').replaceChildren();
@@ -1491,6 +1495,134 @@ async function openOrthologs(target, level) {
   location.href = `../${target.key}/`;
 }
 
+// ----- Sequences (SGD's Gene/Sequence Resources), from the Alliance's genome files (gene_list.sequences)
+
+const SEQ_KINDS = { genomic: 'genomic DNA', coding: 'coding DNA', protein: 'protein' };
+const SEQ_PREVIEW = 100;          // sequences shown on the page; the FASTA download has them all
+const seqKind = () => document.querySelector('[name=seq-kind]:checked').value;
+const fastaEntry = (header, seq) => `>${header}\n${(seq.match(/.{1,60}/g) || []).join('\n')}\n`;
+
+function buildSequences() {
+  const tab = $('.tabs [data-tab=sequences]');
+  tab.hidden = !(cfg.chromosomes || []).length;
+  if (tab.hidden) return;
+  $('#seq-genome').textContent = `${cfg.species}, ${cfg.chromosomes.length} chromosomes`;
+  const sync = () => {
+    const kind = seqKind();
+    $('#seq-up').disabled = $('#seq-down').disabled = kind !== 'genomic';
+    $('#seq-reverse').disabled = kind === 'protein';
+  };
+  for (const r of document.querySelectorAll('[name=seq-kind]')) {
+    r.onchange = () => {
+      sync();
+      if (drawn.sequences) runSequences();
+    };
+  }
+  sync();
+  $('#run-sequences').onclick = runSequences;
+  $('#seq-region').replaceChildren(regionForm());
+}
+
+function jbrowseLink(chrom, start, end, text) {
+  const url = (cfg.sequence_links || {}).jbrowse;
+  const loc = `${chrom}:${start}..${end}`;
+  return url ? el('a', { href: url.replace('{loc}', encodeURIComponent(loc)), target: 'jbrowse' }, text || loc)
+    : (text || loc);
+}
+
+function saveFasta(text, filename) {
+  saveBlob(new Blob([text], { type: 'text/plain' }), filename);
+}
+
+async function runSequences() {
+  drawn.sequences = true;
+  const box = $('#sequences');
+  const kind = seqKind();
+  const genomic = kind === 'genomic';
+  const req = { genes: geneIds(), kind, up: genomic ? +$('#seq-up').value || 0 : 0,
+    down: genomic ? +$('#seq-down').value || 0 : 0, reverse: kind !== 'protein' && $('#seq-reverse').checked };
+  busy(box, 'Getting the sequences…');
+  let res;
+  try {
+    res = await json('sequences', req);
+  } catch (e) {
+    fail(box, e);
+    return;
+  }
+  box.replaceChildren(sequenceResults(res));
+}
+
+function sequenceResults(r) {
+  const what = SEQ_KINDS[r.kind] + (r.up || r.down ? `, plus ${r.up} bases upstream and ${r.down} downstream` : '')
+    + (r.reverse ? ', reverse complement' : '');
+  const header = (s) => `${s.systematic || s.id} ${s.symbol} ${s.id} ${s.chrom}:${s.start}-${s.end}(${s.strand}) `
+    + what;
+  const text = r.sequences.map((s) => fastaEntry(header(s), s.seq)).join('');
+  const unit = r.kind === 'protein' ? 'aa' : 'bp';
+  const save = el('button', {}, 'Download FASTA');
+  save.onclick = () => saveFasta(text, `${cfg.key}_${r.kind}${r.reverse ? '_reverse' : ''}.fasta`);
+  const copy = el('button', { class: 'link small' }, 'Copy FASTA');
+  copy.onclick = () => navigator.clipboard.writeText(text).then(() => { copy.textContent = 'Copied'; });
+  const parts = [el('h3', {}, `${r.sequences.length} sequences`, el('span', { class: 'count' }, ` ${what}`)),
+    el('div', { class: 'row' }, save, copy)];
+  if (r.missing.length) {
+    const none = r.missing.filter((g) => g.model).map((g) => g.symbol);
+    const unplaced = r.missing.filter((g) => !g.model).map((g) => g.symbol);
+    if (none.length) parts.push(el('p', { class: 'note' }, `No ${SEQ_KINDS[r.kind]} (not protein-coding): `
+      + none.join(', ')));
+    if (unplaced.length) parts.push(el('p', { class: 'warn' }, 'Not in the genome annotation: ' + unplaced.join(', ')));
+  }
+  if (!r.sequences.length) return el('section', { class: 'enrich' }, ...parts);
+  const byId = Object.fromEntries(genes.map((g) => [g.id, g]));
+  const rows = r.sequences.map((s) => el('tr', {},
+    el('td', {}, byId[s.id] ? geneLink(byId[s.id]) : s.symbol, el('span', { class: 'id' }, ` ${s.systematic || ''}`)),
+    el('td', {}, jbrowseLink(s.chrom, s.start, s.end), ` (${s.strand})`),
+    el('td', { class: 'n' }, `${s.seq.length.toLocaleString()} ${unit}`),
+    el('td', {}, s.feature.replace(/_/g, ' ') + (s.introns ? `, ${s.introns} intron${s.introns > 1 ? 's' : ''}` : '')
+      + (s.notes.length ? `; ${s.notes.join('; ')}` : ''))));
+  const table = el('div', { class: 'scroll seq-table' }, el('table', { class: 'grid' },
+    el('thead', {}, el('tr', {}, ...['Gene', 'Location (JBrowse)', 'Length', 'Feature'].map((h) => el('th', {}, h)))),
+    el('tbody', {}, ...rows)));
+  const shown = r.sequences.slice(0, SEQ_PREVIEW);
+  const preview = el('pre', { class: 'fasta' }, shown.map((s) => fastaEntry(header(s), s.seq)).join(''));
+  const more = r.sequences.length > SEQ_PREVIEW
+    ? el('p', { class: 'note' }, `The first ${SEQ_PREVIEW} are shown; Download FASTA has all ${r.sequences.length}.`)
+    : '';
+  return el('section', { class: 'enrich' }, ...parts, table, more, preview);
+}
+
+function regionForm() {
+  const chrom = el('select', {}, ...cfg.chromosomes.map((c) =>
+    el('option', { value: c.name }, `${c.name} (${c.length.toLocaleString()} bp)`)));
+  const start = el('input', { type: 'number', min: 1, value: 1, class: 'coord', 'aria-label': 'Start' });
+  const end = el('input', { type: 'number', min: 1, value: 1000, class: 'coord', 'aria-label': 'End' });
+  const reverse = el('input', { type: 'checkbox' });
+  const go = el('button', {}, 'Get region');
+  const out = el('div');
+  go.onclick = async () => {
+    busy(out, 'Getting the region…');
+    let r;
+    try {
+      r = await json('sequence-region', { chrom: chrom.value, start: +start.value, end: +end.value,
+        reverse: reverse.checked });
+    } catch (e) {
+      fail(out, e);
+      return;
+    }
+    const name = `${r.chrom}:${r.start}-${r.end}(${r.strand})`;
+    const text = fastaEntry(`${name} ${cfg.species}`, r.seq);
+    const save = el('button', {}, 'Download FASTA');
+    save.onclick = () => saveFasta(text, `${cfg.key}_${r.chrom}_${r.start}-${r.end}.fasta`);
+    const shown = text.length > 200000 ? text.slice(0, 200000) + '…\n' : text;
+    out.replaceChildren(el('p', {}, jbrowseLink(r.chrom, r.start, r.end, name),
+      ` · ${r.seq.length.toLocaleString()} bp `, save), el('pre', { class: 'fasta' }, shown));
+  };
+  return el('div', {}, el('div', { class: 'row' }, el('label', {}, 'Chromosome ', chrom),
+    el('label', {}, 'from ', start), el('label', {}, 'to ', end),
+    el('label', {}, reverse, ' Reverse complement'), go),
+  el('p', { class: 'note' }, 'An end before the start gives the minus strand. At most 2,000,000 bases.'), out);
+}
+
 // Links straight to a tool, for MODs' own GO Term Finder and GO Slim Mapper links: ?tool=go-term-finder or
 // ?tool=go-slim opens that tool once the list is analyzed; &genes=ATG1,ATG13 (separated by commas, spaces or
 // semicolons) fills in the list and analyzes it at once. The URL stays, so the link can be bookmarked.
@@ -1501,14 +1633,20 @@ const TOOLS = {
     'background, correction) and the results open below.'],
   'go-slim': ['goslim', 'GO Slim Mapper', 'Sort your genes into broad GO categories, the terms of a GO slim. ' +
     'Paste or upload your genes and click Run GO Slim Mapper; choose the slim, the aspect and its terms below.'],
+  sequences: ['sequences', 'Gene/Sequence Resources', 'Get the genomic DNA (with flanking bases if you like), ' +
+    'coding DNA or protein of your genes. Paste or upload your genes and click Get sequences; or get any stretch ' +
+    'of a chromosome below.', 'Get sequences'],
 };
+// a tool a species does not have (no GO slims, no genome sequence here) opens the page as usual
+const toolMissing = (tab) => (tab === 'goslim' && !(cfg.go_slims || []).length)
+  || (tab === 'sequences' && !(cfg.chromosomes || []).length);
 
 function openTool() {
   const params = new URLSearchParams(location.search);
   const tool = TOOLS[params.get('tool')];
   const listed = (params.get('genes') || '').split(/[\s,;]+/).filter(Boolean);
   if (!tool && !listed.length) return false;
-  if (tool && !(tool[0] === 'goslim' && !(cfg.go_slims || []).length)) {
+  if (tool && !toolMissing(tool[0])) {
     if (tool[0] === 'enrichment') {
       document.querySelector('[name=enrich-method][value=gotf]').checked = true;
       chooseEnrichMethod();
@@ -1523,13 +1661,16 @@ function openTool() {
   return true;
 }
 
-function showToolBanner([, name, text]) {
+function showToolBanner([tab, name, text, button]) {
+  // Gene/Sequence Resources also takes a chromosome region, with no gene list
+  const region = tab === 'sequences' ? el('details', { class: 'tool-region' },
+    el('summary', {}, 'Or a chromosome region'), regionForm()) : '';
   $('#input').prepend(el('div', { class: 'tool-banner', role: 'note' },
-    el('h2', {}, name), el('p', {}, text),
+    el('h2', {}, name), el('p', {}, text), region,
     el('p', { class: 'note' }, 'Want everything else too? ',
       el('a', { href: './' }, 'Open the full Gene List Explorer'), ' (annotations, enrichment of every kind of term, '
       + 'networks and expression).')));
-  $('#analyze').textContent = `Run ${name}`;
+  $('#analyze').textContent = button || `Run ${name}`;
   document.title = `${name} · ${cfg.title}`;
   const heading = document.querySelector('.agr-title');
   if (heading) heading.textContent = `${name} · ${cfg.title}`;

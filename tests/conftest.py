@@ -242,6 +242,32 @@ def instance(tmp_path):
     return root
 
 
+# A toy genome: chrI has ATG1 (plus strand, one intron), ACT1 (minus strand), a non-coding gene, a transposable
+# element gene whose CDS names a parent the file lacks, and a pseudogene; chrmt has a mitochondrial gene
+CHR_I = ('CCCCCCCCCC'            # 1-10
+         'ATGAAATTT' 'GTATGT' 'GGGTAA'      # 11-31 ATG1: CDS 11-19, intron 20-25, CDS 26-31
+         'CCCCC'                 # 32-36
+         'TCACCACAT'             # 37-45 ACT1 on the minus strand: ATGTGGTGA
+         'AAA')                  # 46-48 a non-coding gene
+CHR_MT = 'ATGTGAATATAA'          # read with the yeast mitochondrial code: M W M stop
+GENE_MODELS = ''.join('\t'.join(r) + '\n' for r in [
+    ('##gff-version 3',),
+    ('chrI', 'SGD', 'gene', '11', '31', '.', '+', '.', 'ID=YGL180W;Name=ATG1;curie=SGD:S1'),
+    ('chrI', 'SGD', 'mRNA', '5', '35', '.', '+', '.', 'ID=YGL180W_id001;Parent=YGL180W'),
+    ('chrI', 'SGD', 'CDS', '11', '19', '.', '+', '0', 'Parent=YGL180W_id001'),
+    ('chrI', 'SGD', 'CDS', '26', '31', '.', '+', '0', 'Parent=YGL180W_id001'),
+    ('chrI', 'SGD', 'gene', '37', '45', '.', '-', '.', 'ID=YFL039C;Name=ACT1;curie=SGD:S4'),
+    ('chrI', 'SGD', 'mRNA', '37', '45', '.', '-', '.', 'ID=YFL039C_id001;Parent=YFL039C'),
+    ('chrI', 'SGD', 'CDS', '37', '45', '.', '-', '0', 'Parent=YFL039C_id001'),
+    ('chrI', 'SGD', 'ncRNA_gene', '46', '48', '.', '+', '.', 'ID=YBR160W;Name=CDC28;curie=SGD:S5'),
+    ('chrI', 'SGD', 'transposable_element_gene', '1', '6', '.', '+', '.', 'ID=YFL037W;curie=SGD:S7'),
+    ('chrI', 'SGD', 'CDS', '1', '6', '.', '+', '0', 'Parent=YFL037W_transposable_element'),
+    ('chrI', 'SGD', 'pseudogene', '11', '16', '.', '+', '.', 'ID=YLR423C;curie=SGD:S3'),
+    ('chrmt', 'SGD', 'gene', '1', '12', '.', '+', '.', 'ID=YBR009C;curie=SGD:S8'),
+    ('chrmt', 'SGD', 'CDS', '1', '12', '.', '+', '0', 'Parent=YBR009C'),
+])
+
+
 def write_extras(raw):
     """Small SGD extra files for the toy genes, with the manifest fetch_extras() writes."""
     d = os.path.join(raw, 'extras')
@@ -280,6 +306,9 @@ def write_extras(raw):
                       'VII -1.5 +\\/- 0.0\tx\tEnriched in neurons\\; and gut\n'
                       'SGD:S2\tATG13\tYPR185W.1\tCEOP9\tN.A.\tTF105\tN.A.\tNP_2.1\tN.A.\tN.A.\tx\tN.A.\n'
                       'WBGene0\tnope\tN.A.\tN.A.\tN.A.\tN.A.\tN.A.\tN.A.\tN.A.\tN.A.\tx\tN.A.\n',
+        # the genome and gene models (test_sequences.py has what each gene's sequences should be)
+        'genome': '>chrI toy\n' + CHR_I[:20].lower() + '\n' + CHR_I[20:] + '\n>chrmt\n' + CHR_MT + '\n',
+        'gene_models': GENE_MODELS,
     }
     for kind, text in files.items():
         with open(os.path.join(d, kind + '.tab'), 'w') as fh:
