@@ -79,6 +79,7 @@
       <button data-tab="enrichment">Enrichment</button>
       <button data-tab="goslim" hidden>GO Slim</button>
       <button data-tab="sequences" hidden>Sequences</button>
+      <button data-tab="chromosomes" hidden>Chromosomes</button>
       <button data-tab="network">Network</button>
       <button data-tab="expression">Expression</button>
       <button data-tab="downloads">Download annotations</button>
@@ -172,6 +173,19 @@
       <p class="note">Each list gene counts under every slim term it is annotated to, directly or through a more
         specific term, so a gene can count more than once. The slims are the GO Consortium's (go-basic.obo).</p>
       <div id="goslim"></div>
+    </div>
+
+    <div class="card tab" id="tab-chromosomes" hidden>
+      <div class="row">
+        <span role="radiogroup" aria-label="Map" id="chrom-kinds"></span>
+        <label><input type="checkbox" id="chrom-labels" checked> Gene names</label>
+        <button id="chrom-svg" class="link small">Download SVG</button>
+        <button id="chrom-png" class="link small">Download PNG</button>
+        <button id="chrom-tsv" class="link small">Download positions (TSV)</button>
+      </div>
+      <p class="note" id="chrom-note"></p>
+      <div id="chromosome-map" class="chrom-wrap"></div>
+      <div id="chrom-missing"></div>
     </div>
 
     <div class="card tab" id="tab-sequences" hidden>

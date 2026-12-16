@@ -108,8 +108,16 @@ The development site is https://genelist.dev.yeastgenome.org.
   gene a strain lacks is listed as missing. Strain genomes stay in SQLite (`strain_contigs`, `strain_gene_models`)
   and each request reads only the stretch it needs (`substr`), so the 11 strains (about 130 Mb) add no memory. The
   region box is for S288C only.
-- **Links to a tool.** `<mod>/?tool=go-term-finder`, `<mod>/?tool=go-slim` or `<mod>/?tool=sequences` opens that
-  tool once the list is analyzed, for a MOD's own GO Term Finder, GO Slim Mapper and sequence links; adding
+- **Chromosome map.** Where the list's genes are on the chromosomes, asked for by WormBase users: the
+  chromosomes side by side to one scale, each gene a tick with its name (names pushed apart so they don't overlap;
+  a chromosome with more genes than fit shows ticks and a count), its position on hover and its page on click. The
+  physical map (Mb, from the gene file's coordinates) is there for every species; WormBase also has its genetic
+  map (cM, SimpleMine's genetic map positions with their errors, centred on 0 cM), shown first. Chromosomes are the
+  sequences with at least 10 genes, unplaced scaffolds left out, in natural order (`gene_list.chromosomes`); their
+  lengths are the genome's where the build has it (SGD), else the extent of their genes. SVG, PNG and TSV downloads.
+- **Links to a tool.** `<mod>/?tool=go-term-finder`, `<mod>/?tool=go-slim`, `<mod>/?tool=sequences` or
+  `<mod>/?tool=chromosome-map` opens that tool once the list is analyzed, for a MOD's own GO Term Finder, GO Slim
+  Mapper and sequence links; adding
   `&genes=ATG1,ATG13` (commas, spaces or semicolons) fills in the list and runs it at once. `?genes=` alone opens
   the gene table. With sequences, `&emboss=restrict` or `&emboss=remap` (the names in SGD's links) also opens the
   first gene's restriction fragments or six-frame translation, and `&strains=W303,SK1` picks the strains.
@@ -142,9 +150,9 @@ MOD's SPELL.
      paralogy (DIOPT's), WormBase's GFF, human's GAF (RGD's newest upload, `fetch.FMS_LATEST`: it is filed
      under the next release before that release's snapshot exists), and the phenotype files of WormBase, ZFIN and
      FlyBase, whose Downloads page files have no phenotype term IDs (`fetch.FMS_ONLY`; SCRUM-7160). Human and
-     Xenbase have no alleles, so their configs name no variant file. The manifest records each file's source and date. The current release is the one the
-     Alliance website serves, once the FMS has its snapshot; the FMS's own current release can lag the website
-     by days;
+     Xenbase have no alleles, so their configs name no variant file. The manifest records each file's source and
+     date. The current release is the one the Alliance website serves, once the FMS has its snapshot; the FMS's own
+     current release can lag the website by days;
    - the species' *extra files*: the GO Consortium's GAF and GO ontology (every species but human), MOD downloads
      and SPELL's precomputed co-expression.
 2. `gene-list build` loads them into one SQLite database per species and switches the site to it. Builds take
@@ -373,6 +381,7 @@ Each species has its API under `/<mod>/api/`, documented at `/api/docs`:
 | `GET go-slims`, `POST go-slim` | the species' GO slims and their terms; the GO Slim Mapper (`genes`, `slim`, `aspect`, `terms`) |
 | `POST sequences` | each gene's sequence (`genes`, `kind`: genomic, coding or protein, `up`, `down`, `reverse`, `strains`: default S288C) |
 | `POST sequence-region` | a chromosome region (`chrom`, `start`, `end`, `reverse`) |
+| `POST chromosome-map` | where the genes are on the chromosomes (`genes`, `kind`: physical or genetic), with the chromosomes to draw |
 | `POST sequence-analysis` | restriction fragments or a six-frame translation (`analysis`: restriction or six-frame; a `gene` with `kind`, `up`, `down`, or `chrom`, `start`, `end`; `reverse`; `max_cuts`; `strain` for a gene) |
 | `POST network` | nodes and edges (`kinds`, `min_evidence`, `neighbors`, `term_nodes`) |
 | `POST annotations` | one annotation type as TSV |

@@ -130,6 +130,7 @@ async function init() {
   $('#gotf-fdr').onchange = () => { gotfFdrChosen = true; };
   buildSlimPicker();
   buildSequences();
+  buildChromosomeMap();
   $('#run-network').onclick = runNetwork;
   $('#layout').onchange = () => network && network.layout(layoutOptions()).run();
   $('#show-alone').onchange = runNetwork;
@@ -149,7 +150,7 @@ async function init() {
 // Each tab's results are made the first time the tab is opened for a list (grids and the network need a
 // visible container to lay out).
 const drawn = { genes: false, enrichment: false, network: false, expression: false, goslim: false,
-  sequences: false };
+  sequences: false, chromosomes: false };
 
 function showTab(name) {
   for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('active', b.dataset.tab === name);
@@ -158,6 +159,7 @@ function showTab(name) {
   if (name === 'enrichment' && !drawn.enrichment) runEnrichment();
   if (name === 'goslim' && !drawn.goslim) runSlim();
   if (name === 'sequences' && !drawn.sequences) runSequences();
+  if (name === 'chromosomes' && !drawn.chromosomes) runChromosomeMap();
   if (name === 'network') {
     if (!drawn.network) runNetwork();
     else if (network) network.resize();
@@ -238,6 +240,7 @@ function startAnalysis() {
   if (!genes.length) return;
   network = null;
   drawn.genes = drawn.enrichment = drawn.network = drawn.expression = drawn.goslim = drawn.sequences = false;
+  drawn.chromosomes = false;
   $('#enrichment').replaceChildren();
   $('#datasets').replaceChildren();
   $('#heatmap').replaceChildren();
@@ -1778,6 +1781,173 @@ function analysisResult(r, req, box) {
       el('p', { class: 'note' }, r.not_cutting.join(', '))));
 }
 
+// ----- Chromosome map: where the list's genes are on the chromosomes (gene_list.chromosomes), on the physical map
+// (Mb; every species) or WormBase's genetic map (cM, from SimpleMine). Drawn as SVG: the chromosomes side by side to
+// one scale, each list gene a tick with its name beside it (names pushed apart so they don't overlap)
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const MAP_KINDS = { genetic: 'Genetic map (cM)', physical: 'Physical map (Mb)' };
+const MAP_HEIGHT = 520;           // the plot's height in pixels
+const LABEL_GAP = 11;             // pixels between gene names
+let chromMap = null;              // the last map drawn (its response), for the downloads
+
+function sv(tag, attrs, ...children) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, v);
+  for (const c of children.flat()) {
+    if (c !== null && c !== undefined && c !== '') node.append(c instanceof Node ? c : document.createTextNode(c));
+  }
+  return node;
+}
+
+const mapKind = () => (document.querySelector('[name=chrom-kind]:checked') || {}).value;
+
+function buildChromosomeMap() {
+  const kinds = cfg.chromosome_maps || [];
+  const tab = $('.tabs [data-tab=chromosomes]');
+  tab.hidden = !kinds.length;
+  if (tab.hidden) return;
+  // WormBase users asked for the genetic map: it comes first where there is one
+  const ordered = ['genetic', 'physical'].filter((k) => kinds.includes(k));
+  $('#chrom-kinds').replaceChildren(...ordered.map((k, i) => el('label', {}, el('input', { type: 'radio',
+    name: 'chrom-kind', value: k, checked: i === 0, onchange: () => drawn.chromosomes && runChromosomeMap() }),
+  ` ${MAP_KINDS[k]}`)));
+  $('#chrom-labels').onchange = () => chromMap && drawChromosomeMap(chromMap);
+  $('#chrom-svg').onclick = () => chromMap && saveBlob(new Blob([svgText()], { type: 'image/svg+xml' }),
+    `${cfg.key}_${chromMap.kind}_map.svg`);
+  $('#chrom-png').onclick = () => chromMap && savePng();
+  $('#chrom-tsv').onclick = () => chromMap && saveTsv(`${cfg.key}_${chromMap.kind}_map.tsv`,
+    ['gene id', 'symbol', 'chromosome', `position (${chromMap.unit})`, 'error (cM)', 'start (bp)', 'end (bp)'],
+    chromMap.genes.map((g) => [g.id, g.symbol, g.chrom, g.position, g.error ?? '', g.start ?? '', g.end ?? '']));
+}
+
+async function runChromosomeMap() {
+  drawn.chromosomes = true;
+  const box = $('#chromosome-map');
+  busy(box, 'Placing the genes…');
+  try {
+    chromMap = await json('chromosome-map', { genes: geneIds(), kind: mapKind() });
+  } catch (e) {
+    chromMap = null;
+    fail(box, e);
+    return;
+  }
+  drawChromosomeMap(chromMap);
+}
+
+function spread(items, top, bottom) {
+  // Label positions near their ticks but at least LABEL_GAP apart and inside top..bottom
+  const ys = items.map((it) => it.y);
+  for (let i = 0; i < ys.length; i++) ys[i] = Math.max(ys[i], i ? ys[i - 1] + LABEL_GAP : top);
+  for (let i = ys.length - 1; i >= 0; i--) {
+    ys[i] = Math.min(ys[i], i < ys.length - 1 ? ys[i + 1] - LABEL_GAP : bottom);
+  }
+  return ys;
+}
+
+function drawChromosomeMap(m) {
+  const box = $('#chromosome-map');
+  const chroms = m.chromosomes;
+  const genetic = m.kind === 'genetic';
+  const lo = Math.min(...chroms.map((c) => c.start));
+  const hi = Math.max(...chroms.map((c) => c.end));
+  const width = Math.max(box.clientWidth || 900, 600);
+  const left = 56;
+  const col = Math.max(64, Math.min(170, (width - left) / chroms.length));
+  const top = 34;
+  const y = (v) => top + ((v - lo) / ((hi - lo) || 1)) * MAP_HEIGHT;
+  const showNames = $('#chrom-labels').checked;
+  const fmt = (v) => (genetic ? v.toFixed(2) : v >= 1 ? v.toFixed(2) : (v * 1000).toFixed(1) + ' kb');
+  const svg = sv('svg', { xmlns: SVG_NS, width: left + col * chroms.length + 10, height: top + MAP_HEIGHT + 30,
+    class: 'chrom-map', 'font-family': 'system-ui, sans-serif', 'font-size': 10 });
+  svg.append(sv('rect', { x: 0, y: 0, width: '100%', height: '100%', fill: '#ffffff' }));
+  // the scale on the left, and 0 cM across the genetic map
+  const step = niceStep((hi - lo) / 8);
+  const decimals = Math.max(0, -Math.floor(Math.log10(step)));     // the axis in the unit it is headed with
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) {
+    svg.append(sv('line', { x1: left - 6, x2: left - 2, y1: y(v), y2: y(v), stroke: '#888' }),
+      sv('text', { x: left - 8, y: y(v) + 3, 'text-anchor': 'end', fill: '#555' }, v.toFixed(decimals)));
+  }
+  svg.append(sv('text', { x: 4, y: top - 18, fill: '#555' }, m.unit));
+  if (genetic && lo < 0 && hi > 0) {
+    svg.append(sv('line', { x1: left, x2: left + col * chroms.length, y1: y(0), y2: y(0), stroke: '#bbb',
+      'stroke-dasharray': '3 3' }));
+  }
+  const byChrom = {};
+  for (const g of m.genes) (byChrom[g.chrom] = byChrom[g.chrom] || []).push(g);
+  chroms.forEach((c, i) => {
+    const x = left + i * col + 14;
+    const these = (byChrom[c.name] || []).sort((a, b) => a.position - b.position);
+    const name = c.name.replace(/^chr/i, '');
+    svg.append(sv('text', { x: x + 4, y: top - 10, 'text-anchor': 'middle', 'font-weight': 600, 'font-size': 11 },
+      name));
+    svg.append(sv('rect', { x, y: y(c.start), width: 8, height: Math.max(2, y(c.end) - y(c.start)), rx: 4,
+      fill: '#dde7ea', stroke: '#9bb3ba' }, sv('title', {}, `${c.name}: ${fmt(c.start)} to ${fmt(c.end)} `
+      + `${genetic ? 'cM' : ''}`.trim() + ` · ${c.genes.toLocaleString()} genes`)));
+    const slots = Math.floor(MAP_HEIGHT / LABEL_GAP);
+    const labelled = showNames && these.length <= slots;
+    const ys = labelled ? spread(these.map((g) => ({ y: y(g.position) })), top, top + MAP_HEIGHT) : [];
+    these.forEach((g, j) => {
+      const ty = y(g.position);
+      const where = `${g.symbol} · ${c.name} ${genetic ? g.position.toFixed(2) + (g.error != null
+        ? ` ± ${g.error.toFixed(2)}` : '') + ' cM' : `${(g.start || 0).toLocaleString()}..`
+        + `${(g.end || 0).toLocaleString()}`}`;
+      const link = sv('a', { href: g.url, target: 'gene' }, sv('title', {}, where),
+        sv('line', { x1: x - 4, x2: x + 12, y1: ty, y2: ty, stroke: '#c2410c', 'stroke-width': 1.5 }));
+      if (labelled) {
+        link.append(sv('polyline', { points: `${x + 12},${ty} ${x + 18},${ys[j]} ${x + 21},${ys[j]}`, fill: 'none',
+          stroke: '#c2410c', 'stroke-width': 0.6 }),
+        sv('text', { x: x + 23, y: ys[j] + 3, fill: '#1b2528' }, g.symbol));
+      }
+      svg.append(link);
+    });
+    if (these.length && !labelled) {
+      svg.append(sv('text', { x: x + 4, y: top + MAP_HEIGHT + 16, 'text-anchor': 'middle', fill: '#555' },
+        `${these.length} genes`));
+    }
+  });
+  box.replaceChildren(svg);
+  const shown = m.genes.length;
+  const lengths = genetic ? 'Positions are WormBase\'s genetic map positions (SimpleMine), with their errors; '
+    + 'each chromosome is drawn from its leftmost to its rightmost gene, centred on 0 cM.'
+    : chroms.every((c) => c.length_known) ? 'Chromosomes are drawn to their full lengths.'
+      : 'Chromosome lengths are the extent of their annotated genes.';
+  $('#chrom-note').textContent = `${shown} of ${m.genes.length + m.elsewhere.length + m.missing.length} genes `
+    + `placed. ${lengths} Hover over a gene for its position; click it for its page. Where a chromosome has more `
+    + 'genes than fit, only their ticks are drawn.';
+  const notes = [];
+  if (m.elsewhere.length) notes.push(el('p', { class: 'note' }, 'On sequences not drawn (unplaced scaffolds): ',
+    m.elsewhere.map((g) => g.symbol).join(', ')));
+  if (m.missing.length) notes.push(el('p', { class: 'note' }, `No ${genetic ? 'genetic map position' : 'location'}: `,
+    m.missing.map((g) => g.symbol).join(', ')));
+  $('#chrom-missing').replaceChildren(...notes);
+}
+
+function niceStep(raw) {
+  const p = 10 ** Math.floor(Math.log10(raw || 1));
+  return [1, 2, 5, 10].map((f) => f * p).find((s) => s >= raw) || p * 10;
+}
+
+function svgText() {
+  const svg = $('#chromosome-map svg');
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(svg);
+}
+
+function savePng() {
+  const svg = $('#chromosome-map svg');
+  const w = +svg.getAttribute('width');
+  const h = +svg.getAttribute('height');
+  const img = new Image();
+  img.onload = () => {
+    const canvas = el('canvas', { width: w * 2, height: h * 2 });
+    const ctx = canvas.getContext('2d');
+    ctx.scale(2, 2);
+    ctx.drawImage(img, 0, 0);
+    canvas.toBlob((b) => saveBlob(b, `${cfg.key}_${chromMap.kind}_map.png`), 'image/png');
+  };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText());
+}
+
 // Links straight to a tool, for MODs' own GO Term Finder and GO Slim Mapper links: ?tool=go-term-finder or
 // ?tool=go-slim opens that tool once the list is analyzed; &genes=ATG1,ATG13 (separated by commas, spaces or
 // semicolons) fills in the list and analyzes it at once. The URL stays, so the link can be bookmarked.
@@ -1788,6 +1958,9 @@ const TOOLS = {
     'background, correction) and the results open below.'],
   'go-slim': ['goslim', 'GO Slim Mapper', 'Sort your genes into broad GO categories, the terms of a GO slim. ' +
     'Paste or upload your genes and click Run GO Slim Mapper; choose the slim, the aspect and its terms below.'],
+  'chromosome-map': ['chromosomes', 'Chromosome map', 'See where your genes are on the chromosomes: on the ' +
+    'genetic map (cM, WormBase) or the physical map (Mb), each gene marked and named. Paste or upload your genes ' +
+    'and click Draw the map.', 'Draw the map'],
   sequences: ['sequences', 'Gene/Sequence Resources', 'Get the genomic DNA (with flanking bases if you like), ' +
     'coding DNA or protein of your genes (in S288C or other strains), and their restriction fragments or ' +
     'six-frame translations. Paste or ' +
@@ -1795,6 +1968,7 @@ const TOOLS = {
 };
 // a tool a species does not have (no GO slims, no genome sequence here) opens the page as usual
 const toolMissing = (tab) => (tab === 'goslim' && !(cfg.go_slims || []).length)
+  || (tab === 'chromosomes' && !(cfg.chromosome_maps || []).length)
   || (tab === 'sequences' && !(cfg.chromosomes || []).length);
 
 function openTool() {

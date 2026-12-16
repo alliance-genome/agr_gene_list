@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import config
-from . import goterms, sequences
+from . import chromosomes, goterms, sequences
 from .analysis import GO_EVIDENCE, MAX_LIST, SPLIT, Instance
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), 'static')
@@ -86,6 +86,10 @@ class GoTermFinderRequest(GenesRequest):
 
 class GoGraphRequest(GoTermFinderRequest):
     aspect: str = 'P'
+
+
+class ChromosomeMapRequest(GenesRequest):
+    kind: str = Field('physical', description='physical (Mb) or genetic (cM; WormBase)')
 
 
 class GoSlimRequest(GenesRequest):
@@ -191,6 +195,7 @@ def mod_routes(app, inst):
                 'go_evidence': list(GO_EVIDENCE), 'ortholog_species': inst.ortholog_species,
                 'go_slims': [{'key': s['key'], 'label': s['label']} for s in goterms.slim_choices(inst)],
                 'chromosomes': inst.chromosomes, 'strains': inst.strains,
+                'chromosome_maps': chromosomes.for_instance(inst).kinds(),
                 'sequence_links': inst.cfg.get('sequences', {}),
                 'gene_count': len(inst.genes)}
 
@@ -378,6 +383,20 @@ def mod_routes(app, inst):
                   seqs.gene(g, 'genomic', strain=strain) is not None} for g, strain in missing]
         return {'kind': req.kind, 'up': req.up, 'down': req.down, 'reverse': req.reverse, 'strains': strains,
                 'sequences': out, 'missing': brief}
+
+    @app.post(p + '/api/chromosome-map')
+    def chromosome_map(req: ChromosomeMapRequest):
+        """Where the list's genes are on the chromosomes (physical map in Mb, or WormBase's genetic map in cM), with
+        each chromosome's extent, for the chromosome map."""
+        try:
+            res = chromosomes.for_instance(inst).map(genes_of(req), req.kind)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        for g in res['genes']:
+            g.update(symbol=inst.genes[g['id']]['symbol'], url=inst.gene_url(g['id']))
+        brief = lambda gs: [{'id': g, 'symbol': inst.genes[g]['symbol']} for g in gs]   # noqa: E731
+        res['elsewhere'], res['missing'] = brief(res['elsewhere']), brief(res['missing'])
+        return res
 
     @app.post(p + '/api/sequence-region')
     def region_sequence(req: RegionRequest):

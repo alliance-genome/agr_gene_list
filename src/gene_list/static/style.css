@@ -335,3 +335,9 @@ pre.six-frame { line-height: 1.25; max-height: 70vh; }
 .seq-strains .label { font-weight: 600; }
 .tool-strains { margin: 4px 0 6px; }
 .seq-strains .picks { white-space: nowrap; }
+
+/* Chromosome map */
+.chrom-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+.chrom-map a { cursor: pointer; }
+.chrom-map a:hover line, .chrom-map a:hover polyline { stroke: #7c2d12; stroke-width: 2.5; }
+.chrom-map a:hover text { font-weight: 700; }
