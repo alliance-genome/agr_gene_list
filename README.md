@@ -276,7 +276,7 @@ listens on `localhost:8010`. `deploy/glctl` wraps the same commands as the comma
 ./glctl image                    (re)build the image from this checkout; a running app switches to it
 ./glctl init MOD                 create /srv/gene-list/MOD from configs/MOD.toml (in the image)
 ./glctl update MOD... [--force]  download and build what changed, then restart once (MOD... or all)
-./glctl build MOD [RELEASE]      rebuild from downloaded files, then restart
+./glctl build MOD... [RELEASE]   rebuild from downloaded files, then restart once (MOD... or all)
 ./glctl status MOD | rollback MOD [BUILD]
 ./glctl start | stop | restart | logs
 ```
@@ -294,7 +294,10 @@ for m in sgd wb mgi rgd zfin fb xbxl xbxt human; do ./glctl init $m; done
 **Deploying new code:** `git pull && ./glctl image`.
 
 **Updating data:** `./glctl update all` (or a few species) updates each species in turn and restarts the app once at
-the end, if anything was built. The restart reloads every species, so the site answers 502 for about a minute.
+the end, if anything was built. The restart reloads every species, so the site answers 502 for about 40 s. To rebuild
+several species, name them all in one `./glctl build` (or `update --force`), never one command per species: each
+command restarts the app, and restarts in a row keep the site down long enough to set off the Alliance health check
+alarm (HealthCheck-SPELL-Gene-List).
 
 **Changing a species' settings:** a species' `mod.toml` under `/srv/gene-list/` is a copy of the repo config.
 1. Edit the copy, or replace it with the new repo version after checking it still matches the old one and keeping
