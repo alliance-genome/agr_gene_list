@@ -212,7 +212,8 @@ class Instance:
                         key = '%s|%s' % (t, qualifier)
                         qualified[g].add(key)
                         self.qualified_names[key] = '%s: %s' % (name, qualifier)
-            for g, t in con.execute('SELECT gene_id, term_id FROM disease'):
+            # a gene curated as not implicated (is_not_implicated_in) is not one of the disease's genes
+            for g, t in con.execute("SELECT gene_id, term_id FROM disease WHERE instr(association, '_not_') = 0"):
                 if t in self.terms:
                     disease[g].add(t)
             # an expression row's term is its anatomy term or, without one, a GO cellular component; FlyBase's
@@ -593,7 +594,7 @@ class Instance:
                 elif kind == 'disease':
                     for gid, assoc in con.execute('SELECT gene_id, association FROM disease WHERE term_id IN (%s)'
                                                   % q, chunk):
-                        if orthology or 'orthology' not in assoc:
+                        if '_not_' not in assoc and (orthology or 'orthology' not in assoc):
                             genes.add(gid)
                 elif kind == 'anatomy':
                     genes.update(r[0] for r in con.execute(

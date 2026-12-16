@@ -10,14 +10,13 @@ spell_url = "https://www.alliancegenome.org/spell/wb"
 example = "daf-2\ndaf-16\nage-1\npdk-1\nakt-1\nakt-2\nsgk-1\ndaf-18\nskn-1\nhsf-1"
 
 [files]
-BGI = "WB"
-GENE-DESCRIPTION-TSV = "WB"
-PHENOTYPE = "WB"
+GENE = "WB"
+PHENOTYPE-ALLIANCE = "WB"
 DISEASE-ALLIANCE = "WB"
 EXPRESSION-ALLIANCE = "WB"
 INTERACTION-MOL = "WB"
 INTERACTION-GEN = "WB"
-VARIANT-ALLELE = "NCBITaxon6239"
+VARIANT-ALLELE = "WB"
 ORTHOLOGY-ALLIANCE = "COMBINED"
 PARALOGY = "WB"
 # genetic map positions, sequence names and WormPep IDs
@@ -37,8 +36,6 @@ anatomy = "WBBT"
 # Alliance release's copies
 gaf = "https://current.geneontology.org/annotations/gaf/CAEEL-mod.gaf.gz"
 go_ontology = "https://current.geneontology.org/ontology/go-basic.obo"
-# RefSeq transcripts by NCBI Gene ID, from NCBI's RefSeq annotation of the genome
-refseq = "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/002/985/GCF_000002985.6_WBcel235/GCF_000002985.6_WBcel235_genomic.gff.gz"
 # each C. elegans gene's top 100 co-expressed genes in WormBase SPELL
 coexpression = "https://www.alliancegenome.org/spell/wb/api/downloads/coexpression_genes_Caenorhabditis_elegans.tsv.gz"
 # WormBase SimpleMine's own source file (Wen Chen, Caltech): one row per gene with every SimpleMine field; adds the

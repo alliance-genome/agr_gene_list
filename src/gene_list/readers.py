@@ -26,8 +26,52 @@ def tsv_rows(path):
             yield dict(zip(header, cells))
 
 
+def _split(cell):
+    return [x for x in (cell or '').split('|') if x]
+
+
+def _xrefs(ids):
+    """{kind: [local IDs]} for the cross-references Gene List Explorer uses; Xenbase packs several IDs into one
+    (RefSeq:XP_041445376|RefSeq:NP_001089848), and the GENE files mark UniProt's gene-centric reference proteins
+    (UniProtKB:P22134 (GCRP))."""
+    xrefs = {}
+    for xid in ids:
+        for one in xid.split('|'):
+            prefix, _, local = one.split(' (')[0].strip().partition(':')
+            kind = XREF_PREFIX.get(prefix)
+            if kind:
+                xrefs.setdefault(kind, []).append(local)
+    return xrefs
+
+
+def read_genes(path, taxon, gene_types=None):
+    """Genes of the taxon from the Downloads page's GENE file (TSV), or the FMS's BGI JSON: one dict per gene,
+    with its Alliance automated description ('description', the GENE file only) and its MOD's ('synopsis'). The
+    GENE file lists every genomic feature a MOD submits; with gene_types (SO IDs), only those of these types."""
+    if '.json' in path:
+        yield from read_bgi(path, taxon)
+        return
+    for r in tsv_rows(path):
+        if r.get('Taxon') != taxon:          # WormBase's file has its other nematodes too
+            continue
+        if gene_types is not None and r.get('GeneBioTypeId') not in gene_types:
+            continue
+        gid = r['GeneId']
+        start, end = r.get('StartPosition', ''), r.get('EndPosition', '')
+        yield {
+            'id': gid, 'symbol': r.get('GeneSymbol') or gid, 'name': r.get('GeneName') or '',
+            'synopsis': r.get('GeneMODDescription') or r.get('GeneMODAutomatedDescription') or '',
+            'description': r.get('GeneAllianceAutomatedDescription') or '',
+            'biotype': r.get('GeneBioTypeId') or '', 'chromosome': r.get('Chromosome', ''),
+            'start': int(start) if start.isdigit() else None, 'end': int(end) if end.isdigit() else None,
+            'strand': r.get('Strand', ''), 'assembly': r.get('Assembly', ''),
+            'synonyms': _split(r.get('GeneSynonyms')), 'secondary_ids': _split(r.get('GeneSecondaryIds')),
+            'systematic': _split(r.get('GeneSystematicName')), 'xrefs': _xrefs(_split(r.get('GeneCrossReferences'))),
+        }
+
+
 def read_bgi(path, taxon):
-    """Genes from a BGI JSON file: one dict per gene of the taxon."""
+    """Genes from a BGI JSON file (the FMS's): one dict per gene of the taxon."""
     with opener(path) as fh:
         data = json.load(fh)['data']
     for rec in data:
@@ -122,8 +166,9 @@ _SYNONYM = re.compile(r'"((?:[^"\\]|\\.)*)"\s+(\w+)')     # synonym: "text" SCOP
 
 
 def read_obo(path, namespaces=None):
-    """{term id: {'name', 'namespace', 'parents', 'subsets', 'synonyms'}} for non-obsolete terms (parents over is_a
-    and part_of; subsets such as GO's slims; only EXACT synonyms, other names for the very same term)."""
+    """{term id: {'name', 'namespace', 'parents', 'is_a', 'subsets', 'synonyms'}} for non-obsolete terms (parents
+    over is_a and part_of, is_a alone; subsets such as GO's slims; only EXACT synonyms, other names for the very
+    same term)."""
     terms, cur = {}, None
 
     def flush():
@@ -136,7 +181,7 @@ def read_obo(path, namespaces=None):
             line = line.rstrip('\n')
             if line.startswith('['):
                 flush()
-                cur = ({'parents': [], 'name': '', 'namespace': '', 'subsets': [], 'synonyms': []}
+                cur = ({'parents': [], 'is_a': [], 'name': '', 'namespace': '', 'subsets': [], 'synonyms': []}
                        if line == '[Term]' else None)
             elif cur is not None and ': ' in line:
                 key, val = line.split(': ', 1)
@@ -150,6 +195,7 @@ def read_obo(path, namespaces=None):
                     cur['obsolete'] = True
                 elif key == 'is_a':
                     cur['parents'].append(val.split(' ', 1)[0])
+                    cur['is_a'].append(val.split(' ', 1)[0])
                 elif key == 'relationship' and val.startswith('part_of '):
                     cur['parents'].append(val.split(' ')[1])
                 elif key == 'subset':
@@ -161,6 +207,7 @@ def read_obo(path, namespaces=None):
     flush()
     for t in terms.values():
         t['parents'] = [p for p in t['parents'] if p in terms]
+        t['is_a'] = [p for p in t['is_a'] if p in terms]
     return terms
 
 
@@ -182,9 +229,29 @@ def read_gaf(path):
             yield gid, f[4], f[8], f[3], f[6], f[5], f[7], f[14]
 
 
+PHENOTYPE_TERM = re.compile(r'\(([A-Za-z]+:[^()]*)\)$')      # increased (APO:0000004)
+
+
 def read_phenotypes(path, gene_ids):
-    """Gene-level phenotype annotations: (gene id, [term ids in order], statement, reference). Annotations of
-    alleles and other entities are skipped; the Alliance files also list them under the gene."""
+    """Phenotype annotations of genes: (gene id, [term ids in order], statement, reference), from the Downloads
+    page's PHENOTYPE-ALLIANCE TSV (each annotation that names a gene: the gene's own, its alleles' and its
+    models'; without term IDs, it is skipped) or the FMS's PHENOTYPE JSON."""
+    if '.json' not in path:
+        seen = set()
+        for r in tsv_rows(path):
+            gid = r.get('Gene ID')
+            if gid not in gene_ids:
+                continue
+            terms = [m.group(1) for m in (PHENOTYPE_TERM.search(t.strip())
+                                          for t in _split(r.get('Phenotype Statement Terms'))) if m]
+            if not terms:
+                continue
+            row = (gid, terms, re.sub(r'<[^>]+>', '', r.get('Phenotype Statement', '')), r.get('Reference', ''))
+            key = (gid, tuple(terms), row[2], row[3])
+            if key not in seen:
+                seen.add(key)
+                yield row
+        return
     with opener(path) as fh:
         data = json.load(fh)['data']
     for rec in data:
@@ -200,12 +267,24 @@ def read_phenotypes(path, gene_ids):
 
 
 def read_disease(path, gene_ids):
-    """Gene-level disease annotations: (gene id, DOID, association, evidence code name, ortholog, reference)."""
+    """Disease annotations of genes: (gene id, DOID, association, evidence code name, ortholog, reference). The
+    Downloads page's file gives each annotation that names a gene (the gene's own, and its alleles' and models',
+    as is_implicated_in) with the gene's association; the FMS's older file gave gene rows only."""
+    seen = set()
     for r in tsv_rows(path):
-        if r.get('DBobjectType') != 'gene' or r.get('DBObjectID') not in gene_ids:
+        if 'DBObjectID' in r:               # the FMS's file
+            if r.get('DBobjectType') == 'gene' and r['DBObjectID'] in gene_ids:
+                yield (r['DBObjectID'], r['DOID'], r['AssociationType'], r.get('EvidenceCodeName', ''),
+                       r.get('WithOrtholog', ''), r.get('Reference', ''))
             continue
-        yield (r['DBObjectID'], r['DOID'], r['AssociationType'], r.get('EvidenceCodeName', ''),
-               r.get('WithOrtholog', ''), r.get('Reference', ''))
+        for gid in _split(r.get('Gene IDs')):
+            if gid not in gene_ids:
+                continue
+            row = (gid, r['Disease ID'], r.get('Gene Association', ''), r.get('Evidence Code Name', ''),
+                   r.get('Based On ID', ''), r.get('Reference', ''))
+            if row not in seen:
+                seen.add(row)
+                yield row
 
 
 def read_expression(path, gene_ids):
@@ -235,7 +314,7 @@ def read_alleles(path, gene_ids):
         gid = r.get('AlleleAssociatedGeneId') or r.get('VariantAffectedGeneId')
         if gid not in gene_ids:
             continue
-        key = (gid, r['AlleleId'], r.get('VariantId', ''))
+        key = (gid, r['AlleleId'], r.get('VariantId') or r.get('VariantSymbol', ''))
         if key in seen:
             continue
         seen.add(key)

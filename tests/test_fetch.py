@@ -1,4 +1,5 @@
-"""Downloading a release: the files the config names, checked against the Alliance's MD5 of their content."""
+"""Downloading a release: the files the config names, from the Downloads page or else the FMS snapshot (checked
+against the Alliance's MD5 of their content)."""
 import gzip
 import hashlib
 import json
@@ -9,6 +10,8 @@ import pytest
 from gene_list import fetch
 
 CFG = {'files': {'BGI': 'SGD', 'GAF': 'SGD'}, 'ontologies': {'go': 'GO'}}
+DOWNLOADS_FILES = fetch.downloads_files         # the real one; tests replace it
+GZ = gzip.compress(b'x' * 10, mtime=0)          # every file of the Downloads page tests
 CONTENT = {'BGI': b'{"data": []}', 'GAF': b'!gaf\n', 'ONTOLOGY': b'format-version: 1.2\n'}
 
 
@@ -19,6 +22,12 @@ def listing(bad=None):
         out[(dtype, sub)] = {'s3Url': 'https://example.org/9.9.0/%s_%s.gz' % (dtype, sub),
                              'md5Sum': 'x' if dtype == bad else hashlib.md5(body).hexdigest()}
     return out
+
+
+@pytest.fixture(autouse=True)
+def no_downloads_page(monkeypatch):
+    """The Downloads page lists nothing unless a test says so."""
+    monkeypatch.setattr(fetch, 'downloads_files', lambda release: {})
 
 
 @pytest.fixture
@@ -39,7 +48,9 @@ def test_fetch_writes_files_and_manifest(tmp_path, monkeypatch, downloads):
     monkeypatch.setattr(fetch, 'release_files', lambda release: listing())
     d = fetch.fetch(str(tmp_path), CFG, '9.9.0', log=lambda *a: None)
     manifest = json.load(open(os.path.join(d, 'manifest.json')))
-    assert sorted(manifest['files']) == ['BGI', 'GAF', 'ONTOLOGY-GO'] and len(downloads) == 3
+    # the FMS's BGI file is the gene file (GENE)
+    assert sorted(manifest['files']) == ['GAF', 'GENE', 'ONTOLOGY-GO'] and len(downloads) == 3
+    assert {f['source'] for f in manifest['files'].values()} == {'fms'}
     fetch.fetch(str(tmp_path), CFG, '9.9.0', log=lambda *a: None)
     assert len(downloads) == 3                        # unchanged files are not downloaded again
 
@@ -49,8 +60,62 @@ def test_fetch_checks_md5_and_missing_files(tmp_path, monkeypatch, downloads):
     with pytest.raises(RuntimeError, match='MD5 mismatch'):
         fetch.fetch(str(tmp_path), CFG, '9.9.0', log=lambda *a: None)
     monkeypatch.setattr(fetch, 'release_files', lambda release: {})
-    with pytest.raises(RuntimeError, match='no file for BGI/SGD'):
+    with pytest.raises(RuntimeError, match='no file for GENE/SGD'):
         fetch.fetch(str(tmp_path), CFG, '9.9.0', log=lambda *a: None)
+
+
+def page_entry(dtype, sub, date='2026-12-10T07:00:00Z'):
+    return {'s3Url': 'https://download.example.org/9.9.0/downloads/%s_TSV_%s.tsv.gz' % (dtype, sub),
+            'lastModified': date, 'size': len(GZ), 'fileType': 'TSV'}
+
+
+def test_fetch_prefers_the_downloads_page(tmp_path, monkeypatch):
+    """Files on the Downloads page come from there; the FMS gives the rest (ontologies, paralogy, variants by
+    taxon), and the files the page can't serve yet (FMS_ONLY)."""
+    cfg = {'mod': {'taxon': 'NCBITaxon:6239'}, 'ontologies': {'go': 'GO'},
+           'files': {'BGI': 'WB', 'GENE-DESCRIPTION-TSV': 'WB', 'PHENOTYPE': 'WB', 'DISEASE-ALLIANCE': 'WB',
+                     'VARIANT-ALLELE': 'NCBITaxon6239', 'PARALOGY': 'WB'}}
+    page = {(t, 'WB'): page_entry(t, 'WB') for t in ('GENE', 'PHENOTYPE-ALLIANCE', 'DISEASE-ALLIANCE')}
+    fms = {(t, s): {'s3Url': 'https://fms.example.org/9.9.0/%s_%s.json.gz' % (t, s),
+                    'md5Sum': hashlib.md5(b'x' * 10).hexdigest(), 'uploadDate': '2023-09-21T00:00:00Z'}
+           for t, s in (('PHENOTYPE', 'WB'), ('VARIANT-ALLELE', 'NCBITaxon6239'), ('PARALOGY', 'WB'),
+                        ('ONTOLOGY', 'GO'), ('DISEASE-ALLIANCE', 'WB'))}
+    monkeypatch.setattr(fetch, 'downloads_files', lambda release: page)
+    monkeypatch.setattr(fetch, 'release_files', lambda release: fms)
+    got = []
+
+    def fake_download(url, path):
+        got.append(url)
+        with open(path, 'wb') as fh:
+            fh.write(GZ)
+
+    monkeypatch.setattr(fetch, 'download', fake_download)
+    log = []
+    d = fetch.fetch(str(tmp_path), cfg, '9.9.0', log=log.append)
+    files = json.load(open(os.path.join(d, 'manifest.json')))['files']
+    source = {k: (v['source'], v['file']) for k, v in files.items()}
+    assert source == {'GENE': ('downloads', 'GENE_TSV_WB.tsv.gz'),             # BGI and its descriptions, in one
+                      'DISEASE-ALLIANCE': ('downloads', 'DISEASE-ALLIANCE_TSV_WB.tsv.gz'),
+                      'PHENOTYPE-ALLIANCE': ('fms', 'PHENOTYPE_WB.json.gz'),    # no term IDs on the page (FMS_ONLY)
+                      'VARIANT-ALLELE': ('fms', 'VARIANT-ALLELE_NCBITaxon6239.json.gz'),    # not on the page
+                      'PARALOGY': ('fms', 'PARALOGY_WB.json.gz'), 'ONTOLOGY-GO': ('fms', 'ONTOLOGY_GO.json.gz')}
+    assert any('PARALOGY/WB: not on the Downloads page; the FMS file from 2023-09-21' in m for m in log)
+    assert not any('ONTOLOGY' in m and 'not on the Downloads page' in m for m in log)
+    n = len(got)
+    fetch.fetch(str(tmp_path), cfg, '9.9.0', log=lambda *a: None)
+    assert len(got) == n                  # kept: page files of the same date and size, FMS files of the same MD5
+    page[('GENE', 'WB')] = page_entry('GENE', 'WB', date='2026-12-11T00:00:00Z')      # remade: downloaded again
+    got.clear()
+    fetch.fetch(str(tmp_path), cfg, '9.9.0', log=lambda *a: None)
+    assert [u for u in got if 'download.example.org' in u] == [page[('GENE', 'WB')]['s3Url']]
+
+
+def test_downloads_files_keeps_the_release_and_prefers_tsv(monkeypatch):
+    listed = [dict(page_entry('GENE', 'SGD'), dataType='GENE', dataSubType='SGD', releaseVersion='9.9.0',
+                   fileType=ft, s3Url=ft) for ft in ('JSON', 'TSV')]
+    listed.append(dict(listed[0], releaseVersion='9.8.0', dataSubType='WB'))
+    monkeypatch.setattr(fetch, '_get_json', lambda url: listed)
+    assert {k: v['s3Url'] for k, v in DOWNLOADS_FILES('9.9.0').items()} == {('GENE', 'SGD'): 'TSV'}
 
 
 def test_current_release_follows_the_website(monkeypatch):

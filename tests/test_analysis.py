@@ -16,7 +16,7 @@ def test_build_loads_every_file(instance):
     con = sqlite3.connect(instance + '/current/gene_list.sqlite')
     count = dict((t, con.execute('SELECT count(*) FROM %s' % t).fetchone()[0]) for t in (
         'genes', 'go', 'phenotype', 'disease', 'expression', 'orthologs', 'alleles', 'interactions'))
-    assert count == {'genes': 8, 'go': 12, 'phenotype': 2, 'disease': 1, 'expression': 1, 'orthologs': 4,
+    assert count == {'genes': 8, 'go': 12, 'phenotype': 2, 'disease': 2, 'expression': 1, 'orthologs': 4,
                      'alleles': 1, 'interactions': 5}
     kinds = dict(con.execute('SELECT kind, count(*) FROM interactions GROUP BY kind'))
     assert kinds == {'physical': 3, 'molecular': 1, 'genetic': 1}     # protein-small molecule is "molecular"
@@ -116,8 +116,10 @@ def test_search_terms_and_term_genes(inst):
     assert genes(inst.term_genes('go', 'GO:0000045', evidence=['computational'])) == []
     assert genes(inst.term_genes('go', 'GO:0000045', evidence=['experimental'])) == ['ATG1', 'ATG13', 'ATG17']
     assert genes(inst.term_genes('phenotype', 'APO:0000001')) == ['ATG1', 'ATG13']     # observable, not qualifier
+    # TUB1 is curated as not implicated in cancer: not one of its genes, for a list or for enrichment
     assert genes(inst.term_genes('disease', 'DOID:4')) == ['CDC28']
     assert genes(inst.term_genes('disease', 'DOID:4', orthology=False)) == []
+    assert 'SGD:S6' not in inst.sets['disease'].term_genes.get('DOID:162', ())
     with pytest.raises(ValueError):
         inst.term_genes('go', 'GO:9999999')
 
@@ -175,7 +177,7 @@ def test_ontology_lists():
     from gene_list import config, fetch
     cfg = {'files': {'BGI': 'FB'}, 'ontologies': {'go': 'GO', 'phenotype': ['FBCV', 'FBBT']}}
     assert config.ontology_names(cfg) == [('go', 'GO'), ('phenotype', 'FBCV'), ('phenotype', 'FBBT')]
-    assert [w[0] for w in fetch.wanted(cfg)] == ['BGI', 'ONTOLOGY-FBBT', 'ONTOLOGY-FBCV', 'ONTOLOGY-GO']
+    assert [w[0] for w in fetch.wanted(cfg)] == ['GENE', 'ONTOLOGY-FBBT', 'ONTOLOGY-FBCV', 'ONTOLOGY-GO']
 
 
 def test_homeologs_and_packed_cross_references(tmp_path):
