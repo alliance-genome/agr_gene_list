@@ -2763,11 +2763,12 @@ function showToolBanner([tab, name, text, button], key) {
     region = patmatchForm(patmatchPreset(new URLSearchParams(location.search)), false);
   } else if (key === 'restriction') {
     region = other('Paste a DNA sequence instead', pasteForm());
-  } else if (tab === 'sequences') {
+  } else if (tab === 'sequences' && key !== 'strain-alignment') {
     region = other('Get a chromosome region instead', regionForm());
   }
-  // (PatMatch has its own strain menu)
-  const strains = tab === 'sequences' && key !== 'patmatch' && (cfg.strains || []).length > 1
+  // (PatMatch has its own strain menu; Strain Alignment aligns every strain)
+  const strains = tab === 'sequences' && !['patmatch', 'strain-alignment'].includes(key)
+    && (cfg.strains || []).length > 1
     ? el('div', { class: 'row seq-strains tool-strains' }, ...strainPicker()) : '';
   $('#input').prepend(el('div', { class: 'tool-banner', role: 'note' },
     el('h2', {}, name), el('p', {}, text), strains, region,
@@ -2801,9 +2802,25 @@ function toolInput(key, tab, button) {
     fold.append(lead, grid);
   } else if (tab === 'sequences') {
     say(`Enter one or more genes (names or IDs) and click ${button}. `);
+    toolSequencesTab(key);
   } else if (tab) {
     say(`Paste or upload your genes and click ${button}. `);
   }
+}
+
+// A one-gene tool's page (Primer Design, Restriction Mapper, Strain Alignment) keeps to it: the Sequences tab's
+// chromosome region and PatMatch have pages of their own; Strain Alignment folds the sequence options away too
+function toolSequencesTab(key) {
+  if (!['primers', 'restriction', 'strain-alignment'].includes(key)) return;
+  for (const id of ['seq-region-title', 'seq-region', 'seq-patmatch-title', 'seq-patmatch']) $(`#${id}`).hidden = true;
+  pmSyncs.length = 0;
+  if (key !== 'strain-alignment') return;
+  const tab = $('#tab-sequences');
+  const parts = [tab.querySelector('[role=radiogroup]'), $('#seq-strains'), $('#seq-up').closest('.row'),
+    $('#seq-genome').closest('p')].filter(Boolean);
+  const fold = el('details', { class: 'seq-options' }, el('summary', {}, 'Sequence options (Gene/Sequence Resources)'));
+  parts[0].before(fold);
+  fold.append(...parts);
 }
 
 // A list handed over by the landing page (species picked there, or one species' genes from Any species) or by
