@@ -332,6 +332,25 @@ def read_feature_status(path, gene):
             yield g, 'status', status
 
 
+_ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI']
+
+
+def read_feature_spans(path):
+    """Where each of SGD's chromosomal features is (ORFs, RNA genes, ARSs, LTRs, telomeres, centromeres...):
+    (chromosome, start, end, type, name), the chromosome named as the genome FASTA names it (chrI..chrXVI, chrmt
+    for SGD's chromosome 17). SGD's PatMatch makes its "NotFeature" dataset from the bases no feature covers."""
+    for c in _rows(path):
+        num, a, b = _cell(c, 8), _cell(c, 9), _cell(c, 10)
+        if not (num.isdigit() and a.isdigit() and b.isdigit()):
+            continue
+        n = int(num)
+        chrom = 'chr' + _ROMAN[n - 1] if 1 <= n <= 16 else 'chrmt' if n == 17 else None
+        if chrom:
+            lo, hi = sorted((int(a), int(b)))
+            # a CDS, intron or other part names no feature of its own: the feature it is part of
+            yield chrom, lo, hi, _cell(c, 1), _cell(c, 3) or _cell(c, 6)
+
+
 # WormBase SimpleMine's own source file (one row per gene, a column per SimpleMine field, from Wen Chen at Caltech):
 # the fields our Alliance-based columns don't cover, or cover differently, as (file column, prop, column label)
 SIMPLEMINE_COLUMNS = [

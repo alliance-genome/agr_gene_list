@@ -352,3 +352,7 @@ pre.primer-product mark { background: #fde68a; }
 .rest-map { margin: 8px 0 12px; max-height: 640px; overflow: auto; }
 .rest-map svg { display: block; }
 .end-type { font-size: 0.9em; }
+.pm-form { display: grid; gap: 8px; }
+.pm-pattern { min-width: 22em; font-family: var(--mono, ui-monospace, Menlo, monospace); }
+.pm-dataset { max-width: 100%; }
+.pm-syntax table td { vertical-align: top; }

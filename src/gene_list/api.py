@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import config
-from . import chromosomes, goterms, primers, sequences
+from . import chromosomes, goterms, patmatch, primers, sequences
 from .analysis import GO_EVIDENCE, MAX_LIST, SPLIT, Instance
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), 'static')
@@ -130,6 +130,21 @@ class SequenceAnalysisRequest(BaseModel):
                                  description="or a pasted DNA sequence (as SGD's Restriction Mapper takes)")
 
 
+class PatmatchRequest(BaseModel):
+    pattern: str = Field(..., max_length=200, description="a PatMatch pattern (SGD's syntax)")
+    kind: str = Field('protein', description='protein or dna (SGD: seqtype pep or nuc)')
+    dataset: str = Field('orf_pep', max_length=200, description="a dataset key, or SGD's dataset name")
+    strain: str = Field(sequences.REFERENCE, max_length=50)
+    strand: str = Field('both', description="both, dataset (the strand in the dataset) or reverse (its reverse "
+                        "complement)")
+    mismatches: int = Field(0, ge=0, le=patmatch.MAX_MISMATCHES)
+    insertions: bool = True
+    deletions: bool = True
+    substitutions: bool = True
+    max_hits: int = Field(patmatch.DEFAULT_HITS, ge=0, le=patmatch.MAX_HITS, description='0: no limit')
+    genes: list[str] | None = Field(None, max_length=MAX_LIST, description="search only these genes' sequences")
+
+
 class PrimerRequest(BaseModel):
     gene: str | None = Field(None, max_length=200, description="the template: the gene's genomic DNA +/- 1 kb")
     strain: str = Field(sequences.REFERENCE, max_length=50)
@@ -222,6 +237,7 @@ def mod_routes(app, inst):
                 'go_slims': [{'key': s['key'], 'label': s['label']} for s in goterms.slim_choices(inst)],
                 'chromosomes': inst.chromosomes, 'strains': inst.strains,
                 'chromosome_maps': chromosomes.for_instance(inst).kinds(),
+                'patmatch': patmatch.datasets(inst.strains[1:]) if inst.chromosomes else None,
                 'sequence_links': inst.cfg.get('sequences', {}),
                 'gene_count': len(inst.genes)}
 
@@ -458,6 +474,49 @@ def mod_routes(app, inst):
             pair['sequence'] = template[a - 1:a - 1 + pair['product']]
         out.update(pairs=pairs, notes=notes, template_length=len(template), offset=offset, settings=settings,
                    force_ends=req.force_ends, max_product=req.max_product)
+        return out
+
+    @app.post(p + '/api/patmatch')
+    def pattern_match(req: PatmatchRequest):
+        """A DNA or peptide pattern searched in a whole dataset, as SGD's PatMatch does (gene_list.patmatch)."""
+        if not inst.chromosomes:
+            raise HTTPException(404, 'no genome sequence for this MOD')
+        strains = inst.sequences.strains
+        found = patmatch.sgd_dataset(req.dataset, strains) if req.strain == sequences.REFERENCE else None
+        strain, dataset = found or (req.strain, req.dataset)
+        try:
+            kinds = {k: kind for k, _, kind in patmatch.REFERENCE_DATASETS + patmatch.STRAIN_DATASETS}
+            if dataset not in kinds:
+                raise ValueError('unknown dataset %s' % req.dataset)
+            if req.strand not in ('both', 'dataset', 'reverse'):
+                raise ValueError('strand must be both, dataset or reverse')
+            kind = {'pep': 'protein', 'nuc': 'dna'}.get(req.kind, req.kind)
+            if kind != kinds[dataset]:
+                raise ValueError('a %s pattern needs a %s dataset' % (kind, 'protein' if kind == 'protein' else
+                                                                    'DNA'))
+            types = ''.join(t for t, on in (('i', req.insertions), ('d', req.deletions), ('s', req.substitutions))
+                            if on)
+            rx, shortest = patmatch.compile_pattern(req.pattern, kind, req.mismatches, types)
+            recs = patmatch.records(inst, strain, dataset)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        only = None
+        if req.genes is not None:
+            if dataset not in patmatch.GENE_DATASETS:
+                raise HTTPException(422, 'only the gene datasets can be limited to the list')
+            only = set(genes_of(req, MAX_LIST))
+        out = patmatch.search(recs, rx, req.strand, req.max_hits, only, shortest=shortest)
+        for h in out['hits']:
+            g = inst.genes.get(h.get('gene'))
+            if g:
+                h.update(symbol=g['symbol'], systematic=g['systematic'], url=inst.gene_url(h['gene']))
+            if h.get('between'):
+                h['between'] = [inst.genes[b]['symbol'] if b in inst.genes else b for b in h['between']]
+        out.update(pattern=req.pattern, kind=kind, dataset=dataset, strain=strain, strand=req.strand,
+                   mismatches=req.mismatches, types=types, max_hits=req.max_hits or patmatch.MAX_HITS,
+                   sequences=len(recs.items), regex=rx.pattern,
+                   label=dict((k, lab) for k, lab, _ in patmatch.REFERENCE_DATASETS + patmatch.STRAIN_DATASETS)[
+                       dataset])
         return out
 
     @app.post(p + '/api/sequence-region')

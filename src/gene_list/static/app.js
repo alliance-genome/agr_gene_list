@@ -186,6 +186,7 @@ async function analyze() {
     return;
   }
   genes = res.genes;
+  for (const f of pmSyncs) f();          // PatMatch's "only my list" follows the list
   inputRows = res.rows;
   // (no orthologs picker when the server has no other species: replaceChildren would print its null)
   box.replaceChildren(...(sourceNote ? [el('p', { class: 'source-note' }, sourceNote)] : []), resolveSummary(res),
@@ -1529,6 +1530,10 @@ function buildSequences() {
   sync();
   $('#run-sequences').onclick = runSequences;
   $('#seq-region').replaceChildren(regionForm());
+  if (cfg.patmatch) {
+    $('#seq-patmatch-title').hidden = false;
+    $('#seq-patmatch').replaceChildren(patmatchForm({}, true));
+  }
 }
 
 // Other strains (SGD's assemblies): checkboxes, the reference first and checked; several at once, as on SGD. The
@@ -1606,6 +1611,7 @@ async function runSequences() {
   }
   if (primerMode) $('#sequences').before($('#seq-primers'));
   if (restrictionMode) $('#sequences').before($('#seq-analysis'));
+  for (const f of pmSyncs) f();
   box.replaceChildren(sequenceResults(res));
   $('#seq-analysis').replaceChildren();
   if (pendingAnalysis && res.sequences.length && kind !== 'protein') {
@@ -2182,6 +2188,10 @@ const TOOLS = {
     'or another strain (the template is its genomic DNA with up to 1 kb on each side), or for a DNA sequence you ' +
     'paste. Enter a gene and click Design primers; the target and the primer settings come up with the results.',
   'Design primers'],
+  patmatch: ['sequences', 'Pattern Matching', 'Search every ORF, its protein, the DNA between genes or the whole ' +
+    'genome (S288C or another strain) for a short DNA or peptide pattern, as SGD\'s PatMatch does: ambiguity codes, ' +
+    'classes, repeats and up to 3 mismatches. Enter a pattern and click Search; to search only some genes, ' +
+    'paste and analyze them below too.', 'Analyze the list'],
   restriction: ['sequences', 'Restriction Mapper', 'Map the restriction sites in a gene (in S288C or another ' +
     'strain, with flanking bases if you like) or in a DNA sequence you paste: each enzyme\'s cuts drawn along the ' +
     'sequence, its fragments, and the enzymes that do not cut. Enter a gene and click Map restriction sites; ' +
@@ -2192,9 +2202,9 @@ const TOOLS = {
     'upload your genes and click Get sequences; or get any stretch of a chromosome below.', 'Get sequences'],
 };
 // a tool a species does not have (no GO slims, no genome sequence here) opens the page as usual
-const toolMissing = (tab) => (tab === 'goslim' && !(cfg.go_slims || []).length)
+const toolMissing = (tab, key) => (tab === 'goslim' && !(cfg.go_slims || []).length)
   || (tab === 'chromosomes' && !(cfg.chromosome_maps || []).length)
-  || (tab === 'sequences' && !(cfg.chromosomes || []).length);
+  || (tab === 'sequences' && !(cfg.chromosomes || []).length) || (key === 'patmatch' && !cfg.patmatch);
 
 function openTool() {
   const params = new URLSearchParams(location.search);
@@ -2219,7 +2229,7 @@ function openTool() {
     const strains = (params.get('strains') || params.get('strain') || '').split(/[\s,;|]+/).filter(Boolean);
     if (strains.length) setStrains(strains);
   }
-  if (tool && !toolMissing(tool[0])) {
+  if (tool && !toolMissing(tool[0], params.get('tool'))) {
     if (tool[0] === 'enrichment') {
       document.querySelector('[name=enrich-method][value=gotf]').checked = true;
       chooseEnrichMethod();
@@ -2232,6 +2242,208 @@ function openTool() {
     analyze();
   }
   return true;
+}
+
+// Pattern Matching, as SGD's PatMatch (gene_list.patmatch): a short DNA or peptide pattern in a whole dataset (every
+// ORF's DNA or protein, the DNA between features, the genome; S288C or another strain), with up to 3 mismatches.
+// The Sequences tab has it, limited to the list's genes if wanted, and so does ?tool=patmatch, which takes SGD's
+// link parameters (pattern, seqtype, dataset, genome, strand, mismatch, max_hits)
+const PM_HITS = [25, 50, 100, 200, 500, 1000, 2000, 5000, 0];
+const PM_STRANDS = [['both', 'Both strands'], ['dataset', 'Strand in dataset'],
+  ['reverse', 'Reverse complement of strand in dataset']];
+const PM_GENE_SETS = new Set(['orf_dna', 'orf_genomic', 'orf_genomic_1000', 'orf_pep', 'cds', 'pep']);
+const PM_ROWS = 500;                  // hits the table shows (the TSV has all)
+const pmSyncs = [];                   // the forms' updates for a new list (its genes for "only my list")
+const PM_SYNTAX = [
+  ['ACGT, amino acids', 'Exact residues (U is T)', 'ELVIS'],
+  ['R Y S W M K V H D B', 'DNA ambiguity codes: R purine (AG), Y pyrimidine (CT), S GC, W AT, M AC, K GT, V ACG, '
+    + 'H ACT, D AGT, B CGT', 'TATAWAWR'],
+  ['N X .', 'Any base or amino acid', 'ATGCNNNNNATCG'],
+  ['J O B Z', 'Protein: J hydrophobic (IFVLWMAGCY), O hydrophilic (TSHEDQNKR), B D or N, Z E or Q', 'GLFGO'],
+  ['[ ]', 'Any one of these', '[WFY]XXXDN[RK][ST]'],
+  ['[^ ]', 'Anything but these', 'NDBB...[VILM]Z[DE]...[^PG]'],
+  ['( )', 'A group, to repeat', '(YDXXX){2,}'],
+  ['{m,n}', '{m} exactly m times, {m,} at least m, {,n} at most n, {m,n} between m and n', 'L{3,5}X{5}DGO'],
+  ['< >', "The pattern at the start (N terminus, 5' end) or the end (C terminus, 3' end)", '<MNTD, yattrtga>']];
+
+function patmatchForm(preset, inTab) {
+  const pm = cfg.patmatch;
+  const strains = (cfg.strains || []).length ? cfg.strains : [null];
+  const pattern = el('input', { type: 'text', class: 'pm-pattern', 'aria-label': 'Pattern', value: preset.pattern
+    || '', placeholder: 'A pattern, e.g. ELVIS (protein) or TATAWAWR (DNA)' });
+  const kind = el('select', { 'aria-label': 'Pattern type' }, el('option', { value: 'protein' }, 'Protein'),
+    el('option', { value: 'dna' }, 'DNA'));
+  kind.value = preset.kind || 'protein';
+  const strain = el('select', { 'aria-label': 'Strain' }, ...strains.map((s) => el('option', { value: s || '' },
+    !s ? 'Reference' : s === REFERENCE() ? `${s} (reference)` : s)));
+  strain.value = preset.strain || strains[0] || '';
+  const dataset = el('select', { 'aria-label': 'Dataset', class: 'pm-dataset' });
+  const strand = el('select', { 'aria-label': 'Strand' }, ...PM_STRANDS.map(([v, label]) => el('option',
+    { value: v }, label)));
+  strand.value = preset.strand || 'both';
+  const mismatches = el('select', { 'aria-label': 'Mismatches' }, ...[0, 1, 2, 3].map((n) => el('option',
+    { value: n }, n)));
+  mismatches.value = preset.mismatches || 0;
+  const types = ['insertions', 'deletions', 'substitutions'].map((t) => el('input', { type: 'checkbox',
+    checked: preset[t] !== false, 'aria-label': t, value: t }));
+  const maxHits = el('select', { 'aria-label': 'Maximum hits' }, ...PM_HITS.map((n) => el('option', { value: n },
+    n ? n.toLocaleString() : 'no limit')));
+  maxHits.value = preset.max_hits !== undefined ? preset.max_hits : 500;
+  const only = el('input', { type: 'checkbox', checked: !!inTab });
+  const onlyLabel = el('label', {}, only, el('span'));
+  const dnaOnly = el('span', { class: 'row-part' }, el('label', {}, 'Strand ', strand));
+  const out = el('div', { class: 'pm-results' });
+  const sync = () => {
+    const sets = (!strain.value || strain.value === REFERENCE() ? pm.reference : pm.strain || [])
+      .filter((d) => d.kind === kind.value);
+    const was = dataset.value || preset.dataset;
+    dataset.replaceChildren(...sets.map((d) => el('option', { value: d.key }, d.label)));
+    if (sets.some((d) => d.key === was)) dataset.value = was;
+    dnaOnly.hidden = kind.value !== 'dna';
+    const n = geneIds().length;
+    only.disabled = !n || !PM_GENE_SETS.has(dataset.value);
+    onlyLabel.lastChild.textContent = n ? ` Only the ${n.toLocaleString()} genes of my list`
+      : ' Only the genes of my list (analyze a list first)';
+  };
+  kind.onchange = sync;
+  strain.onchange = sync;
+  dataset.onchange = sync;
+  const go = el('button', {}, 'Search');
+  go.onclick = () => {
+    sync();
+    if (!pattern.value.trim()) {
+      fail(out, new Error('Enter a pattern first.'));
+      return;
+    }
+    const body = { pattern: pattern.value, kind: kind.value, dataset: dataset.value, strand: strand.value,
+      mismatches: +mismatches.value, max_hits: +maxHits.value };
+    for (const t of types) body[t.value] = t.checked;
+    if (strain.value) body.strain = strain.value;
+    if (only.checked && !only.disabled) body.genes = geneIds();
+    runPatmatch(body, out);
+  };
+  pattern.onkeydown = (e) => { if (e.key === 'Enter') go.click(); };
+  sync();
+  pmSyncs.push(sync);
+  const syntax = el('details', { class: 'pm-syntax' }, el('summary', {}, 'Pattern syntax (SGD\'s PatMatch)'),
+    el('div', { class: 'scroll' }, el('table', { class: 'grid' },
+      el('thead', {}, el('tr', {}, ...['Characters', 'Meaning', 'Example'].map((h) => el('th', {}, h)))),
+      el('tbody', {}, ...PM_SYNTAX.map(([c, m, x]) => el('tr', {}, el('td', { class: 'site' }, c), el('td', {}, m),
+        el('td', { class: 'site' }, x)))))),
+    el('p', { class: 'note' }, 'Matching ignores case. Hits do not overlap. Mismatches (insertions, deletions or '
+      + 'substitutions, up to 3) need a pattern of plain residues, and 3 of them a pattern of at least 7, as on '
+      + 'SGD. For longer sequences without ambiguity, BLAST is the better tool.'));
+  const form = el('div', { class: 'pm-form' },
+    el('div', { class: 'row' }, pattern, el('label', {}, 'Type ', kind), go),
+    el('div', { class: 'row' }, ...(strains.length > 1 ? [el('label', {}, 'Strain ', strain)] : []),
+      el('label', {}, 'Dataset ', dataset)),
+    el('div', { class: 'row' }, dnaOnly, el('label', {}, 'Mismatches ', mismatches),
+      ...types.map((t) => el('label', {}, t, ` ${t.value[0].toUpperCase()}${t.value.slice(1)}`)),
+      el('label', {}, 'Show at most ', maxHits, ' hits')),
+    el('div', { class: 'row' }, onlyLabel), syntax, out);
+  if (preset.pattern && preset.run) setTimeout(() => go.click(), 0);
+  return form;
+}
+
+async function runPatmatch(body, out) {
+  busy(out, 'Searching…');
+  let r;
+  try {
+    r = await json('patmatch', body);
+  } catch (e) {
+    fail(out, e);
+    return;
+  }
+  out.replaceChildren(patmatchResults(r));
+}
+
+function patmatchResults(r) {
+  const other = r.strain && r.strain !== REFERENCE();
+  const dna = r.kind === 'dna';
+  const hits = r.hits;
+  const named = new Set(hits.map((h) => h.name)).size;
+  const fuzzy = r.mismatches ? `, up to ${r.mismatches} mismatch${r.mismatches > 1 ? 'es' : ''}` : '';
+  const stop = r.stopped === 'hits' ? ` It stopped at ${r.max_hits.toLocaleString()} hits; raise the maximum for more.`
+    : r.stopped === 'time' ? ' It stopped after 20 seconds with what it had found; narrow the search (fewer '
+      + 'mismatches, a longer pattern or a smaller dataset) for all of it.' : '';
+  const strandText = { '+': '+', '-': '−' };
+  const where = (h) => {
+    if (!h.chrom_start) return h.chrom || '';
+    const loc = `${h.chrom}:${h.chrom_start.toLocaleString()}-${h.chrom_end.toLocaleString()}`;
+    return other ? loc : jbrowseLink(h.chrom, h.chrom_start, h.chrom_end, loc);
+  };
+  const seqCell = (h) => (h.gene ? [h.url ? el('a', { href: h.url, target: 'gene' }, h.symbol) : h.symbol,
+    el('span', { class: 'id' }, ` ${h.systematic || ''}`)]
+    : [h.name, h.between ? el('span', { class: 'id' }, ` between ${h.between.filter(Boolean).join(' and ')}`) : '']);
+  const heads = ['Sequence', ...(dna ? ['Strand'] : []), 'Start', 'End', 'Match',
+    ...(r.mismatches ? ['Mismatches'] : []),
+    ...(dna && hits.some((h) => h.chrom_start) ? ['Chromosome'] : [])];
+  const rows = hits.slice(0, PM_ROWS).map((h) => el('tr', {}, el('td', {}, ...seqCell(h)),
+    ...(dna ? [el('td', {}, strandText[h.strand])] : []), el('td', { class: 'n' }, h.start.toLocaleString()),
+    el('td', { class: 'n' }, h.end.toLocaleString()), el('td', { class: 'site' }, h.match),
+    ...(r.mismatches ? [el('td', { class: 'n' }, h.mismatches)] : []),
+    ...(heads.includes('Chromosome') ? [el('td', {}, where(h))] : [])));
+  const save = el('button', {}, 'Download TSV');
+  const name = `${cfg.key}_patmatch_${r.dataset}${other ? '_' + r.strain : ''}.tsv`;
+  save.onclick = () => saveTsv(name, ['sequence', 'gene', 'symbol', 'between', 'strand', 'start', 'end', 'match',
+    'mismatches', 'chromosome', 'chromosome start', 'chromosome end', 'chromosome strand'],
+  hits.map((h) => [h.systematic || h.name, h.gene || '', h.symbol || '', (h.between || []).filter(Boolean)
+    .join(' - '), h.strand, h.start, h.end, h.match, h.mismatches, h.chrom || '', h.chrom_start || '',
+  h.chrom_end || '', h.chrom_strand || '']));
+  const geneHits = [...new Set(hits.filter((h) => h.gene).map((h) => h.gene))];
+  const open = geneHits.length ? el('button', { class: 'link small', onclick: () => openGenes(geneHits) },
+    `Analyze the ${geneHits.length.toLocaleString()} genes with hits`) : '';
+  return el('section', { class: 'enrich' },
+    el('h3', {}, 'Pattern matches', el('span', { class: 'count' }, ` ${r.pattern} · ${r.label}`
+      + `${other ? ' · ' + r.strain : ''}${fuzzy}`)),
+    el('p', { class: 'note' }, `${hits.length.toLocaleString()} hit${hits.length === 1 ? '' : 's'} in `
+      + `${named.toLocaleString()} of the ${r.searched.toLocaleString()} sequences searched `
+      + `(${r.bases.toLocaleString()} ${dna ? 'bases' : 'residues'}${dna ? ', ' + PM_STRANDS.find((s) => s[0]
+        === r.strand)[1].toLowerCase() : ''}).${stop}` + (dna ? ' Start and end are on the sequence as the '
+        + 'dataset has it; the match is shown as the dataset has it too, so a hit on the − strand reads as the '
+        + 'pattern\'s reverse complement.' : '')),
+    el('div', { class: 'row' }, save, open),
+    hits.length ? el('div', { class: 'scroll seq-table' }, el('table', { class: 'grid' },
+      el('thead', {}, el('tr', {}, ...heads.map((h) => el('th', {}, h)))), el('tbody', {}, ...rows))) : '',
+    hits.length > PM_ROWS ? el('p', { class: 'note' }, `The first ${PM_ROWS} are shown; Download TSV has all `
+      + `${hits.length.toLocaleString()}.`) : '');
+}
+
+// Opens the full Gene List Explorer in a new tab with these genes (the landing page's handoff)
+function openGenes(ids) {
+  try {
+    sessionStorage.setItem('gene-list-handoff', JSON.stringify({ mod: cfg.key, text: ids.join('\n') }));
+  } catch (e) { /* storage off */ }
+  if (!window.open('./', '_blank')) location.href = './';
+}
+
+// SGD's PatMatch link parameters, as the form's: seqtype pep/nuc, dataset (SGD's file names), genome (a strain's
+// assembly), strand, mismatch, max_hits and the mismatch types
+function patmatchPreset(params) {
+  const p = (k) => params.get(k);
+  const preset = { pattern: p('pattern') || '', run: !!p('pattern') };
+  const type = (p('seqtype') || p('kind') || '').toLowerCase();
+  if (type) preset.kind = ['nuc', 'dna'].includes(type) ? 'dna' : 'protein';
+  const genome = p('genome') || p('strain') || '';
+  const strain = (cfg.strains || []).find((s) => genome.toUpperCase() === s.toUpperCase()
+    || genome.toUpperCase().startsWith(s.toUpperCase() + '_'));
+  if (strain) preset.strain = strain;
+  let dataset = (p('dataset') || '').replace(/\.dna$/, '');
+  if (strain && strain !== REFERENCE() && dataset) {
+    dataset = dataset.endsWith('_cds') ? 'cds' : dataset.endsWith('_pep') ? 'pep' : 'genome';
+  }
+  if (dataset) preset.dataset = dataset;
+  if (!preset.kind && dataset) preset.kind = ['orf_pep', 'pep'].includes(dataset) ? 'protein' : 'dna';
+  const strand = (p('strand') || '').toLowerCase();
+  if (strand) preset.strand = strand.startsWith('both') ? 'both' : strand.startsWith('reverse') ? 'reverse' : 'dataset';
+  if (p('mismatch')) preset.mismatches = Math.min(3, +p('mismatch') || 0);
+  const hits = (p('max_hits') || '').toLowerCase();
+  if (hits) preset.max_hits = hits.startsWith('no') ? 0 : PM_HITS.includes(+hits) ? +hits : 500;
+  // SGD's form sends only the mismatch types that are ticked
+  if (['insertion', 'deletion', 'substitution'].some((t) => params.has(t))) {
+    for (const t of ['insertion', 'deletion', 'substitution']) preset[t + 's'] = params.has(t);
+  }
+  return preset;
 }
 
 // A pasted DNA sequence's restriction map or six-frame translation (SGD's Restriction Mapper takes one too)
@@ -2261,12 +2473,15 @@ function showToolBanner([tab, name, text, button], key) {
     const box = el('div');
     primerForm({ analysis: 'primers' }, box);
     region = el('details', { class: 'tool-region' }, el('summary', {}, 'Or paste a DNA sequence'), box);
+  } else if (key === 'patmatch') {
+    region = patmatchForm(patmatchPreset(new URLSearchParams(location.search)), false);
   } else if (key === 'restriction') {
     region = el('details', { class: 'tool-region' }, el('summary', {}, 'Or paste a DNA sequence'), pasteForm());
   } else if (tab === 'sequences') {
     region = el('details', { class: 'tool-region' }, el('summary', {}, 'Or a chromosome region'), regionForm());
   }
-  const strains = tab === 'sequences' && (cfg.strains || []).length > 1
+  // (PatMatch has its own strain menu)
+  const strains = tab === 'sequences' && key !== 'patmatch' && (cfg.strains || []).length > 1
     ? el('div', { class: 'row seq-strains tool-strains' }, ...strainPicker()) : '';
   $('#input').prepend(el('div', { class: 'tool-banner', role: 'note' },
     el('h2', {}, name), el('p', {}, text), strains, region,

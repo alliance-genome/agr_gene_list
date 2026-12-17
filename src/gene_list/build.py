@@ -41,6 +41,7 @@ CREATE TABLE complementation (gene_id TEXT, human_gene TEXT, hgnc TEXT, directio
     note TEXT);
 CREATE TABLE protein_properties (gene_id TEXT PRIMARY KEY, properties TEXT);
 CREATE TABLE genome (chrom TEXT PRIMARY KEY, seq TEXT);
+CREATE TABLE features (chrom TEXT, start INTEGER, end INTEGER, type TEXT, name TEXT);
 CREATE TABLE gene_models (gene_id TEXT PRIMARY KEY, chrom TEXT, strand TEXT, start INTEGER, end INTEGER,
                           feature TEXT, cds TEXT);
 CREATE TABLE strain_contigs (strain TEXT, contig TEXT, length INTEGER, seq TEXT, PRIMARY KEY (strain, contig));
@@ -296,6 +297,7 @@ def load_extras(con, extras_dir, log=print):
              'functional complementation')
     if 'features' in have:
         load('gene_props', 3, extras.read_feature_status(have['features'], gene), 'feature status')
+        load('features', 5, extras.read_feature_spans(have['features']), 'feature locations')
     if 'simplemine' in have:
         props, names = extras.read_simplemine(have['simplemine'], gene)
         load('gene_props', 3, props, 'WormBase SimpleMine fields')

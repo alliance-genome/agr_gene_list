@@ -109,6 +109,20 @@ The development site is https://genelist.dev.yeastgenome.org.
   cutting once, twice, at most twice or 3 times. Fragments in order and by size, the overhang length, the enzymes
   that do not cut, and TSVs of both. SGD's `/restrictionMapper?seqname=X&type=cut once` becomes
   `?tool=restriction&seqname=X&type=cut once` (`seqname=` and `type=` with SGD's option names are read).
+  **Pattern Matching** (SGD's PatMatch, `gene_list.patmatch`): a short DNA or peptide pattern, in PatMatch's
+  syntax (IUPAC codes, J/O/B/Z, `[ ]`, `[^ ]`, `( )`, `{m,n}`, `<` `>`), searched in a whole dataset: ORF coding
+  DNA, ORF genomic DNA (with 1 kb up- and downstream, or none), the DNA between features, the chromosomes, ORF
+  proteins (every ORF, Dubious ones too, as SGD's datasets have them); or another strain's genome, coding DNA and
+  proteins. Both strands, up to 3 mismatches (insertions, deletions, substitutions; plain patterns only, 3 for 7
+  residues or more, as on SGD) and SGD's hit limits. The pattern becomes a regular expression for the `regex`
+  package, whose fuzzy matching gives the mismatches; hits are chosen as SGD's nrgrep reports them (no overlaps,
+  the first to end, the shortest). The DNA between features is the genome less every feature in SGD_features.tab
+  (the `features` table), as SGD makes its NotFeature dataset. Checked against SGD's PatMatch: the same hits for
+  its example patterns in every dataset, and the same counts with mismatches (an end can differ by one residue
+  where a mismatch could fall either side). Where they differ, SGD is off: its reverse strand mis-reads patterns
+  with `{m,n}` repeats, and its `<` on the reverse strand means that strand's 3' end. `?tool=patmatch` takes SGD's
+  link parameters (`pattern`, `seqtype`, `dataset`, `genome`, `strand`, `mismatch`, `max_hits`); the Sequences tab
+  has it too, and can search only the list's genes. The genes with hits open in a new tab, as a list.
   **PCR primers** (SGD's Primer Design): Primer3 (`primer3-py`, `gene_list.primers`) with SGD's settings, in a
   gene's genomic DNA with up to 1 kb on each side (any strain) or a pasted sequence; the target is counted from the
   start codon (negative: upstream; SGD's default is 500 to 900), with SGD's limits on primer length, Tm, GC and
@@ -133,9 +147,10 @@ The development site is https://genelist.dev.yeastgenome.org.
   sequences with at least 10 genes, unplaced scaffolds left out, in natural order (`gene_list.chromosomes`); their
   lengths are the genome's where the build has it (SGD), else the extent of their genes. SVG, PNG and TSV downloads.
 - **Links to a tool.** `<mod>/?tool=go-term-finder`, `<mod>/?tool=go-slim`, `<mod>/?tool=sequences`,
-  `<mod>/?tool=primers`, `<mod>/?tool=restriction` or `<mod>/?tool=chromosome-map` opens that tool once the list
-  is analyzed, for a MOD's own GO Term Finder, GO Slim Mapper and sequence links; adding `&genes=ATG1,ATG13`
-  (commas, spaces or semicolons) fills in the list and runs it at once. `?genes=` alone opens the gene table.
+  `<mod>/?tool=primers`, `<mod>/?tool=restriction`, `<mod>/?tool=patmatch` or `<mod>/?tool=chromosome-map`
+  opens that tool once the list is analyzed, for a MOD's own GO Term Finder, GO Slim Mapper and sequence links;
+  adding `&genes=ATG1,ATG13` (commas, spaces or semicolons) fills in the list and runs it at once. `?genes=` alone
+  opens the gene table.
   With sequences, `&emboss=restrict` or `&emboss=remap` (the names in SGD's links) also opens the
   first gene's restriction fragments or six-frame translation, and `&strains=W303,SK1` picks the strains.
 - **Network.** Connections among the list genes:

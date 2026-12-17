@@ -98,7 +98,7 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
         </li>
       <li><b>SGD adds</b> its own term sets (regulators, complexes, pathways, domains, chemicals, papers), SPELL
         expression, and the sequence tools: Gene/Sequence Resources for S288C and 11 other strains, the
-        Restriction Mapper with six-frame translation, and Primer Design.</li>
+        Restriction Mapper with six-frame translation, Pattern Matching and Primer Design.</li>
       <li><b>WormBase adds</b> anatomy enrichment that counts its high-throughput expression clusters, SPELL
         expression and the genetic map.</li>
       <li><b>Outside the Alliance and GO,</b> only two sources supply data: SGD's and WormBase's own files, and
@@ -189,6 +189,10 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
             <td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
             <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
             <td class="c no">–</td></tr>
+          <tr><th scope="row"><a href="#patmatch">Pattern Matching (PatMatch)</a></th>
+            <td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td></tr>
           <tr><th scope="row"><a href="#primers">Primer Design</a></th>
             <td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
             <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
@@ -199,7 +203,8 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
     <p class="note">Each tool can also be opened on its own, for links from a MOD's pages:
       <span class="mono">?tool=go-term-finder</span>, <span class="mono">go-slim</span>,
       <span class="mono">chromosome-map</span>, <span class="mono">sequences</span>,
-      <span class="mono">restriction</span> or <span class="mono">primers</span>, with
+      <span class="mono">restriction</span>, <span class="mono">patmatch</span> or <span class="mono">primers</span>,
+      with
       <span class="mono">&amp;genes=</span> to run it at once (for example
       <a href="sgd/?tool=restriction&amp;genes=ACT1"><span class="mono">sgd/?tool=restriction&amp;genes=ACT1</span>
       </a>).
@@ -359,6 +364,37 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
           bases.</p>
       </div>
 
+      <div class="tool" id="patmatch">
+        <h3>Pattern Matching (PatMatch)</h3>
+        <ul>
+          <li><b>What it does:</b> SGD's PatMatch (Yan et al., <i>Bioinformatics</i> 2005). A short DNA or peptide
+            pattern is searched in a whole dataset: every ORF's coding DNA, genomic DNA (with 1,000 bases up- and
+            downstream, or none) or protein; the DNA between features; or the whole genome. The other 11 strains
+            have their genome, coding DNA and proteins. The search can also be limited to the genes of your list,
+            and the genes with hits open as a new list.</li>
+          <li><b>Pattern syntax:</b> PatMatch's: IUPAC DNA codes, J, O, B and Z for amino acid groups, N, X or . for
+            anything, <span class="mono">[ ]</span> and <span class="mono">[^ ]</span> for sets,
+            <span class="mono">( )</span> groups, <span class="mono">{m,n}</span> repeats, and
+            <span class="mono">&lt;</span> <span class="mono">&gt;</span> for the start and end of a sequence.</li>
+          <li><b>How it searches:</b> the pattern becomes a regular expression for Python's
+            <a href="https://pypi.org/project/regex/">regex</a> package, whose fuzzy matching gives the mismatches
+            (up to 3 insertions, deletions or substitutions, for plain patterns, as on SGD). DNA is searched on both
+            strands. Hits are chosen as SGD's search engine (nrgrep) reports them: no overlaps, the first to end,
+            the shortest.</li>
+          <li><b>The datasets:</b> made from the same genome and gene models as the sequences. All ORFs count,
+            Dubious ones included, as in SGD's datasets. The DNA between features is the genome minus every feature
+            in SGD's chromosomal features file (ORFs, RNA genes, ARSs, LTRs, telomeres and more), as SGD makes
+            it.</li>
+          <li><b>Checked against SGD's PatMatch:</b> the same hits for SGD's example patterns in every dataset,
+            and the same hit counts with mismatches. Where a mismatch could fall on either side, a hit's end can
+            differ by one residue. SGD's own results are wrong in two cases: on the reverse strand it misreads
+            patterns with <span class="mono">{m,n}</span> repeats, and it takes <span class="mono">&lt;</span> to
+            mean that strand's 3′ end. Not here: SGD's older strain assemblies from other labs, and its GenBank and
+            non-redundant protein sets, which come from outside the Alliance.</li>
+        </ul>
+        <p class="where">SGD (S288C and the 11 other strains).</p>
+      </div>
+
       <div class="tool" id="primers">
         <h3>Primer Design</h3>
         <p>SGD's Primer Design: <a href="https://primer3.org">Primer3</a> (Untergasser et al., <i>Nucleic Acids
@@ -388,6 +424,8 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
             <td>Restriction enzymes and site search (REBASE 404, 2024)</td></tr>
           <tr><td><a href="https://pypi.org/project/primer3-py/">primer3-py</a></td><td>2.4.0</td>
             <td>Primer Design (Primer3)</td></tr>
+          <tr><td><a href="https://pypi.org/project/regex/">regex</a></td><td>2026.12.10</td>
+            <td>Pattern Matching (patterns with mismatches)</td></tr>
           <tr><td><a href="https://js.cytoscape.org">Cytoscape.js</a></td><td>3.30.2</td>
             <td>Networks and the GO Term Finder tree</td></tr>
           <tr><td><a href="https://www.ag-grid.com">AG Grid</a> Community</td><td>36.3.0</td>
