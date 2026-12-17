@@ -1760,7 +1760,9 @@ async function runAnalysis(req, box) {
     return;
   }
   if (req.analysis === 'variants') {
-    runVariants([req.gene], $('#seq-variants'));
+    // under a list's heatmap, a gene's variants open below it, keeping the heatmap
+    if (variantGeneBox && variantGeneBox.isConnected) showVariantGene(req.gene, variantGeneBox, true);
+    else runVariants([req.gene], $('#seq-variants'));
     return;
   }
   if (req.analysis === 'primers') {
@@ -2284,6 +2286,7 @@ function openTool() {
 // Variant Viewer, as SGD's: for a list, each gene's DNA and protein similarity to S288C in every strain (a heatmap,
 // the strains clustered); for a gene, its variants drawn on the gene, listed and aligned (gene_list.variants)
 let variantScore = 'dna';             // the heatmap's score: dna or protein
+let variantGeneBox = null;            // under a list's heatmap, where a gene's variants open
 const VARIANT_KINDS = { synonymous: ['Synonymous', '#2f9e44'], missense: ['Non-synonymous', '#e8590c'],
   nonsense: ['Nonsense', '#c92a2a'], 'stop lost': ['Stop lost', '#c92a2a'], frameshift: ['Frameshift', '#862e9c'],
   'in-frame': ['In-frame indel', '#9c36b5'], intron: ['Intron', '#748ffc'], upstream: ['Upstream', '#adb5bd'],
@@ -2305,6 +2308,7 @@ async function runVariants(geneList, box) {
     return;
   }
   const gene = el('div');
+  variantGeneBox = gene;
   box.replaceChildren(variantHeatmap(r, (g) => showVariantGene(g, gene, box)), gene);
 }
 
