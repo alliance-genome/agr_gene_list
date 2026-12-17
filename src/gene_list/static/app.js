@@ -2256,6 +2256,8 @@ const PM_GENE_SETS = new Set(['orf_dna', 'orf_genomic', 'orf_genomic_1000', 'orf
 const PM_CONTEXT = 15;                // residues on each side of a hit (gene_list.patmatch.CONTEXT)
 const PM_ROWS = 500;                  // hits the table shows (the TSV has all)
 const pmSyncs = [];                   // the forms' updates for a new list (its genes for "only my list")
+const PM_QUICK = [['ELVIS', 'protein'], ['GLFGO', 'protein'], ['TATAWAWR', 'dna'], ['(YDXXX){2,}', 'protein'],
+  ['<MNTD', 'protein']];
 // SGD's PatMatch syntax and examples (its help page): search type, characters, meaning, examples ([pattern, kind])
 const PM_SYNTAX = [
   ['Peptide', 'IFVLWMAGCYPTSHEDQNKR', 'Exact match', [['ELVIS', 'protein']]],
@@ -2288,7 +2290,7 @@ function patmatchForm(preset, inTab) {
   const pm = cfg.patmatch;
   const strains = (cfg.strains || []).length ? cfg.strains : [null];
   const pattern = el('input', { type: 'text', class: 'pm-pattern', 'aria-label': 'Pattern', value: preset.pattern
-    || '', placeholder: 'A pattern, e.g. ELVIS (protein) or TATAWAWR (DNA)' });
+    || '', placeholder: 'e.g. ELVIS or TATAWAWR' });
   const kind = el('select', { 'aria-label': 'Pattern type' }, el('option', { value: 'protein' }, 'Protein'),
     el('option', { value: 'dna' }, 'DNA'));
   kind.value = preset.kind || 'protein';
@@ -2354,7 +2356,7 @@ function patmatchForm(preset, inTab) {
     sync();
     go.click();
   } }, pat);
-  const syntax = el('details', { class: 'pm-syntax', open: !inTab && !preset.pattern },
+  const syntax = el('details', { class: 'pm-syntax' },
     el('summary', {}, 'Pattern syntax and examples (SGD\'s PatMatch; click an example to run it)'),
     el('div', { class: 'scroll' }, el('table', { class: 'grid' },
       el('thead', {}, el('tr', {}, ...['Search type', 'Characters', 'Meaning', 'Examples'].map((h) => el('th', {},
@@ -2366,8 +2368,11 @@ function patmatchForm(preset, inTab) {
     el('p', { class: 'note' }, 'Matching ignores case. Hits do not overlap. Mismatches (insertions, deletions or '
       + 'substitutions, up to 3) need a pattern of plain residues, and 3 of them a pattern of at least 7, as on '
       + 'SGD. For longer sequences without ambiguity, BLAST is the better tool.'));
+  // a few of SGD's examples, one click each; the rest are in the syntax table
+  const quick = el('div', { class: 'row pm-quick' }, el('span', { class: 'note' }, 'Try:'),
+    ...PM_QUICK.map(([x, k], i) => [i ? el('span', { class: 'note' }, '·') : '', example(x, k)]).flat());
   const form = el('div', { class: 'pm-form' },
-    el('div', { class: 'row' }, pattern, el('label', {}, 'Type ', kind), go),
+    el('div', { class: 'row' }, pattern, el('label', {}, 'Type ', kind), go), quick,
     el('div', { class: 'row' }, ...(strains.length > 1 ? [el('label', {}, 'Strain ', strain)] : []),
       el('label', {}, 'Dataset ', dataset)),
     el('div', { class: 'row' }, dnaOnly, el('label', {}, 'Mismatches ', mismatches),
