@@ -335,3 +335,11 @@ pre.six-frame { line-height: 1.25; max-height: 70vh; }
 .seq-strains .label { font-weight: 600; }
 .tool-strains { margin: 4px 0 6px; }
 .seq-strains .picks { white-space: nowrap; }
+
+/* PCR primers */
+.primer-fields { flex-wrap: wrap; gap: 4px 14px; }
+.primer-fields input.bp { width: 5em; }
+.primer-table tbody tr { cursor: pointer; }
+.primer-table tbody tr.chosen { background: var(--surface, #eef3f4); }
+pre.primer-product { white-space: pre-wrap; word-break: break-all; }
+pre.primer-product mark { background: #fde68a; }

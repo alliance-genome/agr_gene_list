@@ -1,6 +1,16 @@
 # syntax=docker/dockerfile:1
 # Gene List Explorer: one image serving every MOD. Data lives outside the image in /srv/gene-list/<mod>
 # (mod.toml, raw/, builds/, current; see gene_list.config).
+
+# Wheels for the package and its dependencies. primer3-py has no Linux ARM wheel (the Alliance server is Graviton),
+# so it is compiled here, where a C compiler is; the image below gets only the wheels
+FROM python:3.13-slim AS wheels
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential && rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+COPY pyproject.toml README.md LICENSE ./
+COPY src ./src
+RUN pip wheel --no-cache-dir --wheel-dir /wheels .
+
 FROM python:3.13-slim
 
 ARG AG_GRID_VERSION=36.3.0
@@ -13,7 +23,8 @@ WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 COPY configs ./configs
-RUN pip install --no-cache-dir . \
+COPY --from=wheels /wheels /wheels
+RUN pip install --no-cache-dir --no-index --find-links /wheels agr-gene-list && rm -rf /wheels \
     && python - <<'EOF'
 # Serve AG Grid from the image instead of a CDN; the checksum pins the exact file.
 import hashlib, os, sysconfig, urllib.request

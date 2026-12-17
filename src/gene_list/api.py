@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import config
-from . import goterms, sequences
+from . import goterms, primers, sequences
 from .analysis import GO_EVIDENCE, MAX_LIST, SPLIT, Instance
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), 'static')
@@ -122,6 +122,30 @@ class SequenceAnalysisRequest(BaseModel):
     reverse: bool = False
     max_cuts: int = Field(0, ge=0, description='six-frame: mark only enzymes that cut at most this often (0: all)')
     strain: str = Field(sequences.REFERENCE, max_length=50, description="the gene's strain")
+
+
+class PrimerRequest(BaseModel):
+    gene: str | None = Field(None, max_length=200, description="the template: the gene's genomic DNA +/- 1 kb")
+    strain: str = Field(sequences.REFERENCE, max_length=50)
+    sequence: str | None = Field(None, max_length=primers.MAX_TEMPLATE * 2, description='or a pasted sequence')
+    start: int = Field(primers.DEFAULTS['start'], description="target start: bases from the gene's start codon "
+                       "(negative: upstream) or from the sequence's first base")
+    end: int = Field(primers.DEFAULTS['end'])
+    force_ends: bool = Field(False, description="put the primers' 3' ends at the target's ends")
+    max_product: int | None = Field(None, ge=1, le=primers.MAX_TEMPLATE)
+    min_size: int = Field(18, ge=1, le=36)
+    opt_size: int = Field(20, ge=1, le=36)
+    max_size: int = Field(23, ge=1, le=36)
+    min_tm: float = Field(57, ge=0, le=100)
+    opt_tm: float = Field(59, ge=0, le=100)
+    max_tm: float = Field(62, ge=0, le=100)
+    min_gc: float = Field(30, ge=0, le=100)
+    opt_gc: float = Field(50, ge=0, le=100)
+    max_gc: float = Field(70, ge=0, le=100)
+    self_any: float = Field(8, ge=0, le=100)
+    self_end: float = Field(3, ge=0, le=100)
+    pair_any: float = Field(8, ge=0, le=100)
+    pair_end: float = Field(3, ge=0, le=100)
 
 
 class ValuesRequest(BaseModel):
@@ -378,6 +402,42 @@ def mod_routes(app, inst):
                   seqs.gene(g, 'genomic', strain=strain) is not None} for g, strain in missing]
         return {'kind': req.kind, 'up': req.up, 'down': req.down, 'reverse': req.reverse, 'strains': strains,
                 'sequences': out, 'missing': brief}
+
+    @app.post(p + '/api/primers')
+    def design_primers(req: PrimerRequest):
+        """PCR primers around a target, as SGD's Primer Design does: in a gene's genomic DNA with up to 1 kb on each
+        side (the target counted from the start codon), or in a pasted sequence (counted from its first base)."""
+        settings = {k: getattr(req, k) for k in primers.DEFAULTS if k not in ('start', 'end')}
+        out = {'start': req.start, 'end': req.end}
+        try:
+            if req.gene:
+                if req.gene not in inst.genes:
+                    raise ValueError('unknown gene %s' % req.gene)
+                s = inst.sequences.gene(req.gene, 'genomic', primers.FLANK, primers.FLANK, strain=req.strain)
+                if s is None:
+                    raise ValueError('%s is not in %s' % (inst.genes[req.gene]['symbol'], req.strain))
+                template, offset = s['seq'], s['up']
+                out.update(gene=req.gene, symbol=inst.genes[req.gene]['symbol'],
+                           systematic=inst.genes[req.gene]['systematic'], strain=req.strain, chrom=s['chrom'],
+                           strand=s['strand'], up=s['up'], down=s['down'],
+                           gene_length=len(template) - s['up'] - s['down'])
+            elif req.sequence:
+                template, offset = req.sequence, 0
+            else:
+                raise ValueError('give a gene or a sequence')
+            pairs, notes = primers.design(template, offset + req.start, offset + req.end, settings, req.force_ends,
+                                          req.max_product)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        template = ''.join(c for c in template.upper() if c.isalpha())
+        for pair in pairs:                   # positions from the start codon too, and the product's sequence
+            for side in ('left', 'right'):
+                pair[side]['from_start'] = pair[side]['start'] - offset
+            a = pair['left']['start']
+            pair['sequence'] = template[a - 1:a - 1 + pair['product']]
+        out.update(pairs=pairs, notes=notes, template_length=len(template), offset=offset, settings=settings,
+                   force_ends=req.force_ends, max_product=req.max_product)
+        return out
 
     @app.post(p + '/api/sequence-region')
     def region_sequence(req: RegionRequest):

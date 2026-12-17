@@ -1650,7 +1650,7 @@ function sequenceResults(r) {
     el('td', { class: 'n' }, `${s.seq.length.toLocaleString()} ${unit}`),
     el('td', {}, s.feature.replace(/_/g, ' ') + (s.introns ? `, ${s.introns} intron${s.introns > 1 ? 's' : ''}` : '')
       + (s.notes.length ? `; ${s.notes.join('; ')}` : '')),
-    ...(dna ? [el('td', {}, ...ANALYSES.map(([key, label], i) => [i ? ' · ' : '',
+    ...(dna ? [el('td', {}, ...GENE_ANALYSES.map(([key, label], i) => [i ? ' · ' : '',
       el('button', { class: 'link small', onclick: () => analyze(s, key) }, label)]).flat())] : [])));
   const heads = ['Gene', ...(several ? ['Strain'] : []), 'Location (JBrowse)', 'Length', 'Feature',
     ...(dna ? ['Analyze'] : [])];
@@ -1705,11 +1705,17 @@ function regionForm() {
 // Restriction fragments and six-frame translations of a gene's DNA or a region, like SGD's Gene/Sequence Resources
 // (EMBOSS restrict and remap there); the enzymes are REBASE's, from Biopython (gene_list.sequences)
 const ANALYSES = [['restriction', 'Restriction fragments'], ['six-frame', 'Six-frame translation']];
+// a gene also gets PCR primers (SGD's Primer Design, gene_list.primers); a region does not
+const GENE_ANALYSES = [...ANALYSES, ['primers', 'Primers']];
 const MAX_ANALYSIS = 50000;
 const CUT_LIMITS = [[0, 'any number of times'], [1, 'once'], [2, 'at most twice'], [3, 'at most 3 times']];
 let pendingAnalysis = null;           // from a link: ?tool=sequences&genes=YFL039C&emboss=restrict (or remap)
 
 async function runAnalysis(req, box) {
+  if (req.analysis === 'primers') {
+    primerForm(req, box);
+    return;
+  }
   busy(box, 'Analyzing…');
   let r;
   try {
@@ -1778,6 +1784,107 @@ function analysisResult(r, req, box) {
       el('p', { class: 'note' }, r.not_cutting.join(', '))));
 }
 
+// ----- PCR primers, as SGD's Primer Design (gene_list.primers; Primer3 with SGD's settings): a gene's genomic DNA
+// with up to 1 kb on each side, the target counted from its start codon; or a pasted sequence
+
+const PRIMER_FIELDS = [            // [key, label, default] in SGD's form order
+  ['start', 'Target start', 500], ['end', 'Target end', 900], ['max_product', 'Maximum product size (optional)', ''],
+  ['min_size', 'Primer length: min', 18], ['opt_size', 'optimum', 20], ['max_size', 'max', 23],
+  ['min_tm', 'Tm (°C): min', 57], ['opt_tm', 'optimum', 59], ['max_tm', 'max', 62],
+  ['min_gc', 'GC (%): min', 30], ['opt_gc', 'optimum', 50], ['max_gc', 'max', 70],
+  ['self_any', 'Max self complementarity', 8], ['self_end', "max 3' self", 3],
+  ['pair_any', 'Max pair complementarity', 8], ['pair_end', "max 3' pair", 3]];
+
+function primerForm(req, box) {
+  const inputs = Object.fromEntries(PRIMER_FIELDS.map(([k, , v]) => [k, el('input', { type: 'number', value: v,
+    class: 'bp', 'aria-label': k })]));
+  const field = (k) => el('label', {}, `${PRIMER_FIELDS.find((f) => f[0] === k)[1]} `, inputs[k]);
+  const force = el('input', { type: 'checkbox' });
+  const pasted = el('textarea', { rows: 4, cols: 70, placeholder: 'Or paste a DNA sequence (bases only; the target '
+    + 'is then counted from its first base)' });
+  const out = el('div');
+  const gene = req.gene && (genes.find((g) => g.id === req.gene) || {}).symbol;
+  const strain = req.strain && req.strain !== REFERENCE() ? ` · ${req.strain}` : '';
+  const go = el('button', {}, 'Design primers');
+  go.onclick = () => {
+    const body = { force_ends: force.checked };
+    for (const [k] of PRIMER_FIELDS) if (inputs[k].value !== '') body[k] = +inputs[k].value;
+    if (pasted.value.trim()) body.sequence = pasted.value;
+    else Object.assign(body, { gene: req.gene, strain: req.strain || REFERENCE() || 'S288C' });
+    runPrimers(body, out);
+  };
+  box.replaceChildren(el('section', { class: 'enrich' },
+    el('h3', {}, 'PCR primers', el('span', { class: 'count' }, ` ${gene || ''}${strain}`)),
+    el('p', { class: 'note' }, 'As SGD\'s Primer Design: Primer3 with SGD\'s settings. The template is the gene\'s '
+      + 'genomic DNA with up to 1 kb on each side; the target is counted from its start codon (negative: '
+      + 'upstream). SGD\'s default target is bases 500 to 900.'),
+    el('div', { class: 'row primer-fields' }, field('start'), field('end'), field('max_product'),
+      el('label', {}, force, " Force the primers' 3' ends to the target's ends")),
+    el('div', { class: 'row primer-fields' }, field('min_size'), field('opt_size'), field('max_size')),
+    el('div', { class: 'row primer-fields' }, field('min_tm'), field('opt_tm'), field('max_tm')),
+    el('div', { class: 'row primer-fields' }, field('min_gc'), field('opt_gc'), field('max_gc')),
+    el('div', { class: 'row primer-fields' }, field('self_any'), field('self_end'), field('pair_any'),
+      field('pair_end')),
+    pasted, el('div', { class: 'row' }, go), out));
+  box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  go.click();                          // the defaults at once, as SGD's links do
+}
+
+async function runPrimers(body, out) {
+  busy(out, 'Picking primers…');
+  let r;
+  try {
+    r = await json('primers', body);
+  } catch (e) {
+    fail(out, e);
+    return;
+  }
+  const name = r.gene ? (r.systematic || r.symbol) + (r.strain && r.strain !== REFERENCE() ? '_' + r.strain : '')
+    : 'sequence';
+  if (!r.pairs.length) {
+    out.replaceChildren(el('p', { class: 'warn' }, 'Primer3 found no primer pairs with these settings.'),
+      el('pre', { class: 'fasta' }, Object.entries(r.notes).map(([k, v]) => `${k.replace('PRIMER_', '')
+        .replace('_EXPLAIN', '').toLowerCase()}: ${v}`).join('\n')));
+    return;
+  }
+  const where = (p) => (r.gene ? `${p.from_start}` : `${p.start}`);
+  const product = el('div');
+  const show = (pair, row) => {
+    for (const tr of row.parentNode.children) tr.classList.toggle('chosen', tr === row);
+    const s = pair.sequence;
+    const L = pair.left.length;
+    const R = pair.right.length;
+    product.replaceChildren(el('p', { class: 'note' }, `Pair ${r.pairs.indexOf(pair) + 1}: product of `
+      + `${pair.product} bp, primers marked`),
+    el('pre', { class: 'fasta primer-product' }, el('mark', {}, s.slice(0, L)), s.slice(L, s.length - R),
+      el('mark', {}, s.slice(s.length - R))));
+  };
+  const rows = r.pairs.map((p, i) => {
+    const tr = el('tr', {}, el('td', { class: 'n' }, i + 1),
+      el('td', { class: 'site' }, p.left.sequence), el('td', { class: 'n' }, where(p.left)),
+      el('td', { class: 'n' }, p.left.tm), el('td', { class: 'n' }, p.left.gc),
+      el('td', { class: 'site' }, p.right.sequence), el('td', { class: 'n' }, where(p.right)),
+      el('td', { class: 'n' }, p.right.tm), el('td', { class: 'n' }, p.right.gc),
+      el('td', { class: 'n' }, p.product), el('td', { class: 'n' }, p.penalty));
+    tr.onclick = () => show(p, tr);
+    return tr;
+  });
+  const save = el('button', { class: 'link small' }, 'Download TSV');
+  save.onclick = () => saveTsv(`${cfg.key}_${name}_primers.tsv`, ['pair', 'left primer', 'left start', 'left Tm',
+    'left GC%', 'right primer', 'right start', 'right Tm', 'right GC%', 'product (bp)', 'penalty'],
+  r.pairs.map((p, i) => [i + 1, p.left.sequence, where(p.left), p.left.tm, p.left.gc, p.right.sequence,
+    where(p.right), p.right.tm, p.right.gc, p.product, p.penalty]));
+  const from = r.gene ? 'from the start codon' : 'in the sequence';
+  out.replaceChildren(el('div', { class: 'row' }, el('span', { class: 'note' }, `${r.pairs.length} pairs; `
+    + `positions are each primer's first base on the top strand, ${from}. Click a pair for its product.`), save),
+  el('div', { class: 'scroll seq-table' }, el('table', { class: 'grid primer-table' },
+    el('thead', {}, el('tr', {}, ...['#', 'Left primer (5′→3′)', 'Start', 'Tm', 'GC%',
+      'Right primer (5′→3′)', 'Start', 'Tm', 'GC%', 'Product', 'Penalty'].map((h) => el('th', {}, h)))),
+    el('tbody', {}, ...rows))),
+  product);
+  show(r.pairs[0], rows[0]);
+}
+
 // Links straight to a tool, for MODs' own GO Term Finder and GO Slim Mapper links: ?tool=go-term-finder or
 // ?tool=go-slim opens that tool once the list is analyzed; &genes=ATG1,ATG13 (separated by commas, spaces or
 // semicolons) fills in the list and analyzes it at once. The URL stays, so the link can be bookmarked.
@@ -1803,7 +1910,8 @@ function openTool() {
   const listed = (params.get('genes') || '').split(/[\s,;]+/).filter(Boolean);
   if (!tool && !listed.length) return false;
   // SGD's links name EMBOSS programs: emboss=restrict (restriction fragments) or remap (six-frame translation)
-  const wanted = { restrict: 'restriction', remap: 'six-frame', restriction: 'restriction', 'six-frame': 'six-frame' };
+  const wanted = { restrict: 'restriction', remap: 'six-frame', restriction: 'restriction', 'six-frame': 'six-frame',
+    primers: 'primers', primer3: 'primers' };
   if (tool && tool[0] === 'sequences') {
     pendingAnalysis = wanted[params.get('emboss') || params.get('analysis')] || null;
     // &strains=W303,SK1 (or &strain=W303; SGD's own links say strains=W303|S288C)

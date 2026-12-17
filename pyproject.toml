@@ -11,7 +11,9 @@ license = "MIT"
 license-files = ["LICENSE"]
 dependencies = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "go-termfinder-python==0.1.3",
                 # restriction enzymes (REBASE) for Gene/Sequence Resources; pinned: its REBASE release
-                "biopython==1.89"]
+                "biopython==1.89",
+                # PCR primers (Primer3), as SGD's Primer Design; no Linux ARM wheel: the Dockerfile builds one
+                "primer3-py==2.4.0"]
 
 [project.scripts]
 gene-list = "gene_list.cli:main"

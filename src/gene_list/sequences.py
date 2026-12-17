@@ -294,6 +294,7 @@ class Sequences:
     def _gene(self, gid, kind, up, down, reverse, strain, model, cut):
         chrom, strand, start, end, feature, pieces = model
         notes = []
+        flanks = (0, 0)             # the bases up- and downstream actually included (a flank stops at a sequence end)
         if kind == 'genomic':
             # the reference: from the start codon to the stop codon (the Alliance's gene features can include
             # UTRs); another strain: its gene feature, as SGD's strain files give it (a few strain genes have
@@ -305,6 +306,7 @@ class Sequences:
                 notes.append('flank stops at the end of %s' % chrom)
             if strand == '-':
                 seq = reverse_complement(seq)
+            flanks = (s - lo2, hi2 - e) if strand != '-' else (hi2 - e, s - lo2)
             loc = (lo2, hi2)
         else:
             if not pieces and feature == 'pseudogene':
@@ -322,7 +324,8 @@ class Sequences:
         if reverse and kind != 'protein':
             seq = reverse_complement(seq)
         return {'id': gid, 'strain': strain, 'chrom': chrom, 'start': loc[0], 'end': loc[1], 'strand': strand,
-                'feature': feature, 'introns': max(0, len(pieces) - 1), 'seq': seq, 'notes': notes}
+                'feature': feature, 'introns': max(0, len(pieces) - 1), 'seq': seq, 'notes': notes,
+                'up': flanks[0], 'down': flanks[1]}
 
     def code(self, gid):
         """The genetic code of a gene's protein: the yeast mitochondrial code for a gene on the reference's
