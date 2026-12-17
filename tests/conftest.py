@@ -303,7 +303,8 @@ def write_extras(raw):
         'complex': 'EBI-1\tCPX-1\tAtg1 complex\tATG1:ATG13\tS9\t\t\tATG1|ATG13|ATG17|CHEBI:1\t1|1|1|1\tPMID:1\n'
                    'EBI-2\tCPX-2\tTubulin\tTUB1:TUB2\tS10\t\t\tTUB1|TUB2\t1|1\tPMID:1\n',
         'pathway': 'actin pathway\tenzyme\t1.1.1.1\tACT1\tPMID:2\nactin pathway\tenzyme 2\t\tTUB1\tPMID:2\n'
-                   'actin pathway\tenzyme 3\t\t\tPMID:2\n',
+                   'actin pathway\tenzyme 3\t\t\tPMID:2\n'
+                   'an enzyme-only pathway\tenzyme 4\tEC:4.4.4.4\t\t\n',
         'domain': 'YGL180W\tX\t1\tPfam\tPF1\tkinase\t1\t10\t0\tT\tdate\tIPR000719\tProtein kinase domain\t\n'
                   'YBR160W\tX\t1\tPfam\tPF1\tkinase\t1\t10\t0\tT\tdate\tIPR000719\tProtein kinase domain\t\n'
                   'YBR160W\tX\t1\tMobiDBLite\tmobidb\tdisorder\t1\t10\t0\tT\tdate\t\t\t\n',

@@ -12,7 +12,11 @@ def client(instance_extras):
 
 def test_all_pathways_and_one_pathway(client):
     all_ = client.get('/sgd/api/pathways').json()['pathways']
-    assert all_ == [{'id': 'YeastPathways:actin pathway', 'name': 'actin pathway', 'genes': 2}]
+    # a pathway whose enzymes' genes are not known is listed too
+    assert all_ == [{'id': 'YeastPathways:actin pathway', 'name': 'actin pathway', 'genes': 2},
+                    {'id': 'YeastPathways:an enzyme-only pathway', 'name': 'an enzyme-only pathway', 'genes': 0}]
+    r = client.post('/sgd/api/pathway', json={'pathway': 'an enzyme-only pathway'}).json()
+    assert r['genes'] == [] and [(s['enzyme'], s['ec']) for s in r['steps']] == [('enzyme 4', 'EC:4.4.4.4')]
     r = client.post('/sgd/api/pathway', json={'pathway': 'actin pathway'}).json()
     assert [g['symbol'] for g in r['genes']] == ['ACT1', 'TUB1']
     # a step whose enzyme's gene is not known is kept, as YeastPathways lists it

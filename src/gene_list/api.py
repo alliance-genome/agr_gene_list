@@ -580,6 +580,11 @@ def mod_routes(app, inst):
     def pathway_sets():
         with inst.db() as con:
             names = {t: plain(n) for t, n in con.execute("SELECT id, name FROM terms WHERE ontology = 'pathway'")}
+            try:                               # and the pathways without a known gene (enzymes only)
+                for (n,) in con.execute('SELECT DISTINCT pathway FROM pathway_steps'):
+                    names.setdefault('YeastPathways:' + n, plain(n))
+            except sqlite3.OperationalError:   # a build made before the steps were kept
+                pass
             members = {}
             for t, g in con.execute("SELECT term_id, gene_id FROM gene_sets WHERE kind = 'pathway'"):
                 members.setdefault(t, []).append(g)

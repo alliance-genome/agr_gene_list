@@ -2296,6 +2296,9 @@ let pathwayIndex = null;              // every pathway (name, gene count), fetch
 
 async function runListPathways() {
   drawn.pathways = true;
+  // the tool page's own "Browse all pathways" gives way to the tab's, once there is a list
+  const bannerBrowse = document.querySelector('.tool-banner .tool-region');
+  if (bannerBrowse) bannerBrowse.hidden = true;
   const box = $('#list-pathways');
   busy(box, 'Finding the pathways…');
   let r;
@@ -2316,7 +2319,8 @@ async function runListPathways() {
       + 'first. The Enrichment tab tests them for enrichment. Click a pathway for its steps.'),
     r.pathways.length ? el('div', { class: 'row' }, save) : '',
     r.pathways.length ? el('div', { class: 'scroll seq-table' }, el('table', { class: 'grid' },
-      el('thead', {}, el('tr', {}, ...['Pathway', 'List genes', 'Of', 'Which'].map((h) => el('th', {}, h)))),
+      el('thead', {}, el('tr', {}, ...['Pathway', 'List genes', 'Pathway genes', 'Which'].map((h) => el('th', {},
+        h)))),
       el('tbody', {}, ...r.pathways.map((x) => el('tr', {},
         el('td', {}, el('button', { class: 'link small', onclick: () => showPathway(x.id, detail) }, x.name)),
         el('td', { class: 'n' }, x.hits.length), el('td', { class: 'n' }, x.size),
@@ -2380,7 +2384,9 @@ async function showPathway(id, box) {
   };
   box.replaceChildren(el('section', { class: 'enrich' },
     el('h3', {}, r.name, el('span', { class: 'count' }, ` · ${r.genes.length} genes`)),
-    el('div', { class: 'row' }, use, el('a', { href: r.yeastpathways, target: 'yeastpathways', class: 'small' },
+    el('div', { class: 'row' }, r.genes.length ? use : el('span', { class: 'note' }, r.steps.length
+      ? 'No gene is known for its enzymes.' : 'SGD\'s pathway table lists no enzymes or genes for it; YeastPathways '
+      + 'has its reactions.'), el('a', { href: r.yeastpathways, target: 'yeastpathways', class: 'small' },
       'The pathway on YeastPathways (with its diagram)')),
     r.steps.length ? el('div', { class: 'scroll seq-table' }, el('table', { class: 'grid' },
       el('thead', {}, el('tr', {}, ...['Enzyme', 'EC', 'Genes'].map((h) => el('th', {}, h)))),
