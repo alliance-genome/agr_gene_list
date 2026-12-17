@@ -1599,6 +1599,7 @@ async function runSequences() {
     fail(box, e);
     return;
   }
+  if (primerMode) $('#sequences').before($('#seq-analysis'));
   box.replaceChildren(sequenceResults(res));
   $('#seq-analysis').replaceChildren();
   if (pendingAnalysis && res.sequences.length && kind !== 'protein') {
@@ -1662,6 +1663,10 @@ function sequenceResults(r) {
   const more = r.sequences.length > SEQ_PREVIEW
     ? el('p', { class: 'note' }, `The first ${SEQ_PREVIEW} are shown; Download FASTA has all ${r.sequences.length}.`)
     : '';
+  if (primerMode) {
+    return el('section', { class: 'enrich' }, ...parts, table, el('details', {},
+      el('summary', {}, `Show the sequences (FASTA)`), more, preview));
+  }
   return el('section', { class: 'enrich' }, ...parts, table, more, preview);
 }
 
@@ -1710,6 +1715,7 @@ const GENE_ANALYSES = [...ANALYSES, ['primers', 'Primers']];
 const MAX_ANALYSIS = 50000;
 const CUT_LIMITS = [[0, 'any number of times'], [1, 'once'], [2, 'at most twice'], [3, 'at most 3 times']];
 let pendingAnalysis = null;           // from a link: ?tool=sequences&genes=YFL039C&emboss=restrict (or remap)
+let primerMode = false;               // ?tool=primers: the primers above the sequences, which are folded
 
 async function runAnalysis(req, box) {
   if (req.analysis === 'primers') {
@@ -1813,11 +1819,15 @@ function primerForm(req, box) {
     else Object.assign(body, { gene: req.gene, strain: req.strain || REFERENCE() || 'S288C' });
     runPrimers(body, out);
   };
+  const about = req.gene ? 'As SGD\'s Primer Design: Primer3 with SGD\'s settings. The template is the gene\'s '
+    + 'genomic DNA with up to 1 kb on each side; the target is counted from its start codon (negative: upstream). '
+    + 'SGD\'s default target is bases 500 to 900.'
+    : 'Paste a DNA sequence below (bases only; numbers and spaces are ignored) and set the target, counted from '
+    + 'its first base. Primer3 runs with SGD\'s settings.';
   box.replaceChildren(el('section', { class: 'enrich' },
-    el('h3', {}, 'PCR primers', el('span', { class: 'count' }, ` ${gene || ''}${strain}`)),
-    el('p', { class: 'note' }, 'As SGD\'s Primer Design: Primer3 with SGD\'s settings. The template is the gene\'s '
-      + 'genomic DNA with up to 1 kb on each side; the target is counted from its start codon (negative: '
-      + 'upstream). SGD\'s default target is bases 500 to 900.'),
+    el('h3', {}, 'PCR primers', el('span', { class: 'count' }, ` ${gene || (req.gene ? '' : 'for a sequence')}`
+      + strain)),
+    el('p', { class: 'note' }, about),
     el('div', { class: 'row primer-fields' }, field('start'), field('end'), field('max_product'),
       el('label', {}, force, " Force the primers' 3' ends to the target's ends")),
     el('div', { class: 'row primer-fields' }, field('min_size'), field('opt_size'), field('max_size')),
@@ -1826,8 +1836,10 @@ function primerForm(req, box) {
     el('div', { class: 'row primer-fields' }, field('self_any'), field('self_end'), field('pair_any'),
       field('pair_end')),
     pasted, el('div', { class: 'row' }, go), out));
-  box.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  go.click();                          // the defaults at once, as SGD's links do
+  if (req.gene) {
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    go.click();                        // the defaults at once, as SGD's links do
+  }
 }
 
 async function runPrimers(body, out) {
@@ -1895,6 +1907,10 @@ const TOOLS = {
     'background, correction) and the results open below.'],
   'go-slim': ['goslim', 'GO Slim Mapper', 'Sort your genes into broad GO categories, the terms of a GO slim. ' +
     'Paste or upload your genes and click Run GO Slim Mapper; choose the slim, the aspect and its terms below.'],
+  primers: ['sequences', 'Primer Design', 'Design PCR primers with Primer3 and SGD\'s settings: for a gene, in S288C ' +
+    'or another strain (the template is its genomic DNA with up to 1 kb on each side), or for a DNA sequence you ' +
+    'paste. Enter a gene and click Design primers; the target and the primer settings come up with the results.',
+  'Design primers'],
   sequences: ['sequences', 'Gene/Sequence Resources', 'Get the genomic DNA (with flanking bases if you like), ' +
     'coding DNA or protein of your genes (in S288C or other strains), and their restriction fragments or ' +
     'six-frame translations. Paste or ' +
@@ -1913,7 +1929,9 @@ function openTool() {
   const wanted = { restrict: 'restriction', remap: 'six-frame', restriction: 'restriction', 'six-frame': 'six-frame',
     primers: 'primers', primer3: 'primers' };
   if (tool && tool[0] === 'sequences') {
-    pendingAnalysis = wanted[params.get('emboss') || params.get('analysis')] || null;
+    // ?tool=primers is Primer Design: the primers for the first gene, shown first (SGD's /primer3?name= links)
+    primerMode = params.get('tool') === 'primers';
+    pendingAnalysis = primerMode ? 'primers' : wanted[params.get('emboss') || params.get('analysis')] || null;
     // &strains=W303,SK1 (or &strain=W303; SGD's own links say strains=W303|S288C)
     const strains = (params.get('strains') || params.get('strain') || '').split(/[\s,;|]+/).filter(Boolean);
     if (strains.length) setStrains(strains);
@@ -1924,7 +1942,7 @@ function openTool() {
       chooseEnrichMethod();
     }
     for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('active', b.dataset.tab === tool[0]);
-    showToolBanner(tool);
+    showToolBanner(tool, params.get('tool'));
   }
   if (listed.length) {
     $('#genes').value = listed.join('\n');
@@ -1933,10 +1951,17 @@ function openTool() {
   return true;
 }
 
-function showToolBanner([tab, name, text, button]) {
-  // Gene/Sequence Resources also takes a chromosome region, with no gene list; and strains, chosen before running
-  const region = tab === 'sequences' ? el('details', { class: 'tool-region' },
-    el('summary', {}, 'Or a chromosome region'), regionForm()) : '';
+function showToolBanner([tab, name, text, button], key) {
+  // Gene/Sequence Resources also takes a chromosome region, with no gene list, and Primer Design a pasted sequence;
+  // and strains, chosen before running
+  let region = '';
+  if (key === 'primers') {
+    const box = el('div');
+    primerForm({ analysis: 'primers' }, box);
+    region = el('details', { class: 'tool-region' }, el('summary', {}, 'Or paste a DNA sequence'), box);
+  } else if (tab === 'sequences') {
+    region = el('details', { class: 'tool-region' }, el('summary', {}, 'Or a chromosome region'), regionForm());
+  }
   const strains = tab === 'sequences' && (cfg.strains || []).length > 1
     ? el('div', { class: 'row seq-strains tool-strains' }, ...strainPicker()) : '';
   $('#input').prepend(el('div', { class: 'tool-banner', role: 'note' },
