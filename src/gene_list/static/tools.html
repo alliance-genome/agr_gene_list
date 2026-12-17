@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gene List Explorer Tools</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400&display=swap">
+<style>
+/* Layout: one reading column; the species matrix scrolls sideways inside its own box */
+:root {
+  --bg: #fbfcfc;
+  --surface: #eef3f4;
+  --fg: #1b2528;
+  --muted: #5a6a70;
+  --line: #d3dde0;
+  --accent: #1f6f78;
+  --yes: #1f6f78;
+  --no: #b3bec2;
+  --display: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121a1c; --surface: #1b2629; --fg: #e3ebed; --muted: #9db0b5; --line: #2e3d41;
+    --accent: #6cc3cc; --yes: #6cc3cc; --no: #4b5b60; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121a1c; --surface: #1b2629; --fg: #e3ebed; --muted: #9db0b5; --line: #2e3d41;
+  --accent: #6cc3cc; --yes: #6cc3cc; --no: #4b5b60; color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font: 15px/1.6 var(--body); }
+main { max-width: 980px; margin: 0 auto; padding: 40px 20px 64px; display: grid; gap: 36px; }
+h1, h2 { font-family: var(--display); font-weight: 600; text-wrap: balance; margin: 0; }
+h1 { font-size: 2rem; line-height: 1.2; }
+h2 { font-size: 1.35rem; }
+h3 { font-size: 1rem; margin: 0; }
+p { margin: 0; max-width: 68ch; }
+section { display: grid; gap: 14px; min-width: 0; }
+.eyebrow { font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { font-size: 1.05rem; }
+.note { color: var(--muted); font-size: 0.9rem; }
+code, .mono { font-family: var(--mono); font-size: 0.85em; }
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.summary { display: grid; gap: 10px; padding: 18px 20px; background: var(--surface); border-radius: 8px; }
+.summary ul { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { padding: 8px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+thead th { background: var(--surface); font-weight: 600; white-space: nowrap; }
+.matrix td.c, .matrix th.c { text-align: center; width: 54px; }
+.yes { color: var(--yes); font-weight: 600; }
+.no { color: var(--no); }
+.go { color: var(--accent); font-size: 0.75rem; font-weight: 600; }
+.fms { color: var(--muted); font-size: 0.75rem; font-weight: 600; }
+.file { white-space: nowrap; font-family: var(--mono); font-size: 0.82rem; }
+.src { word-break: break-all; font-family: var(--mono); font-size: 0.8rem; color: var(--muted); }
+.mods { display: grid; gap: 22px; }
+.url-lists { display: grid; gap: 8px; }
+details { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+details > summary { cursor: pointer; padding: 10px 14px; font-weight: 600; }
+details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
+.src a { color: var(--accent); }
+.mod { display: grid; gap: 10px; }
+.matrix td.c { font-size: 0.8rem; }
+.matrix th.c { font-size: 0.8rem; white-space: normal; }
+.tools { display: grid; gap: 26px; }
+.tool { display: grid; gap: 8px; }
+.tool h3 { font-size: 1.05rem; }
+.tool ul { margin: 0; padding-left: 1.2em; display: grid; gap: 5px; max-width: 72ch; }
+.where { color: var(--muted); font-size: 0.85rem; }
+</style>
+<script src="static/analytics.js" async></script>
+</head>
+<body>
+<main>
+  <header style="display:grid;gap:10px">
+    <div class="eyebrow">Gene List Explorer · <a href="./">Back to Gene List Explorer</a> ·
+      <a href="data-sources">Where the data comes from</a></div>
+    <h1>What each species has, and how the tools work</h1>
+    <p class="lede">Every species page has the same core tools: annotations, enrichment, GO Term Finder, GO Slim
+      Mapper, networks and chromosome maps. Some tools need data only some species have: SPELL expression data
+      (SGD and WormBase), a genetic map (WormBase), or genome sequences with gene models (SGD so far). This page
+      says which species has what, how each tool computes its results, and which outside code and data it uses.</p>
+  </header>
+
+  <div class="summary">
+    <h3>In short</h3>
+    <ul>
+      <li><b>All nine species:</b> finding genes, the gene table, orthologs in the other species, enrichment of
+        GO, phenotype and disease terms, GO Term Finder, GO Slim Mapper, networks and the physical chromosome map.
+        </li>
+      <li><b>SGD adds</b> its own term sets (regulators, complexes, pathways, domains, chemicals, papers), SPELL
+        expression, and the sequence tools: Gene/Sequence Resources for S288C and 11 other strains, the
+        Restriction Mapper with six-frame translation, and Primer Design.</li>
+      <li><b>WormBase adds</b> anatomy enrichment that counts its high-throughput expression clusters, SPELL
+        expression and the genetic map.</li>
+      <li><b>Outside the Alliance and GO,</b> only two sources supply data: SGD's and WormBase's own files, and
+        REBASE's restriction enzymes (via Biopython). Everything else is computed here from those files.</li>
+    </ul>
+  </div>
+
+  <section>
+    <div class="eyebrow">1</div>
+    <h2>What each species has</h2>
+    <p class="note">SGD, WormBase (WB), MGI, RGD, ZFIN, FlyBase (FB), Xenbase <i>X. laevis</i> (XL) and
+      <i>X. tropicalis</i> (XT), and human (Hu). Click a tool for how it works.</p>
+    <div class="scroll">
+      <table class="matrix">
+        <thead><tr><th scope="col">Tool</th>
+          <th class="c" scope="col">SGD</th><th class="c" scope="col">WB</th><th class="c" scope="col">MGI</th>
+          <th class="c" scope="col">RGD</th><th class="c" scope="col">ZFIN</th><th class="c" scope="col">FB</th>
+          <th class="c" scope="col">XL</th><th class="c" scope="col">XT</th>
+          <th class="c" scope="col">Hu</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><a href="#input">Finding your genes (names, IDs, synonyms)</a></th>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td></tr>
+          <tr><th scope="row"><a href="#input">Start from a GO term, phenotype or disease</a></th>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td></tr>
+          <tr><th scope="row"><a href="#input">Start from an anatomy term</a></th>
+            <td class="c no">–</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c no">–</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c no">–</td></tr>
+          <tr><th scope="row"><a href="#input">Start from regulator, complex, pathway, domain, chemical or
+            paper</a></th>
+            <td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td></tr>
+          <tr><th scope="row"><a href="#table">Gene table and annotation downloads</a></th>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td></tr>
+          <tr><th scope="row"><a href="#orthologs">Orthologs of the list in another species</a></th>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td></tr>
+          <tr><th scope="row"><a href="#enrichment">Enrichment: GO, phenotype, disease</a></th>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td></tr>
+          <tr><th scope="row"><a href="#enrichment">Enrichment: anatomy (where genes are expressed)</a></th>
+            <td class="c no">–</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c no">–</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c no">–</td></tr>
+          <tr><th scope="row"><a href="#enrichment">Enrichment: regulators, complexes, pathways, domains</a></th>
+            <td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td></tr>
+          <tr><th scope="row"><a href="#gotf">GO Term Finder</a></th>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td></tr>
+          <tr><th scope="row"><a href="#goslim">GO Slim Mapper (slims)</a></th>
+            <td class="c yes">3</td><td class="c yes">2</td><td class="c yes">3</td><td class="c yes">2</td>
+            <td class="c yes">2</td><td class="c yes">3</td><td class="c yes">2</td><td class="c yes">2</td>
+            <td class="c yes">2</td></tr>
+          <tr><th scope="row"><a href="#network">Network</a></th>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td></tr>
+          <tr><th scope="row"><a href="#expression">Expression (SPELL)</a></th>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td></tr>
+          <tr><th scope="row"><a href="#chromosomes">Chromosome map: physical (Mb)</a></th>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td></tr>
+          <tr><th scope="row"><a href="#chromosomes">Chromosome map: genetic (cM)</a></th>
+            <td class="c no">–</td><td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td></tr>
+          <tr><th scope="row"><a href="#sequences">Gene/Sequence Resources</a></th>
+            <td class="c yes">✓ 12 strains</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td>
+            <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td></tr>
+          <tr><th scope="row"><a href="#restriction">Restriction Mapper, six-frame translation</a></th>
+            <td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td></tr>
+          <tr><th scope="row"><a href="#primers">Primer Design</a></th>
+            <td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Each tool can also be opened on its own, for links from a MOD's pages:
+      <span class="mono">?tool=go-term-finder</span>, <span class="mono">go-slim</span>,
+      <span class="mono">chromosome-map</span>, <span class="mono">sequences</span>,
+      <span class="mono">restriction</span> or <span class="mono">primers</span>, with
+      <span class="mono">&amp;genes=</span> to run it at once (for example
+      <a href="sgd/?tool=restriction&amp;genes=ACT1"><span class="mono">sgd/?tool=restriction&amp;genes=ACT1</span>
+      </a>).
+    </p>
+  </section>
+
+  <section>
+    <div class="eyebrow">2</div>
+    <h2>How each tool works</h2>
+    <div class="tools">
+
+      <div class="tool" id="input">
+        <h3>Finding your genes</h3>
+        <p>Each name or ID is matched against the gene file of the Alliance release: MOD IDs, symbols, systematic
+          names, synonyms, and NCBI, UniProt, Ensembl, RefSeq and PANTHER IDs. The best kind of match wins (a MOD ID,
+          then a symbol or systematic name, then other databases' IDs, then a synonym); a name that still matches more
+          than one gene is listed as ambiguous, with its candidates, instead of guessed. Matching can be case-sensitive
+          (human ATG5 versus mouse Atg5). A PANTHER family stands for its genes; on the <i>X. laevis</i> page a name
+          without <span class="mono">.L</span>/<span class="mono">.S</span> stands for both homeologs; on the WormBase
+          page an operon or TreeFam ID stands for its genes. A list can also start from a term: its genes, with the
+          term's more specific terms if asked, a GO evidence group, and annotations inferred by orthology.</p>
+        <p class="where">All species. At most 5,000 genes are analysed at once.</p>
+      </div>
+
+      <div class="tool" id="table">
+        <h3>Gene table and annotation downloads</h3>
+        <p>One row per gene, with the columns you choose: identifiers, descriptions and coordinates; GO,
+          phenotypes, disease, expression, alleles and variants; interactions, orthologs and paralogs; and
+          MOD-specific fields (SGD regulation, complexes and feature status; WormBase sequence names and SimpleMine
+          fields). Every annotation of the list genes can be downloaded by type as TSV. Nothing is computed here:
+          the values are the release's files, as loaded.</p>
+        <p class="where">All species; the MOD-specific columns for SGD and WormBase.</p>
+      </div>
+
+      <div class="tool" id="orthologs">
+        <h3>Orthologs of the list in another species</h3>
+        <p>From the Alliance's orthology file (<span class="mono">ORTHOLOGY-ALLIANCE</span>, the Alliance's ortholog
+          calls, which combine several prediction methods). <i>Best matches</i> keeps the orthologs the Alliance marks
+          as best scoring for each gene; <i>best both ways</i> also needs the gene to be the ortholog's best match back;
+          <i>all</i> keeps every ortholog. The gene-to-ortholog mapping can be downloaded.</p>
+        <p class="where">All species, to every other Alliance species.</p>
+      </div>
+
+      <div class="tool" id="enrichment">
+        <h3>Enrichment</h3>
+        <ul>
+          <li><b>Test:</b> for each term, a hypergeometric test of how many list genes it has, against the
+            genes with any annotation of that kind (the background). A gene annotated to a term also counts for
+            the term's ancestors.</li>
+          <li><b>Corrections:</b> Benjamini-Hochberg false discovery rate and Bonferroni, counted over every term
+            that has genes in the background, not only the terms the list shares (counting only those would make
+            a small list's few shared terms look significant).</li>
+          <li><b>Folding:</b> a term with exactly the same list genes as a better-ranked term is folded into
+            it.</li>
+          <li><b>WormBase Enrichment Suite filters (option):</b> test only the terms WormBase's TEA, PEA and GEA
+            would (Angeles-Albores et al. 2016): at least 33 genes (50 for phenotypes), no set of sister terms
+            sharing more than 95% of their genes, no parent whose children all stay.</li>
+        </ul>
+        <p class="where">All species: GO, phenotype and disease. Anatomy (the Alliance expression file's anatomy
+          terms) for WormBase, MGI, ZFIN, FlyBase and both Xenopus; WormBase also counts the tissues of its
+          high-throughput expression clusters, as its TEA does. SGD adds phenotypes with their qualifier, as its
+          Gene List Analysis does, plus regulators, complexes, pathways and protein domains.</p>
+      </div>
+
+      <div class="tool" id="gotf">
+        <h3>GO Term Finder</h3>
+        <p>SGD's GO Term Finder, with <a href="https://pypi.org/project/go-termfinder-python/">go-termfinder-python</a>
+          0.1.3, the Python port of the Perl GO::TermFinder that SGD, CGD and MGI run (Boyle et al.,
+          <i>Bioinformatics</i> 2004). One GO aspect at a time; the background is every gene with a GO annotation,
+          or a list you paste. Evidence codes can be left out. Corrections: Bonferroni, simulation (1,000 random
+          lists) or none, with an optional false discovery rate from 50 random lists. List genes without an
+          annotation still count in the list size, as in GO::TermFinder. The GO tree is drawn as CGD's GO Term
+          Finder draws it: the enriched terms with their ancestors up to the root, coloured by p-value, and the list
+          genes under their most specific enriched terms.</p>
+        <p class="where">All species. GO annotations come from the GO Consortium (human: the Alliance's RGD-made
+          file).</p>
+      </div>
+
+      <div class="tool" id="goslim">
+        <h3>GO Slim Mapper</h3>
+        <p>SGD's GO Slim Mapper: for each term of a GO slim, how many list genes are annotated to it or to a more
+          specific term, next to the genome's count, and which list genes no chosen term covers. The slims are the
+          GO Consortium's subsets in go-basic.obo.</p>
+        <p class="where">All species have the Alliance slim (<span class="mono">goslim_agr</span>) and the generic
+          slim; SGD, MGI and FlyBase also have their own (<span class="mono">goslim_yeast</span>,
+          <span class="mono">goslim_mouse</span>, <span class="mono">goslim_drosophila</span>).</p>
+      </div>
+
+      <div class="tool" id="network">
+        <h3>Network</h3>
+        <p>The list genes connected by the release's physical, genetic and other molecular interactions, by
+          paralogy, and by shared GO terms, phenotypes and diseases; SGD adds regulation, shared complexes,
+          pathways, domains and papers, and SGD and WormBase add SPELL co-expression. Each species starts with
+          what suits its data: interactions where it has plenty, otherwise shared GO. Outside genes that connect
+          several list genes can be added, shared terms drawn as nodes, and an enrichment term's genes picked out.
+          Drawn with Cytoscape.js.</p>
+        <p class="where">All species (no paralogs for <i>X. laevis</i>).</p>
+      </div>
+
+      <div class="tool" id="expression">
+        <h3>Expression</h3>
+        <p>The SPELL datasets in which the list genes are most co-expressed, from SPELL's multi-gene search over
+          the list's first 200 genes (Hibbs et al., <i>Bioinformatics</i> 2007), with a heatmap of up to 1,000 list
+          genes in each dataset. This is the one tool that asks another service while you use it: the MOD's SPELL,
+          which the Alliance hosts.</p>
+        <p class="where">SGD and WormBase, the species with a SPELL.</p>
+      </div>
+
+      <div class="tool" id="chromosomes">
+        <h3>Chromosome map</h3>
+        <p>The chromosomes side by side, to one scale, with each list gene marked and named. The physical map (Mb)
+          uses the coordinates in the Alliance gene file. WormBase's genetic map (cM) uses the genetic map positions
+          in WormBase SimpleMine, with their errors. Chromosomes are the sequences with at least 10 genes, in
+          natural order; their lengths are the genome's where the build has it (SGD), otherwise the extent of their
+          genes. SVG, PNG and TSV downloads.</p>
+        <p class="where">Physical map: all species. Genetic map: WormBase.</p>
+      </div>
+
+      <div class="tool" id="sequences">
+        <h3>Gene/Sequence Resources</h3>
+        <p>SGD's Gene/Sequence Resources: each gene's genomic DNA (start codon to stop codon, with introns, plus up
+          to 10,000 flanking bases), coding DNA or protein, and any stretch of a chromosome, as FASTA. The S288C
+          sequences come from the genome FASTA and gene models (GFF3) that Alliance JBrowse 2 shows; checked
+          against SGD's own ORF files, all 6,722 ORFs are identical in genomic DNA, coding DNA and protein.
+          Mitochondrial genes are translated with the yeast mitochondrial code. The other 11 strains (CEN.PK,
+          D273-10B, FL100, JK9-3d, RM11-1a, SEY6210, Sigma1278b, SK1, W303, X2180-1A, Y55) come from SGD's archive:
+          one GFF3 per strain with its own gene models and genome, so a gene can differ from S288C or be
+          missing.</p>
+        <p class="where">SGD. Other species need their genome and gene models added; the larger genomes need more
+          disk space and build time.</p>
+      </div>
+
+      <div class="tool" id="restriction">
+        <h3>Restriction Mapper and six-frame translation</h3>
+        <ul>
+          <li><b>Where the enzymes come from:</b> <a href="https://rebase.neb.com">REBASE</a>, New England
+            Biolabs' restriction enzyme database (Roberts et al., <i>Nucleic Acids Research</i> 2023), as bundled
+            with <a href="https://biopython.org">Biopython</a> 1.89. Biopython's enzyme table is generated from
+            REBASE's EMBOSS-format files, version 404 (2024): 1,088 enzymes, 623 of them commercially available.
+            Biopython is pinned, so the REBASE release changes only when we update it.</li>
+          <li><b>Which enzymes:</b> the ones SGD's Gene/Sequence Resources used with EMBOSS
+            <span class="mono">restrict</span> (<span class="mono">-enzyme all -sitelen 4</span>): commercially
+            available, with a recognition site of 4 or more bases, one per set of isoschizomers that share a site
+            and cuts (the one most suppliers sell; the others listed beside it). That leaves 258 enzymes. SGD's
+            standalone Restriction Mapper used its own list of enzymes, so its list can differ slightly.</li>
+          <li><b>How sites are found:</b> Biopython's <span class="mono">RestrictionBatch.search</span> looks for
+            each site on both strands of the sequence (linear, not circular). Each cut is reported as the base it
+            follows on the top strand; fragments are the lengths between cuts, in order and by size.</li>
+          <li><b>Ends:</b> 5′ overhang, 3′ overhang or blunt end, and the overhang's length, from REBASE's cut
+            positions. These and the six-base sites are the filters SGD's Restriction Mapper offers, as are cut
+            once and cut twice. The map draws one line per enzyme, its cuts coloured by its ends.</li>
+          <li><b>Six-frame translation:</b> the three forward and three reverse frames under the sequence, as
+            EMBOSS <span class="mono">remap</span> showed on SGD, with the cut sites marked above (standard code;
+            yeast mitochondrial code for mitochondrial DNA).</li>
+        </ul>
+        <p class="where">SGD: any gene (any strain, with flanks), any region, or a pasted sequence of up to 50,000
+          bases.</p>
+      </div>
+
+      <div class="tool" id="primers">
+        <h3>Primer Design</h3>
+        <p>SGD's Primer Design: <a href="https://primer3.org">Primer3</a> (Untergasser et al., <i>Nucleic Acids
+          Research</i> 2012) through <a href="https://pypi.org/project/primer3-py/">primer3-py</a> 2.4.0, with the
+          settings SGD's server uses (from SGD's code). The template is a gene's genomic DNA with up to 1 kb on each
+          side, or a pasted sequence; the target is counted from the start codon (SGD's default: bases 500 to 900).
+          Defaults: primers of 18-23 bases (optimum 20), Tm 57-62 °C (optimum 59), GC 30-70% (optimum 50), with
+          SGD's complementarity limits. The five best pairs are shown, each product with its primers marked. Like
+          SGD's tool, it does not check whether a primer also binds elsewhere in the genome.</p>
+        <p class="where">SGD (S288C and the 11 other strains, or a pasted sequence).</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">3</div>
+    <h2>Outside code and data</h2>
+    <p>The data is the Alliance release's and the GO Consortium's (see <a href="data-sources">Where the data comes
+      from</a>), plus SGD's and WormBase's own files. These libraries do the work the MODs' original tools did:</p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Library</th><th>Version</th><th>Used for</th></tr></thead>
+        <tbody>
+          <tr><td><a href="https://pypi.org/project/go-termfinder-python/">go-termfinder-python</a></td><td>0.1.3</td>
+            <td>GO Term Finder (port of GO::TermFinder)</td></tr>
+          <tr><td><a href="https://biopython.org">Biopython</a></td><td>1.89</td>
+            <td>Restriction enzymes and site search (REBASE 404, 2024)</td></tr>
+          <tr><td><a href="https://pypi.org/project/primer3-py/">primer3-py</a></td><td>2.4.0</td>
+            <td>Primer Design (Primer3)</td></tr>
+          <tr><td><a href="https://js.cytoscape.org">Cytoscape.js</a></td><td>3.30.2</td>
+            <td>Networks and the GO Term Finder tree</td></tr>
+          <tr><td><a href="https://www.ag-grid.com">AG Grid</a> Community</td><td>36.3.0</td>
+            <td>The gene and result tables</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Enrichment, GO slim mapping, the chromosome map, sequences and six-frame translations are
+      computed by Gene List Explorer's own code
+      (<a href="https://github.com/alliance-genome/agr_gene_list">github.com/alliance-genome/agr_gene_list</a>).</p>
+  </section>
+</main>
+</body>
+</html>

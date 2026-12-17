@@ -349,3 +349,6 @@ pre.six-frame { line-height: 1.25; max-height: 70vh; }
 .primer-table tbody tr.chosen { background: var(--surface, #eef3f4); }
 pre.primer-product { white-space: pre-wrap; word-break: break-all; }
 pre.primer-product mark { background: #fde68a; }
+.rest-map { margin: 8px 0 12px; max-height: 640px; overflow: auto; }
+.rest-map svg { display: block; }
+.end-type { font-size: 0.9em; }

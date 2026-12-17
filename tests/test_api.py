@@ -19,7 +19,8 @@ def test_config_and_pages(client):
     assert client.get('/sgd', follow_redirects=False).headers['location'] == 'sgd/'     # relative: works under a prefix
     assert '<title>Gene List Explorer</title>' in client.get('/').text
     assert 'Where the data comes from' in client.get('/data-sources').text
-    assert all('analytics.js' in client.get(u).text for u in ('/', '/sgd/', '/data-sources'))
+    assert 'how the tools work' in client.get('/tools').text
+    assert all('analytics.js' in client.get(u).text for u in ('/', '/sgd/', '/data-sources', '/tools'))
     assert 'G-H3F65KGJDR' in client.get('/static/analytics.js').text     # Alliance GA4, www only
     assert client.get('/health/sgd').json() == {'ok': True} and client.get('/health/xx').status_code == 404
     # app.js is checked again on every load, so a deploy reaches browsers at once

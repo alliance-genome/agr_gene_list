@@ -126,6 +126,8 @@ class SequenceAnalysisRequest(BaseModel):
     reverse: bool = False
     max_cuts: int = Field(0, ge=0, description='six-frame: mark only enzymes that cut at most this often (0: all)')
     strain: str = Field(sequences.REFERENCE, max_length=50, description="the gene's strain")
+    sequence: str | None = Field(None, max_length=sequences.MAX_ANALYSIS * 2,
+                                 description="or a pasted DNA sequence (as SGD's Restriction Mapper takes)")
 
 
 class PrimerRequest(BaseModel):
@@ -468,8 +470,9 @@ def mod_routes(app, inst):
 
     @app.post(p + '/api/sequence-analysis')
     def sequence_analysis(req: SequenceAnalysisRequest):
-        """Restriction fragments or a six-frame translation of a gene's DNA or a chromosome region, as SGD's
-        Gene/Sequence Resources gives them (EMBOSS restrict and remap there; REBASE's enzymes from Biopython here)."""
+        """Restriction fragments or a six-frame translation of a gene's DNA, a chromosome region or a pasted
+        sequence, as SGD's Gene/Sequence Resources and Restriction Mapper give them (EMBOSS restrict and remap and
+        scan_for_matches there; REBASE's enzymes from Biopython here)."""
         if req.analysis not in ('restriction', 'six-frame'):
             raise HTTPException(422, 'analysis must be restriction or six-frame')
         if req.kind not in ('genomic', 'coding'):
@@ -486,8 +489,11 @@ def mod_routes(app, inst):
                 s.update(symbol=inst.genes[req.gene]['symbol'], systematic=inst.genes[req.gene]['systematic'])
             elif req.chrom and req.start and req.end:
                 s = seqs.region(req.chrom, req.start, req.end, req.reverse)
+            elif req.sequence:
+                seq = sequences.clean_dna(req.sequence)
+                s = {'seq': sequences.reverse_complement(seq) if req.reverse else seq}
             else:
-                raise ValueError('give a gene or a chromosome region')
+                raise ValueError('give a gene, a chromosome region or a DNA sequence')
         except ValueError as e:
             raise HTTPException(422, str(e))
         seq = s.pop('seq')
@@ -495,8 +501,9 @@ def mod_routes(app, inst):
             raise HTTPException(422, '%s bases; at most %s can be analyzed' % (
                 format(len(seq), ','), format(sequences.MAX_ANALYSIS, ',')))
         cutting, not_cutting = sequences.restriction_sites(seq)
-        table = seqs.code(req.gene) if req.gene else 3 if s['chrom'] in sequences.MITOCHONDRIAL else 1
-        out = dict(s, analysis=req.analysis, length=len(seq), kind=req.kind if req.gene else 'region',
+        table = seqs.code(req.gene) if req.gene else 3 if s.get('chrom') in sequences.MITOCHONDRIAL else 1
+        kind = req.kind if req.gene else 'region' if req.chrom else 'pasted'
+        out = dict(s, analysis=req.analysis, length=len(seq), kind=kind,
                    reverse=req.reverse, enzymes=cutting, not_cutting=not_cutting, table=table,
                    rebase=sequences.rebase_version())
         if req.analysis == 'six-frame':
@@ -689,6 +696,11 @@ def create_app(roots):
     def data_sources():
         """Where each species' data comes from (a page to share, also outside the Alliance)."""
         return FileResponse(os.path.join(STATIC_DIR, 'data-sources.html'), headers={'Cache-Control': 'no-cache'})
+
+    @app.get('/tools', include_in_schema=False)
+    def tools():
+        """What each species has and how each tool works (static/tools.html; edit it when a tool changes)."""
+        return FileResponse(os.path.join(STATIC_DIR, 'tools.html'), headers={'Cache-Control': 'no-cache'})
 
     app.mount('/static', RevalidatedStatic(directory=STATIC_DIR), name='static')
     return app

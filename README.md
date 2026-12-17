@@ -7,7 +7,9 @@ SimpleMine, for every species of the [Alliance of Genome Resources](https://www.
 Each species has its own page. A landing page at `/` has a species pull-down like SimpleMine's, plus **Any
 species**, which looks a list up in every species at once. With one species picked, its "start from" buttons (GO
 term, phenotype, disease, anatomy, …) open that species' page with the term search ready. `/data-sources`
-lists where each species' data comes from (static/data-sources.html; edit it when a source changes).
+lists where each species' data comes from (static/data-sources.html; edit it when a source changes), and `/tools`
+what each species has and how each tool works, with the outside libraries and their versions (static/tools.html;
+edit it when a tool changes).
 
 | Page | Species | Data beyond the Alliance release |
 |---|---|---|
@@ -100,6 +102,13 @@ The development site is https://genelist.dev.yeastgenome.org.
   -sitelen 4`): the commercially available ones with sites of 4 or more bases, one per set of isoschizomers with
   the same site and cuts. They are the only data not from the Alliance or GO: REBASE, as bundled with Biopython
   (pinned in `pyproject.toml`, so the REBASE release changes only with it).
+  **Restriction Mapper** (SGD's): `?tool=restriction` maps the restriction sites of the first gene (any strain,
+  with flanks) or of a pasted sequence (in the banner; FASTA or bases, IUPAC codes allowed): a line along the
+  sequence for each enzyme with its cuts coloured by its ends (5' overhang, 3' overhang, blunt end; Biopython's
+  `is_5overhang`/`is_3overhang`/`is_blunt`), and SGD's filters, enzymes with each kind of end or a six-base site,
+  cutting once, twice, at most twice or 3 times. Fragments in order and by size, the overhang length, the enzymes
+  that do not cut, and TSVs of both. SGD's `/restrictionMapper?seqname=X&type=cut once` becomes
+  `?tool=restriction&seqname=X&type=cut once` (`seqname=` and `type=` with SGD's option names are read).
   **PCR primers** (SGD's Primer Design): Primer3 (`primer3-py`, `gene_list.primers`) with SGD's settings, in a
   gene's genomic DNA with up to 1 kb on each side (any strain) or a pasted sequence; the target is counted from the
   start codon (negative: upstream; SGD's default is 500 to 900), with SGD's limits on primer length, Tm, GC and
@@ -123,11 +132,11 @@ The development site is https://genelist.dev.yeastgenome.org.
   map (cM, SimpleMine's genetic map positions with their errors, centred on 0 cM), shown first. Chromosomes are the
   sequences with at least 10 genes, unplaced scaffolds left out, in natural order (`gene_list.chromosomes`); their
   lengths are the genome's where the build has it (SGD), else the extent of their genes. SVG, PNG and TSV downloads.
-- **Links to a tool.** `<mod>/?tool=go-term-finder`, `<mod>/?tool=go-slim`, `<mod>/?tool=sequences` or
-  `<mod>/?tool=chromosome-map` opens that tool once the list is analyzed, for a MOD's own GO Term Finder, GO Slim
-  Mapper and sequence links; adding
-  `&genes=ATG1,ATG13` (commas, spaces or semicolons) fills in the list and runs it at once. `?genes=` alone opens
-  the gene table. With sequences, `&emboss=restrict` or `&emboss=remap` (the names in SGD's links) also opens the
+- **Links to a tool.** `<mod>/?tool=go-term-finder`, `<mod>/?tool=go-slim`, `<mod>/?tool=sequences`,
+  `<mod>/?tool=primers`, `<mod>/?tool=restriction` or `<mod>/?tool=chromosome-map` opens that tool once the list
+  is analyzed, for a MOD's own GO Term Finder, GO Slim Mapper and sequence links; adding `&genes=ATG1,ATG13`
+  (commas, spaces or semicolons) fills in the list and runs it at once. `?genes=` alone opens the gene table.
+  With sequences, `&emboss=restrict` or `&emboss=remap` (the names in SGD's links) also opens the
   first gene's restriction fragments or six-frame translation, and `&strains=W303,SK1` picks the strains.
 - **Network.** Connections among the list genes:
   - protein-protein, genetic and other molecular interactions, and SGD regulation;

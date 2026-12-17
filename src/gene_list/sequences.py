@@ -76,6 +76,11 @@ def enzymes():
     return _enzymes
 
 
+def end_type(e):
+    """An enzyme's ends, as SGD's Restriction Mapper names them: 5' overhang, 3' overhang or blunt end."""
+    return 'blunt end' if e.is_blunt() else "5' overhang" if e.is_5overhang() else "3' overhang"
+
+
 def rebase_version():
     """The REBASE release Biopython's enzymes come from ("REBASE 404, Biopython 1.89")."""
     import Bio
@@ -86,9 +91,10 @@ def rebase_version():
 
 
 def restriction_sites(seq):
-    """Each enzyme's cuts in a DNA sequence (linear), as a dict: enzyme, also (isoschizomers), site, cuts (the
-    1-based bases each top-strand cut follows) and fragments (their lengths in order along the sequence); and
-    the enzymes that do not cut."""
+    """Each enzyme's cuts in a DNA sequence (linear), as a dict: enzyme, also (isoschizomers), site, type (its
+    ends: 5' overhang, 3' overhang or blunt end), overhang (bases), size (of its site), cuts (the 1-based bases each
+    top-strand cut follows) and fragments (their lengths in order along the sequence); and the enzymes that do not
+    cut (enzyme, site, type, overhang, size)."""
     from Bio.Restriction import RestrictionBatch
     from Bio.Seq import Seq
     groups = enzymes()
@@ -97,13 +103,30 @@ def restriction_sites(seq):
     for e, others in groups:
         # Biopython gives the first base after each cut; a cut at either end splits nothing
         after = sorted({p - 1 for p in found.get(e, ()) if 1 < p <= len(seq)})
+        about = {'enzyme': str(e), 'site': _sites_text(e), 'type': end_type(e), 'overhang': abs(e.ovhg),
+                 'size': e.size}
         if not after:
-            not_cutting.append(str(e))
+            not_cutting.append(about)
             continue
         bounds = [0] + after + [len(seq)]
-        cutting.append({'enzyme': str(e), 'also': others, 'site': _sites_text(e), 'cuts': after,
-                        'fragments': [b - a for a, b in zip(bounds, bounds[1:])]})
+        cutting.append(dict(about, also=others, cuts=after, fragments=[b - a for a, b in zip(bounds, bounds[1:])]))
     return cutting, not_cutting
+
+
+_DNA = re.compile('[^ACGTRYKMSWBDHVN]')
+
+
+def clean_dna(text):
+    """A pasted DNA sequence: its letters, upper case (a FASTA header line is dropped; numbers and spaces go).
+    ValueError if anything but bases (IUPAC codes allowed) is left."""
+    lines = [ln for ln in text.splitlines() if not ln.lstrip().startswith('>')]
+    seq = ''.join(c for c in ''.join(lines).upper() if c.isalpha())
+    if not seq:
+        raise ValueError('no sequence')
+    bad = sorted(set(_DNA.findall(seq)))
+    if bad:
+        raise ValueError('not DNA: %s' % ', '.join(bad))
+    return seq
 
 
 def six_frame(seq, cutting=(), table=1):

@@ -103,7 +103,8 @@ async function init() {
     'Gene List Explorer includes SGD\'s Gene List Analysis, GO Term Finder and GO Slim Mapper, ' +
     'and WormBase and Alliance SimpleMine. ';
   $('#footer').append(Object.assign(document.createElement('a'),
-    {href: '../data-sources', textContent: 'Where the data comes from'}), '.');
+    {href: '../data-sources', textContent: 'Where the data comes from'}), ' · ',
+  Object.assign(document.createElement('a'), {href: '../tools', textContent: 'How the tools work'}), '.');
   buildSourceTabs();
   buildColumnPicker();
   buildCategoryPicker();
@@ -1604,6 +1605,7 @@ async function runSequences() {
     return;
   }
   if (primerMode) $('#sequences').before($('#seq-primers'));
+  if (restrictionMode) $('#sequences').before($('#seq-analysis'));
   box.replaceChildren(sequenceResults(res));
   $('#seq-analysis').replaceChildren();
   if (pendingAnalysis && res.sequences.length && kind !== 'protein') {
@@ -1667,7 +1669,7 @@ function sequenceResults(r) {
   const more = r.sequences.length > SEQ_PREVIEW
     ? el('p', { class: 'note' }, `The first ${SEQ_PREVIEW} are shown; Download FASTA has all ${r.sequences.length}.`)
     : '';
-  if (primerMode) {
+  if (primerMode || restrictionMode) {
     return el('section', { class: 'enrich' }, ...parts, table, el('details', {},
       el('summary', {}, `Show the sequences (FASTA)`), more, preview));
   }
@@ -1718,8 +1720,20 @@ const ANALYSES = [['restriction', 'Restriction fragments'], ['six-frame', 'Six-f
 const GENE_ANALYSES = [...ANALYSES, ['primers', 'Primers']];
 const MAX_ANALYSIS = 50000;
 const CUT_LIMITS = [[0, 'any number of times'], [1, 'once'], [2, 'at most twice'], [3, 'at most 3 times']];
+// the restriction map's filters, SGD's Restriction Mapper's: the enzymes' ends (or six-base sites) and their cuts
+const END_TYPES = [['all', 'all enzymes'], ["5' overhang", '5′ overhang'], ["3' overhang", '3′ overhang'],
+  ['blunt end', 'blunt end'], ['six', 'six-base cutters']];
+const CUT_COUNTS = [['any', 'any number of times'], ['1', 'once'], ['2', 'twice'], ['-2', 'at most twice'],
+  ['-3', 'at most 3 times']];
+const END_COLORS = { "5' overhang": '#b5179e', "3' overhang": '#2b8a3e', 'blunt end': '#d9480f' };
+// SGD's links say &type= with its option names
+const SGD_TYPES = { "3'overhang": ["3' overhang", 'any'], "5'overhang": ["5' overhang", 'any'],
+  'blunt end': ['blunt end', 'any'], 'cut once': ['all', '1'], 'cut twice': ['all', '2'],
+  'six-base cutters': ['six', 'any'] };
+let restrictionFilter = { type: 'all', cuts: 'any' };   // the last filter chosen, kept for the next gene
 let pendingAnalysis = null;           // from a link: ?tool=sequences&genes=YFL039C&emboss=restrict (or remap)
 let primerMode = false;               // ?tool=primers: the primers above the sequences, which are folded
+let restrictionMode = false;          // ?tool=restriction: the restriction map above the sequences, likewise
 
 async function runAnalysis(req, box) {
   if (req.analysis === 'primers') {
@@ -1745,19 +1759,20 @@ async function runAnalysis(req, box) {
 
 function analysisResult(r, req, box) {
   const title = Object.fromEntries(ANALYSES)[r.analysis];
-  const loc = `${r.chrom}:${r.start}-${r.end}(${r.strand})`;
+  const loc = r.chrom ? `${r.chrom}:${r.start}-${r.end}(${r.strand})` : '';
   const other = r.strain && r.strain !== REFERENCE();
-  const what = r.kind === 'region' ? `${loc}${r.reverse ? ', reverse complement' : ''}`
+  const what = r.kind === 'pasted' ? `pasted sequence${r.reverse ? ', reverse complement' : ''}`
+    : r.kind === 'region' ? `${loc}${r.reverse ? ', reverse complement' : ''}`
     : `${r.systematic || r.id} ${r.symbol}${other ? ' · ' + r.strain : ''} · ${SEQ_KINDS[r.kind]}`
       + (req.up || req.down ? `, plus ${req.up} bases upstream and ${req.down} downstream` : '')
       + (r.reverse ? ', reverse complement' : '');
-  const name = r.kind === 'region' ? `${r.chrom}_${r.start}-${r.end}`
+  const name = r.kind === 'pasted' ? 'sequence' : r.kind === 'region' ? `${r.chrom}_${r.start}-${r.end}`
     : (r.systematic || r.symbol || r.id) + (other ? '_' + r.strain : '');
   const limit = el('select', {}, ...CUT_LIMITS.map(([n, label]) => el('option', { value: n }, label)));
   limit.value = r.analysis === 'six-frame' ? r.max_cuts || 0 : 0;
   const head = [el('h3', {}, title, el('span', { class: 'count' }, ` ${what}`)),
-    el('p', { class: 'note' }, other ? loc : jbrowseLink(r.chrom, r.start, r.end, loc),
-      ` · ${r.length.toLocaleString()} bp · `
+    el('p', { class: 'note' }, !loc ? '' : other ? loc : jbrowseLink(r.chrom, r.start, r.end, loc),
+      `${loc ? ' · ' : ''}${r.length.toLocaleString()} bp · `
       + `commercially available enzymes with sites of 4 or more bases, one per set of isoschizomers (${r.rebase})`
       + (r.table === 3 ? ' · yeast mitochondrial code' : ''))];
   const cutsLabel = el('label', {}, 'Enzymes that cut ', limit);
@@ -1772,31 +1787,95 @@ function analysisResult(r, req, box) {
         + 'its codon (* a stop).'),
       el('pre', { class: 'fasta six-frame' }, r.text));
   }
+  const types = el('select', { 'aria-label': 'Enzyme type' },
+    ...END_TYPES.map(([v, label]) => el('option', { value: v }, label)));
+  const counts = el('select', { 'aria-label': 'Cuts' }, ...CUT_COUNTS.map(([v, label]) => el('option', { value: v },
+    label)));
+  types.value = restrictionFilter.type;
+  counts.value = restrictionFilter.cuts;
+  const ofType = (c) => (types.value === 'all' || (types.value === 'six' ? c.size === 6 : c.type === types.value));
+  const cutsOk = (c) => {
+    const n = c.cuts.length;
+    const v = counts.value;
+    return v === 'any' || (v.startsWith('-') ? n <= -v : n === +v);
+  };
+  const map = el('div', { class: 'scroll rest-map' });
+  const summary = el('p', { class: 'note' });
   const tbody = el('tbody');
+  const notCut = el('details');
+  let shown = [];
+  const sizes = (list) => list.map((n) => n.toLocaleString()).join(', ');
   const fill = () => {
-    const max = +limit.value;
-    tbody.replaceChildren(...r.enzymes.filter((c) => !max || c.cuts.length <= max).map((c) => el('tr', {},
+    restrictionFilter = { type: types.value, cuts: counts.value };
+    shown = r.enzymes.filter((c) => ofType(c) && cutsOk(c));
+    summary.textContent = `${shown.length} of the ${r.enzymes.length} enzymes that cut. Sites: ^ marks the cut in `
+      + 'the top strand, _ in the bottom strand. Fragments are in order along the sequence, then by size.';
+    map.replaceChildren(restrictionMap(shown, r.length, box.clientWidth || 900));
+    tbody.replaceChildren(...shown.map((c) => el('tr', {},
       el('td', {}, c.enzyme, c.also.length ? el('span', { class: 'id', title: 'Isoschizomers' },
         ` (${c.also.join(', ')})`) : ''),
-      el('td', { class: 'site' }, c.site), el('td', { class: 'n' }, c.cuts.length),
-      el('td', {}, c.cuts.map((n) => n.toLocaleString()).join(', ')),
-      el('td', {}, c.fragments.map((n) => n.toLocaleString()).join(', ')))));
+      el('td', { class: 'site' }, c.site),
+      el('td', {}, el('span', { class: 'end-type', style: `color:${END_COLORS[c.type]}` }, '■'), ' ', c.type
+        + (c.overhang ? ` (${c.overhang})` : '')),
+      el('td', { class: 'n' }, c.cuts.length), el('td', {}, sizes(c.cuts)), el('td', {}, sizes(c.fragments)),
+      el('td', {}, sizes([...c.fragments].sort((x, y) => y - x))))));
+    const none = r.not_cutting.filter(ofType);
+    notCut.replaceChildren(el('summary', {}, `${none.length} enzymes${types.value === 'all' ? '' : ' of this kind'} `
+      + 'do not cut'), el('p', { class: 'note' }, none.map((c) => c.enzyme).join(', ')));
   };
-  limit.onchange = fill;
+  types.onchange = fill;
+  counts.onchange = fill;
   fill();
   const save = el('button', {}, 'Download TSV');
   save.onclick = () => saveTsv(`${cfg.key}_${name}_restriction.tsv`,
-    ['enzyme', 'isoschizomers', 'site', 'cuts', 'cut after base', 'fragments (bp)'],
-    r.enzymes.map((c) => [c.enzyme, c.also.join(' '), c.site, c.cuts.length, c.cuts.join(' '),
-      c.fragments.join(' ')]));
-  return el('section', { class: 'enrich' }, ...head, el('div', { class: 'row' }, cutsLabel, save),
-    el('p', { class: 'note' }, `${r.enzymes.length} enzymes cut. Sites: ^ marks the cut in the top strand, _ in `
-      + 'the bottom strand. Fragments are in order along the sequence.'),
+    ['enzyme', 'isoschizomers', 'site', 'ends', 'overhang (bases)', 'cuts', 'cut after base', 'fragments (bp)',
+      'fragments by size (bp)'],
+    shown.map((c) => [c.enzyme, c.also.join(' '), c.site, c.type, c.overhang, c.cuts.length, c.cuts.join(' '),
+      c.fragments.join(' '), [...c.fragments].sort((x, y) => y - x).join(' ')]));
+  const saveNone = el('button', { class: 'link small' }, 'Download the enzymes that do not cut');
+  saveNone.onclick = () => saveTsv(`${cfg.key}_${name}_not_cutting.tsv`, ['enzyme', 'site', 'ends',
+    'overhang (bases)'], r.not_cutting.filter(ofType).map((c) => [c.enzyme, c.site, c.type, c.overhang]));
+  return el('section', { class: 'enrich' }, ...head,
+    el('div', { class: 'row' }, el('label', {}, 'Show ', types), el('label', {}, 'that cut ', counts), save,
+      saveNone),
+    summary, map,
     el('div', { class: 'scroll seq-table' }, el('table', { class: 'grid' },
-      el('thead', {}, el('tr', {}, ...['Enzyme', 'Site', 'Cuts', 'Cuts after base', 'Fragments (bp)']
-        .map((h) => el('th', {}, h)))), tbody)),
-    el('details', {}, el('summary', {}, `${r.not_cutting.length} enzymes do not cut`),
-      el('p', { class: 'note' }, r.not_cutting.join(', '))));
+      el('thead', {}, el('tr', {}, ...['Enzyme', 'Site', 'Ends (overhang)', 'Cuts', 'Cuts after base',
+        'Fragments (bp)', 'By size'].map((h) => el('th', {}, h)))), tbody)),
+    notCut);
+}
+
+// The restriction map, as SGD's Restriction Mapper draws it: a line along the sequence for each enzyme, its cuts
+// marked in the colour of its ends; hover a cut for where it is
+function restrictionMap(list, length, width) {
+  const ROW = 16;
+  const LEFT = 92;
+  const right = width - 16;
+  const top = 40;
+  const x = (b) => LEFT + (b / length) * (right - LEFT);
+  const step = niceStep(length / 8);
+  const axis = [sv('line', { x1: LEFT, x2: right, y1: top - 8, y2: top - 8, stroke: '#666' })];
+  for (let b = 0; b <= length; b += step) {
+    axis.push(sv('line', { x1: x(b), x2: x(b), y1: top - 12, y2: top - 8, stroke: '#666' }),
+      sv('text', { x: x(b), y: top - 15, 'text-anchor': 'middle', 'font-size': 10, fill: '#444' },
+        b.toLocaleString()));
+  }
+  const legend = Object.entries(END_COLORS).map(([t, color], i) => sv('g', {},
+    sv('rect', { x: LEFT + i * 110, y: 2, width: 9, height: 9, fill: color }),
+    sv('text', { x: LEFT + i * 110 + 13, y: 10, 'font-size': 11, fill: '#333' }, t)));
+  const rows = list.map((c, i) => {
+    const y = top + i * ROW + ROW / 2;
+    return sv('g', {}, sv('title', {}, `${c.enzyme} ${c.site} · ${c.type} · cuts ${c.cuts.length} time`
+      + `${c.cuts.length > 1 ? 's' : ''}`),
+    sv('text', { x: LEFT - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: '#222' }, c.enzyme),
+    sv('line', { x1: LEFT, x2: right, y1: y, y2: y, stroke: '#ddd' }),
+    ...c.cuts.map((n) => sv('line', { x1: x(n), x2: x(n), y1: y - 6, y2: y + 6, stroke: END_COLORS[c.type],
+      'stroke-width': 2 }, sv('title', {}, `${c.enzyme} cuts after base ${n.toLocaleString()}`))));
+  });
+  const h = top + list.length * ROW + 8;
+  return sv('svg', { width, height: h, viewBox: `0 0 ${width} ${h}`, role: 'img',
+    'aria-label': `Restriction map of ${list.length} enzymes`, class: 'restriction-map' },
+  ...legend, ...axis, ...rows);
 }
 
 // ----- Chromosome map: where the list's genes are on the chromosomes (gene_list.chromosomes), on the physical map
@@ -2103,6 +2182,10 @@ const TOOLS = {
     'or another strain (the template is its genomic DNA with up to 1 kb on each side), or for a DNA sequence you ' +
     'paste. Enter a gene and click Design primers; the target and the primer settings come up with the results.',
   'Design primers'],
+  restriction: ['sequences', 'Restriction Mapper', 'Map the restriction sites in a gene (in S288C or another ' +
+    'strain, with flanking bases if you like) or in a DNA sequence you paste: each enzyme\'s cuts drawn along the ' +
+    'sequence, its fragments, and the enzymes that do not cut. Enter a gene and click Map restriction sites; ' +
+    'choose the kind of enzyme and how often it cuts above the map.', 'Map restriction sites'],
   sequences: ['sequences', 'Gene/Sequence Resources', 'Get the genomic DNA (with flanking bases if you like), ' +
     'coding DNA or protein of your genes (in S288C or other strains), and their restriction fragments or ' +
     'six-frame translations. Paste or ' +
@@ -2116,7 +2199,9 @@ const toolMissing = (tab) => (tab === 'goslim' && !(cfg.go_slims || []).length)
 function openTool() {
   const params = new URLSearchParams(location.search);
   const tool = TOOLS[params.get('tool')];
-  const listed = (params.get('genes') || '').split(/[\s,;]+/).filter(Boolean);
+  // SGD's tools name the gene seqname= (Restriction Mapper) or name= (Primer Design)
+  const listed = (params.get('genes') || params.get('seqname') || params.get('name') || '').split(/[\s,;]+/)
+    .filter(Boolean);
   if (!tool && !listed.length) return false;
   // SGD's links name EMBOSS programs: emboss=restrict (restriction fragments) or remap (six-frame translation)
   const wanted = { restrict: 'restriction', remap: 'six-frame', restriction: 'restriction', 'six-frame': 'six-frame',
@@ -2124,7 +2209,12 @@ function openTool() {
   if (tool && tool[0] === 'sequences') {
     // ?tool=primers is Primer Design: the primers for the first gene, shown first (SGD's /primer3?name= links)
     primerMode = params.get('tool') === 'primers';
-    pendingAnalysis = primerMode ? 'primers' : wanted[params.get('emboss') || params.get('analysis')] || null;
+    // ?tool=restriction is the Restriction Mapper (SGD's /restrictionMapper?seqname=ACT1&type=cut once links)
+    restrictionMode = params.get('tool') === 'restriction';
+    pendingAnalysis = primerMode ? 'primers' : restrictionMode ? 'restriction'
+      : wanted[params.get('emboss') || params.get('analysis')] || null;
+    const preset = SGD_TYPES[(params.get('type') || '').toLowerCase()];
+    if (preset) restrictionFilter = { type: preset[0], cuts: preset[1] };
     // &strains=W303,SK1 (or &strain=W303; SGD's own links say strains=W303|S288C)
     const strains = (params.get('strains') || params.get('strain') || '').split(/[\s,;|]+/).filter(Boolean);
     if (strains.length) setStrains(strains);
@@ -2144,6 +2234,25 @@ function openTool() {
   return true;
 }
 
+// A pasted DNA sequence's restriction map or six-frame translation (SGD's Restriction Mapper takes one too)
+function pasteForm() {
+  const pasted = el('textarea', { rows: 4, cols: 70, 'aria-label': 'DNA sequence',
+    placeholder: 'Paste a DNA sequence (bases only, or FASTA; numbers and spaces are ignored)' });
+  const reverse = el('input', { type: 'checkbox' });
+  const out = el('div');
+  const run = (analysis) => {
+    if (!pasted.value.trim()) {
+      fail(out, new Error('Paste a DNA sequence first.'));
+      return;
+    }
+    runAnalysis({ analysis, sequence: pasted.value, reverse: reverse.checked }, out);
+  };
+  return el('div', {}, pasted, el('div', { class: 'row' }, el('label', {}, reverse, ' Reverse complement'),
+    ...ANALYSES.map(([key, label]) => el('button', { onclick: () => run(key) },
+      key === 'restriction' ? 'Map restriction sites' : label))),
+  el('p', { class: 'note' }, `At most ${MAX_ANALYSIS.toLocaleString()} bases.`), out);
+}
+
 function showToolBanner([tab, name, text, button], key) {
   // Gene/Sequence Resources also takes a chromosome region, with no gene list, and Primer Design a pasted sequence;
   // and strains, chosen before running
@@ -2152,6 +2261,8 @@ function showToolBanner([tab, name, text, button], key) {
     const box = el('div');
     primerForm({ analysis: 'primers' }, box);
     region = el('details', { class: 'tool-region' }, el('summary', {}, 'Or paste a DNA sequence'), box);
+  } else if (key === 'restriction') {
+    region = el('details', { class: 'tool-region' }, el('summary', {}, 'Or paste a DNA sequence'), pasteForm());
   } else if (tab === 'sequences') {
     region = el('details', { class: 'tool-region' }, el('summary', {}, 'Or a chromosome region'), regionForm());
   }

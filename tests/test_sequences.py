@@ -106,10 +106,31 @@ def test_restriction_sites_give_cuts_and_fragments():
     assert c['EcoRI']['site'] == 'G^AATT_C' and c['EcoRI']['cuts'] == [4] and c['EcoRI']['fragments'] == [4, 26]
     assert c['AluI']['cuts'] == [13] and 'AluBI' in c['AluI']['also']        # isoschizomers are listed once
     assert c['NheI']['cuts'] == [19] and c['BmtI']['cuts'] == [23]           # neoschizomers cut elsewhere
-    assert 'BamHI' in not_cutting and 'EcoRI' not in not_cutting
-    names = [r['enzyme'] for r in cutting] + not_cutting
+    nothing = [r['enzyme'] for r in not_cutting]
+    assert 'BamHI' in nothing and 'EcoRI' not in nothing
+    names = [r['enzyme'] for r in cutting] + nothing
     assert len(names) == len(set(names)) == len(sequences.enzymes())
     assert all(len(e.site) >= 4 and e.suppl for e, _ in sequences.enzymes())   # commercial, 4+ base sites
+
+
+def test_restriction_sites_give_ends_as_sgds_restriction_mapper():
+    cutting, not_cutting = sequences.restriction_sites(SITES + 'GGTACC')     # KpnI GGTAC^C
+    c = {r['enzyme']: r for r in cutting}
+    assert (c['EcoRI']['type'], c['EcoRI']['overhang'], c['EcoRI']['size']) == ("5' overhang", 4, 6)
+    assert (c['KpnI']['type'], c['KpnI']['overhang']) == ("3' overhang", 4)
+    assert (c['AluI']['type'], c['AluI']['overhang'], c['AluI']['size']) == ('blunt end', 0, 4)
+    bam = next(r for r in not_cutting if r['enzyme'] == 'BamHI')
+    assert (bam['site'], bam['type']) == ('G^GATC_C', "5' overhang")
+
+
+def test_clean_dna_takes_pasted_sequences():
+    assert sequences.clean_dna('>my seq\n1 acgt nnRY\n61 gg\n') == 'ACGTNNRYGG'
+    for bad in ('', '>only a header\n', 'ACGU', 'MKLV PEPTIDE'):
+        try:
+            sequences.clean_dna(bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
 
 
 def test_six_frame_marks_cuts_over_the_translations():
@@ -143,6 +164,18 @@ def test_sequence_analysis_of_genes_and_regions(client):
     # a mitochondrial region reads with the yeast mitochondrial code: ATG TGA ATA TAA is M W M stop
     j = analysis(client, analysis='six-frame', chrom='chrmt', start=1, end=12).json()
     assert j['table'] == 3 and j['kind'] == 'region' and ' +1  M  W  M  *' in j['text'].splitlines()
+
+
+def test_sequence_analysis_of_a_pasted_sequence(client):
+    j = analysis(client, analysis='restriction', sequence='>x\n' + SITES.lower()).json()
+    assert (j['kind'], j['length'], j['table']) == ('pasted', 30, 1) and 'chrom' not in j
+    assert next(r for r in j['enzymes'] if r['enzyme'] == 'EcoRI')['cuts'] == [4]
+    # reverse complement: EcoRI's site (a palindrome, bases 4-9) is at 22-27, cut after its G
+    j = analysis(client, analysis='restriction', sequence=SITES, reverse=True).json()
+    assert next(r for r in j['enzymes'] if r['enzyme'] == 'EcoRI')['cuts'] == [22]
+    j = analysis(client, analysis='six-frame', sequence=SITES).json()
+    assert ' +1  M  E  F  K  A  L  A  S  K  *' in j['text'].splitlines()
+    assert analysis(client, analysis='restriction', sequence='PEPTIDE').status_code == 422
 
 
 def test_sequence_analysis_rejects_what_it_cannot_do(client, monkeypatch):
