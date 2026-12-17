@@ -241,6 +241,7 @@ function startAnalysis() {
   network = null;
   drawn.genes = drawn.enrichment = drawn.network = drawn.expression = drawn.goslim = drawn.sequences = false;
   drawn.chromosomes = false;
+  $('#seq-primers').replaceChildren();
   $('#enrichment').replaceChildren();
   $('#datasets').replaceChildren();
   $('#heatmap').replaceChildren();
@@ -1602,7 +1603,7 @@ async function runSequences() {
     fail(box, e);
     return;
   }
-  if (primerMode) $('#sequences').before($('#seq-analysis'));
+  if (primerMode) $('#sequences').before($('#seq-primers'));
   box.replaceChildren(sequenceResults(res));
   $('#seq-analysis').replaceChildren();
   if (pendingAnalysis && res.sequences.length && kind !== 'protein') {
@@ -1722,7 +1723,8 @@ let primerMode = false;               // ?tool=primers: the primers above the se
 
 async function runAnalysis(req, box) {
   if (req.analysis === 'primers') {
-    primerForm(req, box);
+    // primers have their own area, so restriction fragments or a six-frame translation don't replace them
+    primerForm(req, box.id === 'seq-analysis' ? $('#seq-primers') : box);
     return;
   }
   busy(box, 'Analyzing…');
@@ -1734,6 +1736,10 @@ async function runAnalysis(req, box) {
     return;
   }
   box.replaceChildren(analysisResult(r, req, box));
+  if (box.id === 'seq-analysis' && $('#seq-primers').childElementCount) {
+    box.prepend(el('p', {}, el('button', { class: 'link small', onclick: () => $('#seq-primers')
+      .scrollIntoView({ behavior: 'smooth', block: 'start' }) }, '↑ Back to the primers')));
+  }
   box.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -1979,11 +1985,15 @@ const PRIMER_FIELDS = [            // [key, label, default] in SGD's form order
   ['self_any', 'Max self complementarity', 8], ['self_end', "max 3' self", 3],
   ['pair_any', 'Max pair complementarity', 8], ['pair_end', "max 3' pair", 3]];
 
+let primerSettings = null;            // the last settings used, kept for the next gene or strain
+
 function primerForm(req, box) {
-  const inputs = Object.fromEntries(PRIMER_FIELDS.map(([k, , v]) => [k, el('input', { type: 'number', value: v,
+  const last = primerSettings || {};
+  const inputs = Object.fromEntries(PRIMER_FIELDS.map(([k, , v]) => [k, el('input', { type: 'number',
+    value: k in last ? last[k] : v,
     class: 'bp', 'aria-label': k })]));
   const field = (k) => el('label', {}, `${PRIMER_FIELDS.find((f) => f[0] === k)[1]} `, inputs[k]);
-  const force = el('input', { type: 'checkbox' });
+  const force = el('input', { type: 'checkbox', checked: !!last.force_ends });
   const pasted = el('textarea', { rows: 4, cols: 70, placeholder: 'Or paste a DNA sequence (bases only; the target '
     + 'is then counted from its first base)' });
   const out = el('div');
@@ -1993,6 +2003,7 @@ function primerForm(req, box) {
   go.onclick = () => {
     const body = { force_ends: force.checked };
     for (const [k] of PRIMER_FIELDS) if (inputs[k].value !== '') body[k] = +inputs[k].value;
+    primerSettings = { ...body };
     if (pasted.value.trim()) body.sequence = pasted.value;
     else Object.assign(body, { gene: req.gene, strain: req.strain || REFERENCE() || 'S288C' });
     runPrimers(body, out);
