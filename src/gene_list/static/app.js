@@ -2190,8 +2190,8 @@ const TOOLS = {
   'Design primers'],
   patmatch: ['sequences', 'Pattern Matching', 'Search every ORF, its protein, the DNA between genes or the whole ' +
     'genome (S288C or another strain) for a short DNA or peptide pattern, as SGD\'s PatMatch does: ambiguity codes, ' +
-    'classes, repeats and up to 3 mismatches. Enter a pattern and click Search; to search only some genes, ' +
-    'paste and analyze them below too.', 'Analyze the list'],
+    'classes, repeats and up to 3 mismatches. Enter a pattern and click Search. To search only some genes, use ' +
+    'Search only some genes below.', 'Use these genes'],
   restriction: ['sequences', 'Restriction Mapper', 'Map the restriction sites in a gene (in S288C or another ' +
     'strain, with flanking bases if you like) or in a DNA sequence you paste: each enzyme\'s cuts drawn along the ' +
     'sequence, its fragments, and the enzymes that do not cut. Enter a gene and click Map restriction sites; ' +
@@ -2310,6 +2310,8 @@ function patmatchForm(preset, inTab) {
     n ? n.toLocaleString() : 'no limit')));
   maxHits.value = preset.max_hits !== undefined ? preset.max_hits : 500;
   const only = el('input', { type: 'checkbox', checked: !!inTab });
+  only.onchange = () => { only.dataset.touched = '1'; };
+  let listSize = 0;
   const onlyLabel = el('label', {}, only, el('span'));
   const dnaOnly = el('span', { class: 'row-part' }, el('label', {}, 'Strand ', strand));
   const out = el('div', { class: 'pm-results' });
@@ -2322,6 +2324,8 @@ function patmatchForm(preset, inTab) {
     dnaOnly.hidden = kind.value !== 'dna';
     const n = geneIds().length;
     only.disabled = !n || !PM_GENE_SETS.has(dataset.value);
+    if (!inTab && n && n !== listSize && !only.dataset.touched) only.checked = true;
+    listSize = n;
     onlyLabel.lastChild.textContent = n ? ` Only the ${n.toLocaleString()} genes of my list`
       : ' Only the genes of my list (analyze a list first)';
   };
@@ -2583,17 +2587,19 @@ function pasteForm() {
 function showToolBanner([tab, name, text, button], key) {
   // Gene/Sequence Resources also takes a chromosome region, with no gene list, and Primer Design a pasted sequence;
   // and strains, chosen before running
+  // the other way in (a pasted sequence, a region) is a choice as plain as the gene box below
+  const other = (label, body) => el('details', { class: 'tool-region' }, el('summary', {}, label), body);
   let region = '';
   if (key === 'primers') {
     const box = el('div');
     primerForm({ analysis: 'primers' }, box);
-    region = el('details', { class: 'tool-region' }, el('summary', {}, 'Or paste a DNA sequence'), box);
+    region = other('Paste a DNA sequence instead', box);
   } else if (key === 'patmatch') {
     region = patmatchForm(patmatchPreset(new URLSearchParams(location.search)), false);
   } else if (key === 'restriction') {
-    region = el('details', { class: 'tool-region' }, el('summary', {}, 'Or paste a DNA sequence'), pasteForm());
+    region = other('Paste a DNA sequence instead', pasteForm());
   } else if (tab === 'sequences') {
-    region = el('details', { class: 'tool-region' }, el('summary', {}, 'Or a chromosome region'), regionForm());
+    region = other('Get a chromosome region instead', regionForm());
   }
   // (PatMatch has its own strain menu)
   const strains = tab === 'sequences' && key !== 'patmatch' && (cfg.strains || []).length > 1
@@ -2604,9 +2610,35 @@ function showToolBanner([tab, name, text, button], key) {
       el('a', { href: './' }, 'Open the full Gene List Explorer'), ' (annotations, enrichment of every kind of term, '
       + 'networks and expression).')));
   $('#analyze').textContent = button || `Run ${name}`;
+  toolInput(key, tab, button || `Run ${name}`);
   document.title = `${name} · ${cfg.title}`;
   const heading = document.querySelector('.agr-title');
   if (heading) heading.textContent = `${name} · ${cfg.title}`;
+}
+
+// The gene box under a tool's banner says what it is for there. PatMatch searches whole datasets, so its gene box
+// (only to search some genes) is folded away; a list analyzed there limits the search to it
+function toolInput(key, tab, button) {
+  const lead = document.querySelector('#input > .lead');
+  const grid = document.querySelector('#input > .input-grid');
+  if (!lead || !grid) return;
+  const say = (text) => {
+    lead.firstChild.textContent = text;
+    lead.classList.add('tool-lead');
+  };
+  if (key === 'patmatch') {
+    const listed = new URLSearchParams(location.search).get('genes');
+    say('Paste the genes to search and click Use these genes; then the search keeps to them. ');
+    $('#analyze').textContent = 'Use these genes';
+    const fold = el('details', { class: 'tool-genes', open: !!listed },
+      el('summary', {}, 'Search only some genes? Paste them here'));
+    grid.before(fold);
+    fold.append(lead, grid);
+  } else if (tab === 'sequences') {
+    say(`Enter one or more genes (names or IDs) and click ${button}. `);
+  } else if (tab) {
+    say(`Paste or upload your genes and click ${button}. `);
+  }
 }
 
 // A list handed over by the landing page (species picked there, or one species' genes from Any species) or by

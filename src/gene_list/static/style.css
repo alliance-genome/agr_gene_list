@@ -362,3 +362,13 @@ pre.primer-product mark { background: #fde68a; }
 pre.pm-seq mark { background: #fde68a; color: inherit; }
 pre.pm-seq mark.chosen { background: #f59e0b; }
 .pm-quick { gap: 6px; align-items: baseline; }
+/* a tool page's other way in (a pasted sequence, a region), and PatMatch's folded gene box: plain choices */
+.tool-region > summary, .tool-genes > summary { display: inline-block; cursor: pointer; font-weight: 600;
+  padding: 5px 12px; border: 1px solid var(--accent); border-radius: 6px; color: var(--accent);
+  background: var(--surface); list-style: none; }
+.tool-region > summary::-webkit-details-marker, .tool-genes > summary::-webkit-details-marker { display: none; }
+.tool-region > summary::before, .tool-genes > summary::before { content: '▸ '; }
+.tool-region[open] > summary::before, .tool-genes[open] > summary::before { content: '▾ '; }
+.tool-genes { margin: 4px 0 10px; }
+.tool-genes[open] > summary { margin-bottom: 8px; }
+.tool-lead { color: var(--text); font-weight: 600; }
