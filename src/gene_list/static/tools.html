@@ -190,6 +190,10 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
             <td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
             <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
             <td class="c no">–</td></tr>
+          <tr><th scope="row"><a href="#pathways">Pathways (YeastPathways)</a></th>
+            <td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td></tr>
           <tr><th scope="row"><a href="#variants">Variant Viewer</a></th>
             <td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
             <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
@@ -213,7 +217,8 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
       <span class="mono">?tool=go-term-finder</span>, <span class="mono">go-slim</span>,
       <span class="mono">chromosome-map</span>, <span class="mono">sequences</span>,
       <span class="mono">restriction</span>, <span class="mono">patmatch</span>,
-      <span class="mono">strain-alignment</span>, <span class="mono">variants</span> or
+      <span class="mono">strain-alignment</span>, <span class="mono">variants</span>,
+      <span class="mono">pathways</span> or
       <span class="mono">primers</span>, with
       <span class="mono">&amp;genes=</span> to run it at once (for example
       <a href="sgd/?tool=restriction&amp;genes=ACT1"><span class="mono">sgd/?tool=restriction&amp;genes=ACT1</span>
@@ -372,6 +377,17 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
         </ul>
         <p class="where">SGD: any gene (any strain, with flanks), any region, or a pasted sequence of up to 50,000
           bases.</p>
+      </div>
+
+      <div class="tool" id="pathways">
+        <h3>Pathways</h3>
+        <p>SGD's biochemical pathways, from its weekly YeastPathways table: for each pathway, its enzymes, their EC
+          numbers, the genes encoding them and the references. The Pathways tab shows the pathways the list's genes
+          are in (most list genes first), every pathway filterable by name, and a pathway's page with its genes one
+          click from analysis. Pathway enrichment is in the Enrichment tab. Diagrams, reactions and compounds stay
+          on <a href="https://pathway.yeastgenome.org">YeastPathways</a> (SRI's Pathway Tools), linked from each
+          pathway, until SGD publishes a current export of its pathway database.</p>
+        <p class="where">SGD.</p>
       </div>
 
       <div class="tool" id="variants">

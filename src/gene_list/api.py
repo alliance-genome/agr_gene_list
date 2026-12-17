@@ -1,6 +1,8 @@
 """Web app: one page and API per MOD, under /<mod>/ (for example /sgd/ and /wb/)."""
+import html
 import json
 import os
+import re
 import sqlite3
 import urllib.error
 import urllib.parse
@@ -150,6 +152,10 @@ class PatmatchSequenceRequest(BaseModel):
     dataset: str = Field(..., max_length=200, description="a dataset key, or SGD's dataset name")
     strain: str = Field(sequences.REFERENCE, max_length=50)
     name: str = Field(..., max_length=200, description="a sequence's name in the dataset (a gene's ID or name)")
+
+
+class PathwayRequest(BaseModel):
+    pathway: str = Field(..., max_length=300, description="a pathway's ID (YeastPathways:<name>) or name")
 
 
 class VariantRequest(BaseModel):
@@ -564,6 +570,87 @@ def mod_routes(app, inst):
         if g:
             out.update(symbol=g['symbol'], systematic=g['systematic'], url=inst.gene_url(info['gene']))
         return out
+
+    # ----- Pathways (SGD's YeastPathways table: gene_sets kind 'pathway', pathway_steps)
+
+    def plain(name):
+        """A YeastPathways name as plain text (its names carry HTML: &beta;, <i>, <sub>)."""
+        return html.unescape(re.sub(r'<[^>]+>', '', name))
+
+    def pathway_sets():
+        with inst.db() as con:
+            names = {t: plain(n) for t, n in con.execute("SELECT id, name FROM terms WHERE ontology = 'pathway'")}
+            members = {}
+            for t, g in con.execute("SELECT term_id, gene_id FROM gene_sets WHERE kind = 'pathway'"):
+                members.setdefault(t, []).append(g)
+        return names, members
+
+    @app.get(p + '/api/pathways')
+    def all_pathways():
+        """Every pathway with its gene count, by name (SGD: YeastPathways)."""
+        names, members = pathway_sets()
+        if not names:
+            raise HTTPException(404, 'no pathways for this MOD')
+        return {'pathways': sorted(({'id': t, 'name': n, 'genes': len(members.get(t, []))}
+                                    for t, n in names.items()), key=lambda x: x['name'].lower())}
+
+    @app.post(p + '/api/pathway')
+    def one_pathway(req: PathwayRequest):
+        """A pathway's enzymes, EC numbers, genes and references, step by step as YeastPathways lists them."""
+        names, members = pathway_sets()
+        want = plain(req.pathway).lower()
+        # its ID, its name, or (from a link) the shortest name with all the words asked for
+        pid = req.pathway if req.pathway in names else next(
+            (t for t, n in names.items() if n.lower() == want), None) or next(
+            (t for t, n in sorted(names.items(), key=lambda x: len(x[1]))
+             if all(w in n.lower() for w in want.split())), None)
+        if pid is None:
+            raise HTTPException(404, 'no pathway %s' % req.pathway)
+        name = names[pid]
+        raw = pid.split(':', 1)[1]                 # the name as the table has it
+        steps, refs = [], []
+        try:
+            with inst.db() as con:
+                rows = con.execute('SELECT enzyme, ec, gene_id, gene_name, reference FROM pathway_steps '
+                                   'WHERE pathway = ? ORDER BY rowid', (raw,)).fetchall()
+        except sqlite3.OperationalError:       # a build made before the steps were kept
+            rows = []
+        by_step = {}
+        for enzyme, ec, gid, gname, ref in rows:
+            key = (enzyme, ec)
+            if key not in by_step:
+                by_step[key] = {'enzyme': plain(enzyme), 'ec': ec, 'genes': []}
+                steps.append(by_step[key])
+            if gname and all(x.get('name') != gname for x in by_step[key]['genes']):
+                g = inst.genes.get(gid)
+                by_step[key]['genes'].append({'id': gid, 'name': gname, 'symbol': g['symbol'] if g else gname,
+                                              'systematic': g['systematic'] if g else '',
+                                              'url': inst.gene_url(gid) if g else ''})
+            for r in ref.split('|') if ref else []:
+                if r and r not in refs:
+                    refs.append(r)
+        genes = [inst.brief(g) for g in members.get(pid, []) if g in inst.genes]
+        return {'id': pid, 'name': name, 'genes': sorted(genes, key=lambda g: g['symbol'].lower()),
+                'steps': [s for s in steps if s['enzyme'] or s['ec'] or s['genes']], 'references': refs,
+                'yeastpathways': 'https://pathway.yeastgenome.org/YEAST/substring-search?type=PATHWAY&object='
+                                 + urllib.parse.quote(name)}
+
+    @app.post(p + '/api/list-pathways')
+    def list_pathways(req: GenesRequest):
+        """The pathways the list's genes are in: each with the list genes in it and its size, most hits first."""
+        names, members = pathway_sets()
+        if not names:
+            raise HTTPException(404, 'no pathways for this MOD')
+        ids = set(genes_of(req))
+        out = []
+        for t, gs in members.items():
+            hits = [g for g in gs if g in ids]
+            if hits:
+                out.append({'id': t, 'name': names.get(t, t), 'size': len(gs),
+                            'hits': sorted((inst.brief(g) for g in hits), key=lambda g: g['symbol'].lower())})
+        out.sort(key=lambda x: (-len(x['hits']), x['size'], x['name'].lower()))
+        return {'pathways': out, 'genes_in_pathways': len({g['id'] for x in out for g in x['hits']}),
+                'list_size': len(ids)}
 
     def variant_rows(con, gene_ids):
         try:

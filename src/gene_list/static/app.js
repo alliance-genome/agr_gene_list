@@ -146,12 +146,14 @@ async function init() {
   $('#run-expression').onclick = runExpression;
   $('#run-expression').hidden = !cfg.spell;
   $('.tabs [data-tab=expression]').hidden = !cfg.spell;      // only MODs with a SPELL have expression
+  $('.tabs [data-tab=pathways]').hidden = !hasPathways();     // only MODs with pathways (SGD: YeastPathways)
+  if (hasPathways()) $('#pathway-browser').replaceChildren(pathwayBrowser($('#pathway-detail')));
 }
 
 // Each tab's results are made the first time the tab is opened for a list (grids and the network need a
 // visible container to lay out).
 const drawn = { genes: false, enrichment: false, network: false, expression: false, goslim: false,
-  sequences: false, chromosomes: false };
+  sequences: false, chromosomes: false, pathways: false };
 
 function showTab(name) {
   for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('active', b.dataset.tab === name);
@@ -166,6 +168,7 @@ function showTab(name) {
     else if (network) network.resize();
   }
   if (name === 'expression' && cfg.spell && !drawn.expression) runExpression();
+  if (name === 'pathways' && !drawn.pathways) runListPathways();
 }
 
 // ----- resolving the list
@@ -242,7 +245,7 @@ function startAnalysis() {
   if (!genes.length) return;
   network = null;
   drawn.genes = drawn.enrichment = drawn.network = drawn.expression = drawn.goslim = drawn.sequences = false;
-  drawn.chromosomes = false;
+  drawn.chromosomes = drawn.pathways = false;
   $('#seq-primers').replaceChildren();
   $('#seq-alignment').replaceChildren();
   $('#seq-variants').replaceChildren();
@@ -2215,6 +2218,9 @@ const TOOLS = {
     'genome (S288C or another strain) for a short DNA or peptide pattern, as SGD\'s PatMatch does: ambiguity codes, ' +
     'classes, repeats and up to 3 mismatches. Enter a pattern and click Search. To search only some genes, use ' +
     'Search only some genes below.', 'Use these genes'],
+  pathways: ['pathways', 'Pathways', 'SGD\'s biochemical pathways (YeastPathways): browse all of them, each with '
+    + 'its enzymes, EC numbers, genes and references, or enter your genes and click Find pathways to see the '
+    + 'pathways they are in.', 'Find pathways'],
   restriction: ['sequences', 'Restriction Mapper', 'Map the restriction sites in a gene (in S288C or another ' +
     'strain, with flanking bases if you like) or in a DNA sequence you paste: each enzyme\'s cuts drawn along the ' +
     'sequence, its fragments, and the enzymes that do not cut. Enter a gene and click Map restriction sites; ' +
@@ -2236,7 +2242,8 @@ const TOOLS = {
 const toolMissing = (tab, key) => (tab === 'goslim' && !(cfg.go_slims || []).length)
   || (tab === 'chromosomes' && !(cfg.chromosome_maps || []).length)
   || (tab === 'sequences' && !(cfg.chromosomes || []).length) || (key === 'patmatch' && !cfg.patmatch)
-  || (['strain-alignment', 'variants'].includes(key) && (cfg.strains || []).length < 2);
+  || (['strain-alignment', 'variants'].includes(key) && (cfg.strains || []).length < 2)
+  || (tab === 'pathways' && !hasPathways());
 
 function openTool() {
   const params = new URLSearchParams(location.search);
@@ -2281,6 +2288,108 @@ function openTool() {
     analyze();
   }
   return true;
+}
+
+// Pathways (SGD's YeastPathways table): the pathways of the list's genes, every pathway, and a pathway's steps
+const hasPathways = () => (cfg.term_kinds || []).some((k) => k.key === 'pathway');
+let pathwayIndex = null;              // every pathway (name, gene count), fetched once
+
+async function runListPathways() {
+  drawn.pathways = true;
+  const box = $('#list-pathways');
+  busy(box, 'Finding the pathways…');
+  let r;
+  try {
+    r = await json('list-pathways', { genes: geneIds() });
+  } catch (e) {
+    fail(box, e);
+    return;
+  }
+  const detail = $('#pathway-detail');
+  const save = el('button', { class: 'link small' }, 'Download TSV');
+  save.onclick = () => saveTsv(`${cfg.key}_list_pathways.tsv`, ['pathway', 'list genes in it', 'pathway genes',
+    'list genes'], r.pathways.map((x) => [x.name, x.hits.length, x.size, x.hits.map((g) => g.symbol).join(' ')]));
+  box.replaceChildren(el('section', { class: 'enrich' },
+    el('h3', {}, 'Your genes\' pathways', el('span', { class: 'count' }, ` ${r.pathways.length} pathways, `
+      + `${r.genes_in_pathways} of the ${r.list_size} list genes in them`)),
+    el('p', { class: 'note' }, 'SGD\'s biochemical pathways (YeastPathways) with any list gene, most list genes '
+      + 'first. The Enrichment tab tests them for enrichment. Click a pathway for its steps.'),
+    r.pathways.length ? el('div', { class: 'row' }, save) : '',
+    r.pathways.length ? el('div', { class: 'scroll seq-table' }, el('table', { class: 'grid' },
+      el('thead', {}, el('tr', {}, ...['Pathway', 'List genes', 'Of', 'Which'].map((h) => el('th', {}, h)))),
+      el('tbody', {}, ...r.pathways.map((x) => el('tr', {},
+        el('td', {}, el('button', { class: 'link small', onclick: () => showPathway(x.id, detail) }, x.name)),
+        el('td', { class: 'n' }, x.hits.length), el('td', { class: 'n' }, x.size),
+        el('td', {}, ...x.hits.map((g, i) => [i ? ', ' : '', geneLink(g)]).flat())))))) : el('p', { class: 'note' },
+      'None of the list genes is in a pathway.')));
+}
+
+// All pathways, filtered as you type
+function pathwayBrowser(detail) {
+  const q = el('input', { type: 'search', placeholder: 'Filter pathways, e.g. glycolysis', 'aria-label':
+    'Filter pathways', class: 'pm-pattern' });
+  const body = el('tbody');
+  const count = el('span', { class: 'note' });
+  const draw = () => {
+    const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = (pathwayIndex || []).filter((x) => words.every((w) => x.name.toLowerCase().includes(w)));
+    count.textContent = `${shown.length} of ${(pathwayIndex || []).length} pathways`;
+    body.replaceChildren(...shown.map((x) => el('tr', {},
+      el('td', {}, el('button', { class: 'link small', onclick: () => showPathway(x.id, detail) }, x.name)),
+      el('td', { class: 'n' }, x.genes))));
+  };
+  q.oninput = draw;
+  const box = el('div', {}, el('div', { class: 'row' }, q, count),
+    el('div', { class: 'scroll seq-table' }, el('table', { class: 'grid' },
+      el('thead', {}, el('tr', {}, el('th', {}, 'Pathway'), el('th', {}, 'Genes'))), body)));
+  const load = async () => {
+    if (!pathwayIndex) {
+      try {
+        pathwayIndex = (await json('pathways')).pathways;
+      } catch (e) {
+        fail(body, e);
+        return;
+      }
+    }
+    draw();
+  };
+  load();
+  return box;
+}
+
+async function showPathway(id, box) {
+  busy(box, 'Getting the pathway…');
+  let r;
+  try {
+    r = await json('pathway', { pathway: id });
+  } catch (e) {
+    fail(box, e);
+    return;
+  }
+  const ref = (x) => (x.startsWith('PMID:') ? el('a', { href: `https://pubmed.ncbi.nlm.nih.gov/${x.slice(5)}/`,
+    target: 'ref' }, x) : x.startsWith('SGD_REF:') ? el('a', { href: `https://www.yeastgenome.org/reference/`
+    + `${x.slice(8)}`, target: 'ref' }, x) : x);
+  const ec = (x) => (x ? el('a', { href: `https://enzyme.expasy.org/EC/${x.replace(/^EC:/, '')}`, target: 'ec' },
+    x.replace(/^EC:/, '')) : '');
+  const use = el('button', {}, `Analyze these ${r.genes.length} genes`);
+  use.onclick = () => {
+    $('#genes').value = r.genes.map((g) => g.systematic || g.symbol).join('\n');
+    sourceNote = [`The genes of the pathway ${r.name} (YeastPathways).`];
+    analyze();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  box.replaceChildren(el('section', { class: 'enrich' },
+    el('h3', {}, r.name, el('span', { class: 'count' }, ` · ${r.genes.length} genes`)),
+    el('div', { class: 'row' }, use, el('a', { href: r.yeastpathways, target: 'yeastpathways', class: 'small' },
+      'The pathway on YeastPathways (with its diagram)')),
+    r.steps.length ? el('div', { class: 'scroll seq-table' }, el('table', { class: 'grid' },
+      el('thead', {}, el('tr', {}, ...['Enzyme', 'EC', 'Genes'].map((h) => el('th', {}, h)))),
+      el('tbody', {}, ...r.steps.map((s) => el('tr', {}, el('td', {}, s.enzyme || '–'), el('td', {}, ec(s.ec)),
+        el('td', {}, ...s.genes.map((g, i) => [i ? ', ' : '', g.url ? el('a', { href: g.url, target: 'gene' },
+          g.symbol) : g.name]).flat())))))) : '',
+    r.references.length ? el('p', { class: 'note' }, 'References: ', ...r.references.map((x, i) => [i ? ', ' : '',
+      ref(x)]).flat()) : ''));
+  box.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // Variant Viewer, as SGD's: for a list, each gene's DNA and protein similarity to S288C in every strain (a heatmap,
@@ -3063,6 +3172,12 @@ function showToolBanner([tab, name, text, button], key) {
     const box = el('div');
     primerForm({ analysis: 'primers' }, box);
     region = other('Paste a DNA sequence instead', box);
+  } else if (key === 'pathways') {
+    // browse without a list; &pathway= opens one (a YeastPathways name)
+    const detail = el('div');
+    region = el('div', {}, other('Browse all pathways', pathwayBrowser(detail)), detail);
+    const named = new URLSearchParams(location.search).get('pathway');
+    if (named) setTimeout(() => showPathway(named, detail), 0);
   } else if (key === 'patmatch') {
     region = patmatchForm(patmatchPreset(new URLSearchParams(location.search)), false);
   } else if (key === 'restriction') {

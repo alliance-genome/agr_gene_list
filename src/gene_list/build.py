@@ -42,6 +42,7 @@ CREATE TABLE complementation (gene_id TEXT, human_gene TEXT, hgnc TEXT, directio
 CREATE TABLE protein_properties (gene_id TEXT PRIMARY KEY, properties TEXT);
 CREATE TABLE genome (chrom TEXT PRIMARY KEY, seq TEXT);
 CREATE TABLE features (chrom TEXT, start INTEGER, end INTEGER, type TEXT, name TEXT);
+CREATE TABLE pathway_steps (pathway TEXT, enzyme TEXT, ec TEXT, gene_id TEXT, gene_name TEXT, reference TEXT);
 CREATE TABLE gene_models (gene_id TEXT PRIMARY KEY, chrom TEXT, strand TEXT, start INTEGER, end INTEGER,
                           feature TEXT, cds TEXT);
 CREATE TABLE strain_contigs (strain TEXT, contig TEXT, length INTEGER, seq TEXT, PRIMARY KEY (strain, contig));
@@ -281,6 +282,8 @@ def load_extras(con, extras_dir, log=print):
             con.executemany('INSERT OR IGNORE INTO terms VALUES (?, ?, ?, ?)',
                             {(t, name, kind, '') for t, name, _ in rows})
             load('gene_sets', 3, ((kind, t, g) for t, _, g in rows), kind)
+    if 'pathway' in have:
+        load('pathway_steps', 6, extras.read_pathway_steps(have['pathway'], gene), 'pathway steps')
     if 'regulation' in have:
         rows = load('regulation', 9, extras.read_regulation(have['regulation'], gene), 'regulation')
         # each regulator's targets are a gene set, named after the regulator

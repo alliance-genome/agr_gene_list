@@ -186,6 +186,16 @@ def read_pathways(path, gene):
             yield 'YeastPathways:' + name, name, g
 
 
+def read_pathway_steps(path, gene):
+    """SGD's YeastPathways table, row by row: (pathway, enzyme, EC number, gene id or '', gene name, reference),
+    for the Pathways tab's pathway pages."""
+    for c in _rows(path):
+        name = _cell(c, 0)
+        if name:
+            g = _cell(c, 3)
+            yield name, _cell(c, 1), _cell(c, 2), (gene(g, g) or '') if g else '', g, _cell(c, 4)
+
+
 def read_domains(path, gene):
     """Gene sets: (InterPro ID, InterPro name, gene id), from InterProScan matches with an InterPro entry."""
     seen = set()

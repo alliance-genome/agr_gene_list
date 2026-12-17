@@ -170,12 +170,19 @@ The development site is https://genelist.dev.yeastgenome.org.
   lengths are the genome's where the build has it (SGD), else the extent of their genes. SVG, PNG and TSV downloads.
 - **Links to a tool.** `<mod>/?tool=go-term-finder`, `<mod>/?tool=go-slim`, `<mod>/?tool=sequences`,
   `<mod>/?tool=primers`, `<mod>/?tool=restriction`, `<mod>/?tool=patmatch`,
-  `<mod>/?tool=strain-alignment`, `<mod>/?tool=variants` or `<mod>/?tool=chromosome-map`
+  `<mod>/?tool=strain-alignment`, `<mod>/?tool=variants`, `<mod>/?tool=pathways` or `<mod>/?tool=chromosome-map`
   opens that tool once the list is analyzed, for a MOD's own GO Term Finder, GO Slim Mapper and sequence links;
   adding `&genes=ATG1,ATG13` (commas, spaces or semicolons) fills in the list and runs it at once. `?genes=` alone
   opens the gene table.
   With sequences, `&emboss=restrict` or `&emboss=remap` (the names in SGD's links) also opens the
   first gene's restriction fragments or six-frame translation, and `&strains=W303,SK1` picks the strains.
+- **Pathways** (SGD: YeastPathways). A tab with the list genes' pathways (each with the list genes in it and its
+  size), every pathway filterable by name, and a pathway's page: its enzymes, EC numbers (ExPASy links), genes and
+  references, its genes one click from analysis, and a link to it on YeastPathways (pathway.yeastgenome.org,
+  SRI's Pathway Tools) for its diagram. From SGD's weekly `biochemical_pathways.tab` (`pathway_steps`, besides the
+  gene sets enrichment uses); names are shown as plain text (YeastPathways' carry HTML). `?tool=pathways`, with
+  `&pathway=<name or words>` to open one. Reactions, compounds and diagrams need a current YeastCyc export from
+  SGD (its archive's is from 2014).
 - **Network.** Connections among the list genes:
   - protein-protein, genetic and other molecular interactions, and SGD regulation;
   - SPELL co-expression, co-cited papers and paralogs;
