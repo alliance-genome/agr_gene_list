@@ -109,6 +109,15 @@ The development site is https://genelist.dev.yeastgenome.org.
   cutting once, twice, at most twice or 3 times. Fragments in order and by size, the overhang length, the enzymes
   that do not cut, and TSVs of both. SGD's `/restrictionMapper?seqname=X&type=cut once` becomes
   `?tool=restriction&seqname=X&type=cut once` (`seqname=` and `type=` with SGD's option names are read).
+  **Strain Alignment** (SGD's, `gene_list.alignment`): a gene's protein and coding DNA aligned across S288C and the
+  other strains that have it, with Clustal Omega 1.2.4 (Debian's `clustalo` in the image; SGD aligned with the same
+  version). The proteins are aligned on request (most genes in well under a second, MDN1/REA1 in about 8 s; the
+  last 200 kept); the coding DNA is laid onto the protein alignment codon by codon, so its gaps fall between codons
+  (SGD aligned the DNA on its own). Each column is coloured as on SGD (the share of its residues that are the most
+  common one, gaps left out: 100%, 90-99%, 75-89%, less), residues that differ from S288C are marked, and Clustal
+  Omega's guide tree of the strains is drawn. Per strain: length, identity to S288C, differences. Downloads: the
+  alignment and the sequences (FASTA) and the tree (Newick). `?tool=strain-alignment` takes SGD's
+  `/strainAlignment?locus=ACT1&type=dna` parameters; each gene row of the Sequences tab has "Align strains".
   **Pattern Matching** (SGD's PatMatch, `gene_list.patmatch`): a short DNA or peptide pattern, in PatMatch's
   syntax (IUPAC codes, J/O/B/Z, `[ ]`, `[^ ]`, `( )`, `{m,n}`, `<` `>`), searched in a whole dataset: ORF coding
   DNA, ORF genomic DNA (with 1 kb up- and downstream, or none), the DNA between features, the chromosomes, ORF
@@ -147,7 +156,8 @@ The development site is https://genelist.dev.yeastgenome.org.
   sequences with at least 10 genes, unplaced scaffolds left out, in natural order (`gene_list.chromosomes`); their
   lengths are the genome's where the build has it (SGD), else the extent of their genes. SVG, PNG and TSV downloads.
 - **Links to a tool.** `<mod>/?tool=go-term-finder`, `<mod>/?tool=go-slim`, `<mod>/?tool=sequences`,
-  `<mod>/?tool=primers`, `<mod>/?tool=restriction`, `<mod>/?tool=patmatch` or `<mod>/?tool=chromosome-map`
+  `<mod>/?tool=primers`, `<mod>/?tool=restriction`, `<mod>/?tool=patmatch`,
+  `<mod>/?tool=strain-alignment` or `<mod>/?tool=chromosome-map`
   opens that tool once the list is analyzed, for a MOD's own GO Term Finder, GO Slim Mapper and sequence links;
   adding `&genes=ATG1,ATG13` (commas, spaces or semicolons) fills in the list and runs it at once. `?genes=` alone
   opens the gene table.

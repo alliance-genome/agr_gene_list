@@ -13,6 +13,9 @@ RUN pip wheel --no-cache-dir --wheel-dir /wheels .
 
 FROM python:3.13-slim
 
+# Clustal Omega, for strain alignments (gene_list.alignment): Debian's 1.2.4, the version SGD aligned with
+RUN apt-get update && apt-get install -y --no-install-recommends clustalo && rm -rf /var/lib/apt/lists/*
+
 ARG AG_GRID_VERSION=36.3.0
 ARG AG_GRID_SHA256=5fc8736cc0726dcd2e2901681180462fe4d1a519b31a2b4ab7268a97a52a3532
 

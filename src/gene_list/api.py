@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import config
-from . import chromosomes, goterms, patmatch, primers, sequences
+from . import alignment, chromosomes, goterms, patmatch, primers, sequences
 from .analysis import GO_EVIDENCE, MAX_LIST, SPLIT, Instance
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), 'static')
@@ -149,6 +149,11 @@ class PatmatchSequenceRequest(BaseModel):
     dataset: str = Field(..., max_length=200, description="a dataset key, or SGD's dataset name")
     strain: str = Field(sequences.REFERENCE, max_length=50)
     name: str = Field(..., max_length=200, description="a sequence's name in the dataset (a gene's ID or name)")
+
+
+class StrainAlignmentRequest(BaseModel):
+    gene: str = Field(..., max_length=200, description="a gene's ID")
+    strains: list[str] | None = Field(None, max_length=50, description='the strains to align (default: all)')
 
 
 class PrimerRequest(BaseModel):
@@ -553,6 +558,43 @@ def mod_routes(app, inst):
         g = inst.genes.get(info.get('gene'))
         if g:
             out.update(symbol=g['symbol'], systematic=g['systematic'], url=inst.gene_url(info['gene']))
+        return out
+
+    @app.post(p + '/api/strain-alignment')
+    def strain_alignment(req: StrainAlignmentRequest):
+        """A gene's protein and coding DNA aligned across strains, as SGD's Strain Alignment shows them
+        (gene_list.alignment: Clustal Omega for the proteins, the DNA laid onto them codon by codon)."""
+        if len(inst.strains) < 2:
+            raise HTTPException(404, 'no other strains for this MOD')
+        if req.gene not in inst.genes:
+            raise HTTPException(422, 'unknown gene %s' % req.gene)
+        wanted = [s for s in inst.strains if req.strains is None or s in req.strains]
+        if sequences.REFERENCE not in wanted:
+            wanted.insert(0, sequences.REFERENCE)
+        seqs, rows, missing = inst.sequences, [], []
+        for s in wanted:
+            cds, protein = seqs.gene(req.gene, 'coding', strain=s), seqs.gene(req.gene, 'protein', strain=s)
+            if cds and protein and cds['seq']:
+                rows.append((s, cds['seq'], protein['seq']))
+            else:
+                missing.append(s)
+        g = inst.genes[req.gene]
+        if not rows or rows[0][0] != sequences.REFERENCE:
+            raise HTTPException(422, '%s has no coding sequence in %s' % (g['symbol'], sequences.REFERENCE))
+        if len(rows) < 2:
+            raise HTTPException(422, '%s is not in the gene models of any other strain%s' % (
+                g['symbol'], ' chosen' if req.strains is not None else ''))
+        try:
+            a = alignment.align(rows)
+        except ValueError as e:
+            raise HTTPException(503, str(e))
+        out = {'gene': req.gene, 'symbol': g['symbol'], 'systematic': g['systematic'],
+               'url': inst.gene_url(req.gene), 'missing': missing, 'tree': alignment.parse_newick(a['tree']),
+               'newick': a['tree'], 'clustalo': alignment.version()}
+        for kind in ('protein', 'dna'):
+            out[kind] = {'rows': [{'strain': s, 'aligned': seq, **c} for (s, seq), c in
+                                  zip(a[kind], alignment.compare(a[kind]))],
+                         'levels': ''.join(lev[0] for lev in alignment.column_levels([r[1] for r in a[kind]]))}
         return out
 
     @app.post(p + '/api/sequence-region')

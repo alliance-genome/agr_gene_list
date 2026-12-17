@@ -98,7 +98,8 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
         </li>
       <li><b>SGD adds</b> its own term sets (regulators, complexes, pathways, domains, chemicals, papers), SPELL
         expression, and the sequence tools: Gene/Sequence Resources for S288C and 11 other strains, the
-        Restriction Mapper with six-frame translation, Pattern Matching and Primer Design.</li>
+        Restriction Mapper with six-frame translation, Pattern Matching, Strain Alignment and Primer
+        Design.</li>
       <li><b>WormBase adds</b> anatomy enrichment that counts its high-throughput expression clusters, SPELL
         expression and the genetic map.</li>
       <li><b>Outside the Alliance and GO,</b> only two sources supply data: SGD's and WormBase's own files, and
@@ -189,6 +190,10 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
             <td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
             <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
             <td class="c no">–</td></tr>
+          <tr><th scope="row"><a href="#strain-alignment">Strain Alignment</a></th>
+            <td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td></tr>
           <tr><th scope="row"><a href="#patmatch">Pattern Matching (PatMatch)</a></th>
             <td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
             <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
@@ -203,8 +208,8 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
     <p class="note">Each tool can also be opened on its own, for links from a MOD's pages:
       <span class="mono">?tool=go-term-finder</span>, <span class="mono">go-slim</span>,
       <span class="mono">chromosome-map</span>, <span class="mono">sequences</span>,
-      <span class="mono">restriction</span>, <span class="mono">patmatch</span> or <span class="mono">primers</span>,
-      with
+      <span class="mono">restriction</span>, <span class="mono">patmatch</span>,
+      <span class="mono">strain-alignment</span> or <span class="mono">primers</span>, with
       <span class="mono">&amp;genes=</span> to run it at once (for example
       <a href="sgd/?tool=restriction&amp;genes=ACT1"><span class="mono">sgd/?tool=restriction&amp;genes=ACT1</span>
       </a>).
@@ -364,6 +369,29 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
           bases.</p>
       </div>
 
+      <div class="tool" id="strain-alignment">
+        <h3>Strain Alignment</h3>
+        <ul>
+          <li><b>What it does:</b> SGD's Strain Alignment. A gene's protein and coding DNA are aligned across S288C
+            and the other 11 strains that have it, with each column coloured by how identical it is, the residues
+            that differ from S288C marked, and a tree of the strains. Each strain's length, identity to S288C and
+            number of differences are listed.</li>
+          <li><b>How it aligns:</b> the proteins with <a href="http://www.clustal.org/omega/">Clustal Omega</a>
+            1.2.4 (Sievers et al., <i>Molecular Systems Biology</i> 2011), the same version SGD used, when a gene is
+            asked for. The coding DNA is then laid onto the protein alignment codon by codon, so its gaps always
+            fall between codons. SGD aligned the DNA on its own, so its DNA alignments can place gaps
+            differently.</li>
+          <li><b>Colours:</b> as on SGD, a column's colour is the share of its residues that are the most common
+            one, gaps left out: 100%, 90–99%, 75–89%, or less.</li>
+          <li><b>The tree:</b> Clustal Omega's guide tree of the strains, drawn with its distances. It shows which
+            strains' sequences are most alike; it is not a full phylogenetic analysis.</li>
+          <li><b>The sequences:</b> each strain's own gene model from SGD's strain files, so a strain's gene can
+            start or end elsewhere than S288C's (most strains' ACT1 has no intron and starts 15 residues later),
+            or be missing.</li>
+        </ul>
+        <p class="where">SGD (S288C and the 11 other strains).</p>
+      </div>
+
       <div class="tool" id="patmatch">
         <h3>Pattern Matching (PatMatch)</h3>
         <ul>
@@ -424,6 +452,8 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
             <td>Restriction enzymes and site search (REBASE 404, 2024)</td></tr>
           <tr><td><a href="https://pypi.org/project/primer3-py/">primer3-py</a></td><td>2.4.0</td>
             <td>Primer Design (Primer3)</td></tr>
+          <tr><td><a href="http://www.clustal.org/omega/">Clustal Omega</a></td><td>1.2.4</td>
+            <td>Strain Alignment (the proteins)</td></tr>
           <tr><td><a href="https://pypi.org/project/regex/">regex</a></td><td>2026.12.10</td>
             <td>Pattern Matching (patterns with mismatches)</td></tr>
           <tr><td><a href="https://js.cytoscape.org">Cytoscape.js</a></td><td>3.30.2</td>

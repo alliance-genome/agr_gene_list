@@ -372,3 +372,30 @@ pre.pm-seq mark.chosen { background: #f59e0b; }
 .tool-genes { margin: 4px 0 10px; }
 .tool-genes[open] > summary { margin-bottom: 8px; }
 .tool-lead { color: var(--text); font-weight: 600; }
+/* strain alignment: SGD's column colours, softened; residues unlike the reference in red */
+pre.strain-alignment { max-height: none; line-height: 1.35; }
+.al-i { background: #fdf3b0; }
+.al-h { background: #f9d4dc; }
+.al-m { background: #d4efd0; }
+.al-l { background: #e6e6e6; }
+.al-diff { color: #c0262d; font-weight: 700; }
+.align-top { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; margin: 8px 0; }
+.strain-tree .tree-line { stroke: var(--text); stroke-width: 1.2; }
+.strain-tree text { fill: var(--text); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .al-i { background: #5c5320; }
+  :root:not([data-theme="light"]) .al-h { background: #5c2f3a; }
+  :root:not([data-theme="light"]) .al-m { background: #2d4d2b; }
+  :root:not([data-theme="light"]) .al-l { background: #3a3a3a; }
+  :root:not([data-theme="light"]) .al-diff { color: #ff8a8f; }
+}
+:root[data-theme="dark"] .al-i { background: #5c5320; }
+:root[data-theme="dark"] .al-h { background: #5c2f3a; }
+:root[data-theme="dark"] .al-m { background: #2d4d2b; }
+:root[data-theme="dark"] .al-l { background: #3a3a3a; }
+:root[data-theme="dark"] .al-diff { color: #ff8a8f; }
+.align-legend { gap: 6px; align-items: center; }
+.align-legend .al-key { display: inline-block; white-space: nowrap; padding: 1px 8px; border-radius: 3px;
+  font-size: .85rem; }
+.strain-tree-box { margin: 0; }
+.strain-tree-box figcaption { margin-top: 2px; }

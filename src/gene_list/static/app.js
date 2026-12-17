@@ -244,6 +244,7 @@ function startAnalysis() {
   drawn.genes = drawn.enrichment = drawn.network = drawn.expression = drawn.goslim = drawn.sequences = false;
   drawn.chromosomes = false;
   $('#seq-primers').replaceChildren();
+  $('#seq-alignment').replaceChildren();
   $('#enrichment').replaceChildren();
   $('#datasets').replaceChildren();
   $('#heatmap').replaceChildren();
@@ -1611,10 +1612,11 @@ async function runSequences() {
   }
   if (primerMode) $('#sequences').before($('#seq-primers'));
   if (restrictionMode) $('#sequences').before($('#seq-analysis'));
+  if (alignMode) $('#sequences').before($('#seq-alignment'));
   for (const f of pmSyncs) f();
   box.replaceChildren(sequenceResults(res));
   $('#seq-analysis').replaceChildren();
-  if (pendingAnalysis && res.sequences.length && kind !== 'protein') {
+  if (pendingAnalysis && res.sequences.length && (kind !== 'protein' || pendingAnalysis === 'alignment')) {
     const s = res.sequences[0];
     runAnalysis({ analysis: pendingAnalysis, gene: s.id, kind, up: res.up, down: res.down, reverse: res.reverse,
       strain: s.strain }, $('#seq-analysis'));
@@ -1663,7 +1665,7 @@ function sequenceResults(r) {
     el('td', { class: 'n' }, `${s.seq.length.toLocaleString()} ${unit}`),
     el('td', {}, s.feature.replace(/_/g, ' ') + (s.introns ? `, ${s.introns} intron${s.introns > 1 ? 's' : ''}` : '')
       + (s.notes.length ? `; ${s.notes.join('; ')}` : '')),
-    ...(dna ? [el('td', {}, ...GENE_ANALYSES.map(([key, label], i) => [i ? ' · ' : '',
+    ...(dna ? [el('td', {}, ...geneAnalyses().map(([key, label], i) => [i ? ' · ' : '',
       el('button', { class: 'link small', onclick: () => analyze(s, key) }, label)]).flat())] : [])));
   const heads = ['Gene', ...(several ? ['Strain'] : []), 'Location (JBrowse)', 'Length', 'Feature',
     ...(dna ? ['Analyze'] : [])];
@@ -1675,7 +1677,7 @@ function sequenceResults(r) {
   const more = r.sequences.length > SEQ_PREVIEW
     ? el('p', { class: 'note' }, `The first ${SEQ_PREVIEW} are shown; Download FASTA has all ${r.sequences.length}.`)
     : '';
-  if (primerMode || restrictionMode) {
+  if (primerMode || restrictionMode || alignMode) {
     return el('section', { class: 'enrich' }, ...parts, table, el('details', {},
       el('summary', {}, `Show the sequences (FASTA)`), more, preview));
   }
@@ -1724,6 +1726,9 @@ function regionForm() {
 const ANALYSES = [['restriction', 'Restriction fragments'], ['six-frame', 'Six-frame translation']];
 // a gene also gets PCR primers (SGD's Primer Design, gene_list.primers); a region does not
 const GENE_ANALYSES = [...ANALYSES, ['primers', 'Primers']];
+// and, with other strains, its strain alignment (gene_list.alignment)
+const geneAnalyses = () => ((cfg.strains || []).length > 1 ? [...GENE_ANALYSES, ['alignment', 'Align strains']]
+  : GENE_ANALYSES);
 const MAX_ANALYSIS = 50000;
 const CUT_LIMITS = [[0, 'any number of times'], [1, 'once'], [2, 'at most twice'], [3, 'at most 3 times']];
 // the restriction map's filters, SGD's Restriction Mapper's: the enzymes' ends (or six-base sites) and their cuts
@@ -1740,8 +1745,13 @@ let restrictionFilter = { type: 'all', cuts: 'any' };   // the last filter chose
 let pendingAnalysis = null;           // from a link: ?tool=sequences&genes=YFL039C&emboss=restrict (or remap)
 let primerMode = false;               // ?tool=primers: the primers above the sequences, which are folded
 let restrictionMode = false;          // ?tool=restriction: the restriction map above the sequences, likewise
+let alignMode = false;                // ?tool=strain-alignment: the strain alignment above the sequences, likewise
 
 async function runAnalysis(req, box) {
+  if (req.analysis === 'alignment') {
+    runAlignment(req.gene, $('#seq-alignment'));
+    return;
+  }
   if (req.analysis === 'primers') {
     // primers have their own area, so restriction fragments or a six-frame translation don't replace them
     primerForm(req, box.id === 'seq-analysis' ? $('#seq-primers') : box);
@@ -2196,6 +2206,10 @@ const TOOLS = {
     'strain, with flanking bases if you like) or in a DNA sequence you paste: each enzyme\'s cuts drawn along the ' +
     'sequence, its fragments, and the enzymes that do not cut. Enter a gene and click Map restriction sites; ' +
     'choose the kind of enzyme and how often it cuts above the map.', 'Map restriction sites'],
+  'strain-alignment': ['sequences', 'Strain Alignment', 'See a gene\'s protein and coding DNA aligned across ' +
+    'S288C and SGD\'s 11 other strains, as SGD\'s Strain Alignment shows them: a tree of the strains, each column ' +
+    'coloured by how identical it is, and the residues that differ from S288C. Enter a gene and click Align strains.',
+  'Align strains'],
   sequences: ['sequences', 'Gene/Sequence Resources', 'Get the genomic DNA (with flanking bases if you like), ' +
     'coding DNA or protein of your genes (in S288C or other strains), and their restriction fragments or ' +
     'six-frame translations. Paste or ' +
@@ -2204,14 +2218,16 @@ const TOOLS = {
 // a tool a species does not have (no GO slims, no genome sequence here) opens the page as usual
 const toolMissing = (tab, key) => (tab === 'goslim' && !(cfg.go_slims || []).length)
   || (tab === 'chromosomes' && !(cfg.chromosome_maps || []).length)
-  || (tab === 'sequences' && !(cfg.chromosomes || []).length) || (key === 'patmatch' && !cfg.patmatch);
+  || (tab === 'sequences' && !(cfg.chromosomes || []).length) || (key === 'patmatch' && !cfg.patmatch)
+  || (key === 'strain-alignment' && (cfg.strains || []).length < 2);
 
 function openTool() {
   const params = new URLSearchParams(location.search);
   const tool = TOOLS[params.get('tool')];
   // SGD's tools name the gene seqname= (Restriction Mapper) or name= (Primer Design)
+  // (and SGD's Strain Alignment locus=)
   const listed = (params.get('genes') || (params.get('tool') === 'patmatch' ? '' : params.get('seqname')
-    || params.get('name')) || '').split(/[\s,;]+/)
+    || params.get('name') || params.get('locus')) || '').split(/[\s,;]+/)
     .filter(Boolean);
   if (!tool && !listed.length) return false;
   // SGD's links name EMBOSS programs: emboss=restrict (restriction fragments) or remap (six-frame translation)
@@ -2222,7 +2238,10 @@ function openTool() {
     primerMode = params.get('tool') === 'primers';
     // ?tool=restriction is the Restriction Mapper (SGD's /restrictionMapper?seqname=ACT1&type=cut once links)
     restrictionMode = params.get('tool') === 'restriction';
-    pendingAnalysis = primerMode ? 'primers' : restrictionMode ? 'restriction'
+    // ?tool=strain-alignment is Strain Alignment (SGD's /strainAlignment?locus=ACT1&type=dna links)
+    alignMode = params.get('tool') === 'strain-alignment';
+    if (alignMode && ['dna', 'protein'].includes(params.get('type'))) alignView = params.get('type');
+    pendingAnalysis = primerMode ? 'primers' : restrictionMode ? 'restriction' : alignMode ? 'alignment'
       : wanted[params.get('emboss') || params.get('analysis')] || null;
     const preset = SGD_TYPES[(params.get('type') || '').toLowerCase()];
     if (preset) restrictionFilter = { type: preset[0], cuts: preset[1] };
@@ -2243,6 +2262,152 @@ function openTool() {
     analyze();
   }
   return true;
+}
+
+// Strain Alignment, as SGD's: a gene's protein or coding DNA aligned across the strains, each column coloured by how
+// identical it is (SGD's colours), residues that differ from the reference marked, and a tree of the strains
+let alignView = 'protein';            // protein or dna (SGD's type=)
+const ALIGN_LEVELS = { i: '100% identical', h: '90–99%', m: '75–89%', l: 'under 75%' };
+const ALIGN_BLOCK = 60;               // columns a block
+
+async function runAlignment(gene, box) {
+  busy(box, 'Aligning the strains…');
+  box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  let r;
+  try {
+    r = await json('strain-alignment', { gene });
+  } catch (e) {
+    fail(box, e);
+    return;
+  }
+  const view = el('div');
+  const draw = () => view.replaceChildren(alignmentView(r, alignView));
+  const kinds = el('div', { class: 'row', role: 'radiogroup', 'aria-label': 'Alignment of' },
+    ...[['protein', 'Protein'], ['dna', 'Coding DNA']].map(([k, label]) => el('label', {}, el('input',
+      { type: 'radio', name: 'align-kind', value: k, checked: k === alignView,
+        onchange: () => { alignView = k; draw(); } }), ` ${label}`)));
+  draw();
+  box.replaceChildren(el('section', { class: 'enrich' },
+    el('h3', {}, 'Strain alignment', el('span', { class: 'count' }, ` ${r.systematic} `,
+      el('a', { href: r.url, target: 'gene' }, r.symbol), ` · ${r.protein.rows.length} strains`)), kinds, view));
+}
+
+function alignmentView(r, kind) {
+  const a = r[kind];
+  const rows = a.rows;
+  const unit = kind === 'dna' ? 'bp' : 'aa';
+  const ref = rows[0].aligned;
+  const plain = (s) => s.replace(/-/g, '');
+  const name = (row) => `${r.systematic}_${row.strain}`;
+  const fasta = (gaps) => rows.map((x) => fastaEntry(name(x), gaps ? x.aligned : plain(x.aligned))).join('');
+  const label = kind === 'dna' ? 'coding DNA' : 'protein';
+  const file = `${cfg.key}_${r.systematic}_${kind}`;
+  const save = (text, ext, what) => el('button', { class: 'link small', onclick: () => saveBlob(new Blob([text],
+    { type: 'text/plain' }), `${file}${ext}`) }, what);
+  const summary = el('div', { class: 'scroll' }, el('table', { class: 'grid align-summary' },
+    el('thead', {}, el('tr', {}, ...['Strain', 'Length', `Identical to ${rows[0].strain}`, 'Differences']
+      .map((h) => el('th', {}, h)))),
+    el('tbody', {}, ...rows.map((x, i) => el('tr', {}, el('td', {}, x.strain),
+      el('td', { class: 'n' }, `${plain(x.aligned).length.toLocaleString()} ${unit}`),
+      el('td', { class: 'n' }, i ? `${x.identity}%` : '—'),
+      el('td', { class: 'n' }, i ? x.differences.toLocaleString() : '—'))))));
+  // the alignment, a block of columns at a time; runs of one colour and kind are one span
+  const w = Math.max(...rows.map((x) => x.strain.length));
+  const nw = String(Math.max(...rows.map((x) => plain(x.aligned).length))).length;
+  const done = rows.map(() => 0);
+  const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  let html = '';
+  for (let b = 0; b < a.levels.length; b += ALIGN_BLOCK) {
+    const e = Math.min(a.levels.length, b + ALIGN_BLOCK);
+    rows.forEach((x, i) => {
+      const part = x.aligned.slice(b, e);
+      const n = plain(part).length;
+      const start = done[i] + 1;
+      done[i] += n;
+      let line = '';
+      let run = '';
+      let cls = null;
+      for (let j = b; j < e; j++) {
+        const c = x.aligned[j];
+        const k = `al-${a.levels[j]}${i && c !== '-' && c !== ref[j] ? ' al-diff' : ''}`;
+        if (k !== cls) {
+          if (run) line += `<span class="${cls}">${run}</span>`;
+          run = '';
+          cls = k;
+        }
+        run += c;
+      }
+      if (run) line += `<span class="${cls}">${run}</span>`;
+      html += `${esc(x.strain).padEnd(w)} ${String(n ? start : '').padStart(nw)} ${line} ${n ? done[i] : ''}\n`;
+    });
+    html += '\n';
+  }
+  const pre = el('pre', { class: 'fasta strain-alignment' });
+  pre.innerHTML = html;
+  const legend = el('div', { class: 'row align-legend' }, el('span', { class: 'note' }, 'Columns:'),
+    ...Object.entries(ALIGN_LEVELS).map(([k, t]) => el('span', { class: `al-${k} al-key` }, t)),
+    el('span', { class: 'note' }, el('span', { class: 'al-diff' }, 'X'), ` differs from ${rows[0].strain}`));
+  const missing = r.missing.length ? el('p', { class: 'warn' }, `Not in these strains' gene models: `
+    + r.missing.join(', ')) : '';
+  return el('div', {},
+    el('p', { class: 'note' }, `Proteins aligned with Clustal Omega ${r.clustalo || ''}, as SGD aligns them; `
+      + 'the coding DNA is laid onto the protein alignment codon by codon, so its gaps fall between codons (SGD '
+      + 'aligned the DNA on its own). A column\'s colour is the share of its residues that are the most common '
+      + 'one, gaps left out, as on SGD.'),
+    missing,
+    el('div', { class: 'row' }, save(fasta(true), '_aligned.fasta', `Download the ${label} alignment (FASTA)`),
+      save(fasta(false), '.fasta', `Download the ${label} sequences (FASTA)`),
+      save(r.newick + '\n', '.dnd', 'Download the tree (Newick)')),
+    el('div', { class: 'align-top' }, treeSvg(r.tree), summary),
+    legend, el('div', { class: 'scroll' }, pre));
+}
+
+// A tree of the strains (Clustal Omega's guide tree), drawn as a phylogram: branch lengths along x
+function treeSvg(tree) {
+  const ROW = 18;
+  const LABEL = 110;
+  const W = 380;
+  const leaves = [];
+  const place = (n, x) => {
+    n.x = x;
+    if (!n.children.length) {
+      n.y = leaves.length * ROW + 12;
+      leaves.push(n);
+    } else {
+      n.children.forEach((c) => place(c, x + Math.max(0, c.length)));
+      n.y = (n.children[0].y + n.children[n.children.length - 1].y) / 2;
+    }
+  };
+  place(tree, 0);
+  const far = Math.max(...leaves.map((n) => n.x)) || 1;
+  const sx = (x) => 8 + (x / far) * (W - LABEL - 16);
+  const parts = [];
+  const draw = (n) => {
+    if (!n.children.length) {
+      parts.push(sv('text', { x: sx(n.x) + 4, y: n.y + 4, 'font-size': 11 }, n.name));
+      return;
+    }
+    const ys = n.children.map((c) => c.y);
+    parts.push(sv('line', { x1: sx(n.x), x2: sx(n.x), y1: Math.min(...ys), y2: Math.max(...ys), class: 'tree-line' }));
+    for (const c of n.children) {
+      parts.push(sv('line', { x1: sx(n.x), x2: sx(c.x), y1: c.y, y2: c.y, class: 'tree-line' }));
+      draw(c);
+    }
+  };
+  draw(tree);
+  // a scale bar (Clustal Omega's guide tree distances), unless the strains are all but identical
+  const h = leaves.length * ROW + 30;
+  const deepest = Math.max(...leaves.map((n) => n.x));
+  if (deepest > 0.0005) {
+    const step = niceStep(far / 4);
+    parts.push(sv('line', { x1: 8, x2: sx(step), y1: h - 10, y2: h - 10, class: 'tree-line' }),
+      sv('text', { x: sx(step) + 4, y: h - 6, 'font-size': 10 }, `${step} (distance)`));
+  } else {
+    parts.push(sv('text', { x: 8, y: h - 6, 'font-size': 10 }, 'The strains are all but identical'));
+  }
+  return el('figure', { class: 'strain-tree-box' }, sv('svg', { width: W, height: h, viewBox: `0 0 ${W} ${h}`,
+    class: 'strain-tree', role: 'img', 'aria-label': 'Guide tree of the strains' }, ...parts),
+  el('figcaption', { class: 'note' }, 'Clustal Omega\'s guide tree of the strains'));
 }
 
 // Pattern Matching, as SGD's PatMatch (gene_list.patmatch): a short DNA or peptide pattern in a whole dataset (every
