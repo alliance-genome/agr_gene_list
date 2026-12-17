@@ -104,8 +104,10 @@ The development site is https://genelist.dev.yeastgenome.org.
   gene's genomic DNA with up to 1 kb on each side (any strain) or a pasted sequence; the target is counted from the
   start codon (negative: upstream; SGD's default is 500 to 900), with SGD's limits on primer length, Tm, GC and
   complementarity, an optional maximum product size and "force the 3' ends to the target's ends". The five best
-  pairs, each product with its primers marked, and a TSV. `&analysis=primers` in a `?tool=sequences` link runs it
-  for the first gene. primer3-py has no Linux ARM wheel, so the Dockerfile compiles it in a builder stage.
+  pairs, each product with its primers marked, and a TSV. `?tool=primers` is Primer Design on its own (its banner,
+  the primers above the sequences, a pasted sequence in the banner; `&genes=X` runs it for the first gene, the
+  replacement for SGD's `/primer3?name=X`); `&analysis=primers` in a `?tool=sequences` link does it too. primer3-py
+  has no Linux ARM wheel, so the Dockerfile compiles it in a builder stage.
   **Other strains (SGD):** the same per-gene sequences for SGD's assemblies of 11 other strains (CEN.PK, D273-10B,
   FL100, JK9-3d, RM11-1a, SEY6210, Sigma1278b, SK1, W303, X2180-1A, Y55: SGD's 2015 assemblies, SK1's from 2018),
   several at once as on SGD, each FASTA header starting GENE_STRAIN. Each comes from one GFF3 in SGD's archive
