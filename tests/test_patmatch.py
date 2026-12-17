@@ -93,6 +93,9 @@ def test_patmatch_datasets_from_the_genome_and_gene_models(client):
     r = pm(client, pattern='mkfg', kind='pep', dataset='orf_pep').json()
     assert [(h['systematic'], h['start'], h['end']) for h in r['hits']] == [('YGL180W', 1, 4)]
     assert r['hits'][0]['url'].endswith('S1')
+    assert (r['hits'][0]['before'], r['hits'][0]['after']) == ('', '')        # a hit with its context: none here
+    h = pm(client, pattern='AAATTT', kind='dna', dataset='genoSc', strand='dataset').json()['hits'][0]
+    assert (h['before'], h['match'], h['after']) == ('CCCCCCCCCCATG', 'AAATTT', 'GTATGTGGGTAACCC')
     # ACT1 is on the minus strand at 37-45 (ATGTGGTGA): found on the reverse strand of the genome
     h = pm(client, pattern='ATGTGGTGA', kind='dna', dataset='genoSc.dna').json()['hits']
     assert [(x['name'], x['strand'], x['start'], x['end'], x['match']) for x in h] == [
@@ -124,3 +127,12 @@ def test_patmatch_rejects_what_it_cannot_do(client):
     assert pm(client, pattern='ACGT', kind='dna', dataset='yeast_gb').status_code == 422         # not here
     assert pm(client, pattern='ACGT', kind='dna', dataset='genoSc', genes=['SGD:S1']).status_code == 422
     assert pm(client, pattern='ACGRT', kind='dna', dataset='genoSc', mismatches=1).status_code == 422
+
+
+def test_patmatch_sequence_shows_one_whole_sequence(client):
+    # by its name in the dataset, or for a gene dataset by the gene's name (SGD's links: seqname=YGL180W)
+    s = client.post('/sgd/api/patmatch/sequence', json={'dataset': 'orf_pep', 'name': 'YGL180W'}).json()
+    assert (s['name'], s['seq'], s['symbol'], s['kind']) == ('SGD:S1', 'MKFG', 'ATG1', 'protein')
+    s = client.post('/sgd/api/patmatch/sequence', json={'dataset': 'NotFeature.dna', 'name': 'chrI:32-36'}).json()
+    assert (s['seq'], s['between']) == ('CCCCC', ['YGL180W', 'YFL039C'])
+    assert client.post('/sgd/api/patmatch/sequence', json={'dataset': 'orf_pep', 'name': 'nope'}).status_code == 404

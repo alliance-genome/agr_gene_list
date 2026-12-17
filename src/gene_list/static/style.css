@@ -356,3 +356,8 @@ pre.primer-product mark { background: #fde68a; }
 .pm-pattern { min-width: 22em; font-family: var(--mono, ui-monospace, Menlo, monospace); }
 .pm-dataset { max-width: 100%; }
 .pm-syntax table td { vertical-align: top; }
+.pm-context { white-space: nowrap; color: var(--muted, #5a6a70); }
+.pm-context mark { background: #fde68a; color: inherit; }
+.pm-syntax button.site { font-family: var(--mono, ui-monospace, Menlo, monospace); }
+pre.pm-seq mark { background: #fde68a; color: inherit; }
+pre.pm-seq mark.chosen { background: #f59e0b; }

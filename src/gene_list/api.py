@@ -145,6 +145,12 @@ class PatmatchRequest(BaseModel):
     genes: list[str] | None = Field(None, max_length=MAX_LIST, description="search only these genes' sequences")
 
 
+class PatmatchSequenceRequest(BaseModel):
+    dataset: str = Field(..., max_length=200, description="a dataset key, or SGD's dataset name")
+    strain: str = Field(sequences.REFERENCE, max_length=50)
+    name: str = Field(..., max_length=200, description="a sequence's name in the dataset (a gene's ID or name)")
+
+
 class PrimerRequest(BaseModel):
     gene: str | None = Field(None, max_length=200, description="the template: the gene's genomic DNA +/- 1 kb")
     strain: str = Field(sequences.REFERENCE, max_length=50)
@@ -476,22 +482,30 @@ def mod_routes(app, inst):
                    force_ends=req.force_ends, max_product=req.max_product)
         return out
 
+    def pm_dataset(req):
+        """(strain, dataset, its sequence kind) of a PatMatch request; SGD's dataset names are taken too."""
+        if not inst.chromosomes:
+            raise HTTPException(404, 'no genome sequence for this MOD')
+        found = patmatch.sgd_dataset(req.dataset, inst.sequences.strains) \
+            if req.strain == sequences.REFERENCE else None
+        strain, dataset = found or (req.strain, req.dataset)
+        kinds = {k: kind for k, _, kind in patmatch.REFERENCE_DATASETS + patmatch.STRAIN_DATASETS}
+        if dataset not in kinds:
+            raise HTTPException(422, 'unknown dataset %s' % req.dataset)
+        return strain, dataset, kinds[dataset]
+
+    def pm_label(dataset):
+        return {k: lab for k, lab, _ in patmatch.REFERENCE_DATASETS + patmatch.STRAIN_DATASETS}[dataset]
+
     @app.post(p + '/api/patmatch')
     def pattern_match(req: PatmatchRequest):
         """A DNA or peptide pattern searched in a whole dataset, as SGD's PatMatch does (gene_list.patmatch)."""
-        if not inst.chromosomes:
-            raise HTTPException(404, 'no genome sequence for this MOD')
-        strains = inst.sequences.strains
-        found = patmatch.sgd_dataset(req.dataset, strains) if req.strain == sequences.REFERENCE else None
-        strain, dataset = found or (req.strain, req.dataset)
+        strain, dataset, dataset_kind = pm_dataset(req)
         try:
-            kinds = {k: kind for k, _, kind in patmatch.REFERENCE_DATASETS + patmatch.STRAIN_DATASETS}
-            if dataset not in kinds:
-                raise ValueError('unknown dataset %s' % req.dataset)
             if req.strand not in ('both', 'dataset', 'reverse'):
                 raise ValueError('strand must be both, dataset or reverse')
             kind = {'pep': 'protein', 'nuc': 'dna'}.get(req.kind, req.kind)
-            if kind != kinds[dataset]:
+            if kind != dataset_kind:
                 raise ValueError('a %s pattern needs a %s dataset' % (kind, 'protein' if kind == 'protein' else
                                                                     'DNA'))
             types = ''.join(t for t, on in (('i', req.insertions), ('d', req.deletions), ('s', req.substitutions))
@@ -514,9 +528,31 @@ def mod_routes(app, inst):
                 h['between'] = [inst.genes[b]['symbol'] if b in inst.genes else b for b in h['between']]
         out.update(pattern=req.pattern, kind=kind, dataset=dataset, strain=strain, strand=req.strand,
                    mismatches=req.mismatches, types=types, max_hits=req.max_hits or patmatch.MAX_HITS,
-                   sequences=len(recs.items), regex=rx.pattern,
-                   label=dict((k, lab) for k, lab, _ in patmatch.REFERENCE_DATASETS + patmatch.STRAIN_DATASETS)[
-                       dataset])
+                   sequences=len(recs.items), regex=rx.pattern, label=pm_label(dataset))
+        return out
+
+    @app.post(p + '/api/patmatch/sequence')
+    def pattern_match_sequence(req: PatmatchSequenceRequest):
+        """One sequence of a PatMatch dataset, whole, to show a hit in (SGD's /nph-patmatch?seqname= page): by its
+        name in the dataset, or for a gene dataset by the gene's name (SGD's links give the systematic name)."""
+        strain, dataset, kind = pm_dataset(req)
+        try:
+            recs = patmatch.records(inst, strain, dataset)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        name, found = req.name, recs.get(req.name)
+        if found is None and dataset in patmatch.GENE_DATASETS:
+            ids = inst.resolve(req.name)['genes']
+            if ids:
+                name, found = ids[0], recs.get(ids[0])
+        if found is None:
+            raise HTTPException(404, '%s is not in this dataset' % req.name)
+        seq, info = found
+        out = {'name': name, 'seq': seq, 'kind': kind, 'dataset': dataset, 'strain': strain,
+               'label': pm_label(dataset), **{k: v for k, v in info.items() if k != 'offset'}}
+        g = inst.genes.get(info.get('gene'))
+        if g:
+            out.update(symbol=g['symbol'], systematic=g['systematic'], url=inst.gene_url(info['gene']))
         return out
 
     @app.post(p + '/api/sequence-region')

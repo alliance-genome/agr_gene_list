@@ -2210,7 +2210,8 @@ function openTool() {
   const params = new URLSearchParams(location.search);
   const tool = TOOLS[params.get('tool')];
   // SGD's tools name the gene seqname= (Restriction Mapper) or name= (Primer Design)
-  const listed = (params.get('genes') || params.get('seqname') || params.get('name') || '').split(/[\s,;]+/)
+  const listed = (params.get('genes') || (params.get('tool') === 'patmatch' ? '' : params.get('seqname')
+    || params.get('name')) || '').split(/[\s,;]+/)
     .filter(Boolean);
   if (!tool && !listed.length) return false;
   // SGD's links name EMBOSS programs: emboss=restrict (restriction fragments) or remap (six-frame translation)
@@ -2252,19 +2253,36 @@ const PM_HITS = [25, 50, 100, 200, 500, 1000, 2000, 5000, 0];
 const PM_STRANDS = [['both', 'Both strands'], ['dataset', 'Strand in dataset'],
   ['reverse', 'Reverse complement of strand in dataset']];
 const PM_GENE_SETS = new Set(['orf_dna', 'orf_genomic', 'orf_genomic_1000', 'orf_pep', 'cds', 'pep']);
+const PM_CONTEXT = 15;                // residues on each side of a hit (gene_list.patmatch.CONTEXT)
 const PM_ROWS = 500;                  // hits the table shows (the TSV has all)
 const pmSyncs = [];                   // the forms' updates for a new list (its genes for "only my list")
+// SGD's PatMatch syntax and examples (its help page): search type, characters, meaning, examples ([pattern, kind])
 const PM_SYNTAX = [
-  ['ACGT, amino acids', 'Exact residues (U is T)', 'ELVIS'],
-  ['R Y S W M K V H D B', 'DNA ambiguity codes: R purine (AG), Y pyrimidine (CT), S GC, W AT, M AC, K GT, V ACG, '
-    + 'H ACT, D AGT, B CGT', 'TATAWAWR'],
-  ['N X .', 'Any base or amino acid', 'ATGCNNNNNATCG'],
-  ['J O B Z', 'Protein: J hydrophobic (IFVLWMAGCY), O hydrophilic (TSHEDQNKR), B D or N, Z E or Q', 'GLFGO'],
-  ['[ ]', 'Any one of these', '[WFY]XXXDN[RK][ST]'],
-  ['[^ ]', 'Anything but these', 'NDBB...[VILM]Z[DE]...[^PG]'],
-  ['( )', 'A group, to repeat', '(YDXXX){2,}'],
-  ['{m,n}', '{m} exactly m times, {m,} at least m, {,n} at most n, {m,n} between m and n', 'L{3,5}X{5}DGO'],
-  ['< >', "The pattern at the start (N terminus, 5' end) or the end (C terminus, 3' end)", '<MNTD, yattrtga>']];
+  ['Peptide', 'IFVLWMAGCYPTSHEDQNKR', 'Exact match', [['ELVIS', 'protein']]],
+  ['Peptide', 'J', 'Any hydrophobic residue (IFVLWMAGCY)', [['AAAAAAJJ', 'protein']]],
+  ['Peptide', 'O', 'Any hydrophilic residue (TSHEDQNKR)', [['GLFGO', 'protein']]],
+  ['Peptide', 'B', 'D or N', [['FLGB', 'protein']]],
+  ['Peptide', 'Z', 'E or Q', [['GLFGZ', 'protein']]],
+  ['Peptide', 'X or .', 'Any amino acid', [['DTXXDN..RQS', 'protein']]],
+  ['Nucleotide', 'ACTGU', 'Exact match (U is T)', [['ACGGCGTA', 'dna']]],
+  ['Nucleotide', 'R', 'Any purine base (AG)', [['AATTTGGRGGR', 'dna']]],
+  ['Nucleotide', 'Y', 'Any pyrimidine base (CT)', [['CCCATAYYGGYY', 'dna']]],
+  ['Nucleotide', 'S', 'G or C', [['YGSTWCAMWTGTY', 'dna']]],
+  ['Nucleotide', 'W', 'A or T', [['YGGTWCAMWTGTY', 'dna']]],
+  ['Nucleotide', 'M', 'A or C', [['YGGTWCAMWTGTY', 'dna']]],
+  ['Nucleotide', 'K', 'G or T', [['YGGTWCAMWTKTY', 'dna']]],
+  ['Nucleotide', 'V', 'A or C or G', [['CGV...WH.{3,5}HW...CCG', 'dna']]],
+  ['Nucleotide', 'H', 'A or C or T', [['CGH...WH.{3,5}HW...CCG', 'dna']]],
+  ['Nucleotide', 'D', 'A or G or T', [['CGD...WH.{3,5}HW...CCG', 'dna']]],
+  ['Nucleotide', 'B', 'C or G or T', [['CGB...WH.{3,5}HW...CCG', 'dna']]],
+  ['Nucleotide', 'N or X or .', 'Any base', [['ATGCNNNNNATCG', 'dna']]],
+  ['All', '[ ]', 'A subset of elements', [['[WFY]XXXDN[RK][ST]', 'protein']]],
+  ['All', '[^ ]', 'An excluded subset of elements', [['NDBB...[VILM]Z[DE]...[^PG]', 'protein']]],
+  ['All', '( )', 'A sub-pattern', [['(YDXXX){2,}', 'protein']]],
+  ['All', '{m,n}', '{m} exactly m times, {m,} at least m times, {,m} 0 to m times, {m,n} between m and n times',
+    [['L{3,5}X{5}DGO', 'protein']]],
+  ['All', '<', "The pattern at the N terminus or 5' end", [['<MNTD', 'protein'], ['<ATGX{6,10}RTTRTT', 'dna']]],
+  ['All', '>', "The pattern at the C terminus or 3' end", [['sjgo>', 'protein'], ['yattrtga>', 'dna']]]];
 
 function patmatchForm(preset, inTab) {
   const pm = cfg.patmatch;
@@ -2320,16 +2338,31 @@ function patmatchForm(preset, inTab) {
     for (const t of types) body[t.value] = t.checked;
     if (strain.value) body.strain = strain.value;
     if (only.checked && !only.disabled) body.genes = geneIds();
+    syntax.open = false;
     runPatmatch(body, out);
   };
   pattern.onkeydown = (e) => { if (e.key === 'Enter') go.click(); };
   sync();
   pmSyncs.push(sync);
-  const syntax = el('details', { class: 'pm-syntax' }, el('summary', {}, 'Pattern syntax (SGD\'s PatMatch)'),
+  const example = (pat, k) => el('button', { class: 'link small site', title: `Search ${k === 'dna' ? 'ORF '
+    + 'coding DNA' : 'ORF proteins'} for ${pat}`, onclick: () => {
+    pattern.value = pat;
+    kind.value = k;
+    strain.value = strains[0] || '';
+    sync();
+    dataset.value = k === 'dna' ? 'orf_dna' : 'orf_pep';      // SGD's default datasets
+    sync();
+    go.click();
+  } }, pat);
+  const syntax = el('details', { class: 'pm-syntax', open: !inTab && !preset.pattern },
+    el('summary', {}, 'Pattern syntax and examples (SGD\'s PatMatch; click an example to run it)'),
     el('div', { class: 'scroll' }, el('table', { class: 'grid' },
-      el('thead', {}, el('tr', {}, ...['Characters', 'Meaning', 'Example'].map((h) => el('th', {}, h)))),
-      el('tbody', {}, ...PM_SYNTAX.map(([c, m, x]) => el('tr', {}, el('td', { class: 'site' }, c), el('td', {}, m),
-        el('td', { class: 'site' }, x)))))),
+      el('thead', {}, el('tr', {}, ...['Search type', 'Characters', 'Meaning', 'Examples'].map((h) => el('th', {},
+        h)))),
+      el('tbody', {}, ...PM_SYNTAX.map(([t, c, m, xs], i) => el('tr', {},
+        el('td', {}, i && PM_SYNTAX[i - 1][0] === t ? '' : t), el('td', { class: 'site' }, c), el('td', {}, m),
+        el('td', {}, ...xs.map(([x, k], j) => [j ? ' ' : '', example(x, k),
+          xs.length > 1 ? ` (${k === 'dna' ? 'DNA' : 'protein'})` : '']).flat())))))),
     el('p', { class: 'note' }, 'Matching ignores case. Hits do not overlap. Mismatches (insertions, deletions or '
       + 'substitutions, up to 3) need a pattern of plain residues, and 3 of them a pattern of at least 7, as on '
       + 'SGD. For longer sequences without ambiguity, BLAST is the better tool.'));
@@ -2342,6 +2375,12 @@ function patmatchForm(preset, inTab) {
       el('label', {}, 'Show at most ', maxHits, ' hits')),
     el('div', { class: 'row' }, onlyLabel), syntax, out);
   if (preset.pattern && preset.run) setTimeout(() => go.click(), 0);
+  if (preset.view) {
+    const v = preset.view;
+    const hit = { name: v.name, start: v.beg, end: v.end };
+    setTimeout(() => showPmSequence({ dataset: preset.dataset || 'orf_pep', strain: preset.strain || REFERENCE()
+      || 'S288C', name: v.name }, v.beg ? [hit] : [], hit, out), 0);
+  }
   return form;
 }
 
@@ -2376,20 +2415,26 @@ function patmatchResults(r) {
     el('span', { class: 'id' }, ` ${h.systematic || ''}`)]
     : [h.name, h.between ? el('span', { class: 'id' }, ` between ${h.between.filter(Boolean).join(' and ')}`) : '']);
   const heads = ['Sequence', ...(dna ? ['Strand'] : []), 'Start', 'End', 'Match',
-    ...(r.mismatches ? ['Mismatches'] : []),
+    ...(r.mismatches ? ['Mismatches'] : []), 'Context', 'Whole sequence',
     ...(dna && hits.some((h) => h.chrom_start) ? ['Chromosome'] : [])];
   const rows = hits.slice(0, PM_ROWS).map((h) => el('tr', {}, el('td', {}, ...seqCell(h)),
     ...(dna ? [el('td', {}, strandText[h.strand])] : []), el('td', { class: 'n' }, h.start.toLocaleString()),
     el('td', { class: 'n' }, h.end.toLocaleString()), el('td', { class: 'site' }, h.match),
     ...(r.mismatches ? [el('td', { class: 'n' }, h.mismatches)] : []),
+    el('td', { class: 'site pm-context' }, h.start > PM_CONTEXT + 1 ? '…' : '', h.before, el('mark', {}, h.match),
+      h.after, h.after.length === PM_CONTEXT ? '…' : ''),
+    el('td', {}, el('button', { class: 'link small', onclick: () => showPmSequence({ dataset: r.dataset,
+      strain: r.strain, name: h.name }, hits.filter((x) => x.name === h.name), h, seqBox) }, 'Sequence')),
     ...(heads.includes('Chromosome') ? [el('td', {}, where(h))] : [])));
   const save = el('button', {}, 'Download TSV');
   const name = `${cfg.key}_patmatch_${r.dataset}${other ? '_' + r.strain : ''}.tsv`;
   save.onclick = () => saveTsv(name, ['sequence', 'gene', 'symbol', 'between', 'strand', 'start', 'end', 'match',
-    'mismatches', 'chromosome', 'chromosome start', 'chromosome end', 'chromosome strand'],
+    'mismatches', 'before', 'after', 'chromosome', 'chromosome start', 'chromosome end', 'chromosome strand'],
   hits.map((h) => [h.systematic || h.name, h.gene || '', h.symbol || '', (h.between || []).filter(Boolean)
-    .join(' - '), h.strand, h.start, h.end, h.match, h.mismatches, h.chrom || '', h.chrom_start || '',
+    .join(' - '), h.strand, h.start, h.end, h.match, h.mismatches, h.before, h.after, h.chrom || '',
+  h.chrom_start || '',
   h.chrom_end || '', h.chrom_strand || '']));
+  const seqBox = el('div', { class: 'pm-sequence' });
   const geneHits = [...new Set(hits.filter((h) => h.gene).map((h) => h.gene))];
   const open = geneHits.length ? el('button', { class: 'link small', onclick: () => openGenes(geneHits) },
     `Analyze the ${geneHits.length.toLocaleString()} genes with hits`) : '';
@@ -2406,7 +2451,70 @@ function patmatchResults(r) {
     hits.length ? el('div', { class: 'scroll seq-table' }, el('table', { class: 'grid' },
       el('thead', {}, el('tr', {}, ...heads.map((h) => el('th', {}, h)))), el('tbody', {}, ...rows))) : '',
     hits.length > PM_ROWS ? el('p', { class: 'note' }, `The first ${PM_ROWS} are shown; Download TSV has all `
-      + `${hits.length.toLocaleString()}.`) : '');
+      + `${hits.length.toLocaleString()}.`) : '', seqBox);
+}
+
+// One sequence of a dataset, whole, with its hits highlighted (SGD's PatMatch Sequence page): 60 a line in blocks
+// of 10, numbered; the hit clicked is scrolled to
+async function showPmSequence(req, hits, chosen, box) {
+  busy(box, 'Getting the sequence…');
+  let s;
+  try {
+    s = await json('patmatch/sequence', req);
+  } catch (e) {
+    fail(box, e);
+    return;
+  }
+  const marked = new Uint8Array(s.seq.length);
+  for (const h of hits) marked.fill(h === chosen ? 2 : 1, h.start - 1, h.end);
+  const w = String(s.seq.length).length;
+  const pre = el('pre', { class: 'fasta pm-seq' });
+  let first = null;
+  for (let i = 0; i < s.seq.length; i += 60) {
+    pre.append(String(i + 1).padStart(w), ' ');
+    let run = '';
+    let kind = -1;
+    const flush = () => {
+      if (!run) return;
+      if (kind) {
+        const m = el('mark', { class: kind === 2 ? 'chosen' : '' }, run);
+        if (kind === 2 && !first) first = m;
+        pre.append(m);
+      } else {
+        pre.append(run);
+      }
+      run = '';
+    };
+    for (let j = i; j < Math.min(i + 60, s.seq.length); j++) {
+      if (j > i && (j - i) % 10 === 0) {
+        // the block's space belongs to a highlight that runs across it
+        if (kind && marked[j] === kind) run += ' ';
+        else { flush(); pre.append(' '); }
+      }
+      if (marked[j] !== kind) {
+        flush();
+        kind = marked[j];
+      }
+      run += s.seq[j];
+    }
+    flush();
+    pre.append('\n');
+  }
+  const other = s.strain && s.strain !== REFERENCE();
+  const title = s.symbol ? `${s.systematic || ''} ${s.symbol}`.trim() : s.name;
+  const save = el('button', { class: 'link small' }, 'Download FASTA');
+  save.onclick = () => saveFasta(fastaEntry(`${s.systematic || s.name} ${s.symbol || ''} ${s.label}`
+    + `${other ? ' ' + s.strain : ''}`.replace(/ +/g, ' '), s.seq), `${cfg.key}_${(s.systematic || s.name)
+    .replace(/[^\w.-]+/g, '_')}.fasta`);
+  box.replaceChildren(el('section', { class: 'enrich' },
+    el('h3', {}, s.url ? el('a', { href: s.url, target: 'gene' }, title) : title, el('span', { class: 'count' },
+      ` · ${s.label}${other ? ' · ' + s.strain : ''} · ${s.seq.length.toLocaleString()} `
+      + `${s.kind === 'dna' ? 'bp' : 'aa'}`)),
+    el('div', { class: 'row' }, el('span', { class: 'note' }, `${hits.length} hit${hits.length === 1 ? '' : 's'} `
+      + 'highlighted, the one you chose darker'
+      + (s.kind === 'dna' ? '; on the − strand a hit reads as the pattern\'s reverse complement.' : '.')),
+    save), pre));
+  (first || box).scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 // Opens the full Gene List Explorer in a new tab with these genes (the landing page's handoff)
@@ -2422,6 +2530,8 @@ function openGenes(ids) {
 function patmatchPreset(params) {
   const p = (k) => params.get(k);
   const preset = { pattern: p('pattern') || '', run: !!p('pattern') };
+  // SGD's link to one hit's sequence: seqname=YEL016C&dataset=orf_pep&beg=247&end=251
+  if (p('seqname')) preset.view = { name: p('seqname'), beg: +p('beg') || 0, end: +p('end') || 0 };
   const type = (p('seqtype') || p('kind') || '').toLowerCase();
   if (type) preset.kind = ['nuc', 'dna'].includes(type) ? 'dna' : 'protein';
   const genome = p('genome') || p('strain') || '';

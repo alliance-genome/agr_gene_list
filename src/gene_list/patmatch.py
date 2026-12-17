@@ -23,6 +23,7 @@ MIN_RESIDUES = 3                # SGD's minimum pattern
 MIN_RESIDUES_3 = 7              # and for three mismatches
 DEFAULT_HITS = 500
 MAX_HITS = 100_000              # SGD's "no limit"
+CONTEXT = 15                    # residues shown on each side of a hit (as CGD's PatMatch shows them)
 TIME_LIMIT = 20                 # seconds a search may take before it stops with what it has found
 FLANK = 1000                    # orf_genomic_1000
 
@@ -200,6 +201,13 @@ class Records:
     def __init__(self, items, kind):
         self.items, self.kind = items, kind
         self.bases = sum(len(s) for _, s, _ in items)
+        self._by_name = None
+
+    def get(self, name):
+        """One sequence and its info by name, or None."""
+        if self._by_name is None:
+            self._by_name = {n: (s, i) for n, s, i in self.items}
+        return self._by_name.get(name)
 
 
 _cache = OrderedDict()
@@ -318,7 +326,8 @@ def _gene_info(s, kind):
 def search(recs, rx, strand='both', max_hits=DEFAULT_HITS, only=None, time_limit=TIME_LIMIT, shortest=False):
     """Hits of a compiled pattern in a dataset's Records: each with the sequence's name and info, start and end
     (1-based, on the sequence as the dataset has it), strand ('+' the sequence as given, '-' its reverse
-    complement), the bases or residues matched (as the dataset has them, as SGD shows them) and its mismatches.
+    complement), the bases or residues matched (as the dataset has them, as SGD shows them) with up to CONTEXT on
+    each side (before, after), and its mismatches.
     Hits are chosen as SGD's nrgrep finds them scanning the sequence (the reverse strand with the pattern's reverse
     complement): the match that ends first, then the next that starts after it, and so on; shortest: each match
     the shortest at its start (compile_pattern says when that matters). Stops at max_hits (0: MAX_HITS) or after
@@ -347,6 +356,8 @@ def search(recs, rx, strand='both', max_hits=DEFAULT_HITS, only=None, time_limit
                     # the bases as the dataset has them (SGD shows them so), on either strand
                     found.append({'name': name, 'start': start, 'end': end, 'strand': st,
                                   'match': seq[start - 1:end], 'mismatches': sum(m.fuzzy_counts),
+                                  'before': seq[max(0, start - 1 - CONTEXT):start - 1],
+                                  'after': seq[end:end + CONTEXT],
                                   **_place(info, start, end, st)})
                     if len(found) >= limit:     # a chromosome can have more hits than wanted
                         break
