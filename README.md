@@ -100,6 +100,12 @@ The development site is https://genelist.dev.yeastgenome.org.
   -sitelen 4`): the commercially available ones with sites of 4 or more bases, one per set of isoschizomers with
   the same site and cuts. They are the only data not from the Alliance or GO: REBASE, as bundled with Biopython
   (pinned in `pyproject.toml`, so the REBASE release changes only with it).
+  **PCR primers** (SGD's Primer Design): Primer3 (`primer3-py`, `gene_list.primers`) with SGD's settings, in a
+  gene's genomic DNA with up to 1 kb on each side (any strain) or a pasted sequence; the target is counted from the
+  start codon (negative: upstream; SGD's default is 500 to 900), with SGD's limits on primer length, Tm, GC and
+  complementarity, an optional maximum product size and "force the 3' ends to the target's ends". The five best
+  pairs, each product with its primers marked, and a TSV. `&analysis=primers` in a `?tool=sequences` link runs it
+  for the first gene. primer3-py has no Linux ARM wheel, so the Dockerfile compiles it in a builder stage.
   **Other strains (SGD):** the same per-gene sequences for SGD's assemblies of 11 other strains (CEN.PK, D273-10B,
   FL100, JK9-3d, RM11-1a, SEY6210, Sigma1278b, SK1, W303, X2180-1A, Y55: SGD's 2015 assemblies, SK1's from 2018),
   several at once as on SGD, each FASTA header starting GENE_STRAIN. Each comes from one GFF3 in SGD's archive
@@ -382,6 +388,7 @@ Each species has its API under `/<mod>/api/`, documented at `/api/docs`:
 | `POST sequences` | each gene's sequence (`genes`, `kind`: genomic, coding or protein, `up`, `down`, `reverse`, `strains`: default S288C) |
 | `POST sequence-region` | a chromosome region (`chrom`, `start`, `end`, `reverse`) |
 | `POST chromosome-map` | where the genes are on the chromosomes (`genes`, `kind`: physical or genetic), with the chromosomes to draw |
+| `POST primers` | PCR primers (`gene` and `strain`, or `sequence`; `start`, `end`; `max_product`, `force_ends`; length, Tm, GC and complementarity limits) |
 | `POST sequence-analysis` | restriction fragments or a six-frame translation (`analysis`: restriction or six-frame; a `gene` with `kind`, `up`, `down`, or `chrom`, `start`, `end`; `reverse`; `max_cuts`; `strain` for a gene) |
 | `POST network` | nodes and edges (`kinds`, `min_evidence`, `neighbors`, `term_nodes`) |
 | `POST annotations` | one annotation type as TSV |

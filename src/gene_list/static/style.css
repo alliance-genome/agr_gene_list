@@ -341,3 +341,11 @@ pre.six-frame { line-height: 1.25; max-height: 70vh; }
 .chrom-map a { cursor: pointer; }
 .chrom-map a:hover line, .chrom-map a:hover polyline { stroke: #7c2d12; stroke-width: 2.5; }
 .chrom-map a:hover text { font-weight: 700; }
+
+/* PCR primers */
+.primer-fields { flex-wrap: wrap; gap: 4px 14px; }
+.primer-fields input.bp { width: 5em; }
+.primer-table tbody tr { cursor: pointer; }
+.primer-table tbody tr.chosen { background: var(--surface, #eef3f4); }
+pre.primer-product { white-space: pre-wrap; word-break: break-all; }
+pre.primer-product mark { background: #fde68a; }
