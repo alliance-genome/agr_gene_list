@@ -245,6 +245,7 @@ function startAnalysis() {
   drawn.chromosomes = false;
   $('#seq-primers').replaceChildren();
   $('#seq-alignment').replaceChildren();
+  $('#seq-variants').replaceChildren();
   $('#enrichment').replaceChildren();
   $('#datasets').replaceChildren();
   $('#heatmap').replaceChildren();
@@ -1613,9 +1614,14 @@ async function runSequences() {
   if (primerMode) $('#sequences').before($('#seq-primers'));
   if (restrictionMode) $('#sequences').before($('#seq-analysis'));
   if (alignMode) $('#sequences').before($('#seq-alignment'));
+  if (variantMode) $('#sequences').before($('#seq-variants'));
   for (const f of pmSyncs) f();
   box.replaceChildren(sequenceResults(res));
   $('#seq-analysis').replaceChildren();
+  if (variantMode && pendingAnalysis === 'variants') {
+    pendingAnalysis = null;
+    runVariants(geneIds(), $('#seq-variants'));
+  }
   if (pendingAnalysis && res.sequences.length && (kind !== 'protein' || pendingAnalysis === 'alignment')) {
     const s = res.sequences[0];
     runAnalysis({ analysis: pendingAnalysis, gene: s.id, kind, up: res.up, down: res.down, reverse: res.reverse,
@@ -1677,7 +1683,7 @@ function sequenceResults(r) {
   const more = r.sequences.length > SEQ_PREVIEW
     ? el('p', { class: 'note' }, `The first ${SEQ_PREVIEW} are shown; Download FASTA has all ${r.sequences.length}.`)
     : '';
-  if (primerMode || restrictionMode || alignMode) {
+  if (primerMode || restrictionMode || alignMode || variantMode) {
     return el('section', { class: 'enrich' }, ...parts, table, el('details', {},
       el('summary', {}, `Show the sequences (FASTA)`), more, preview));
   }
@@ -1727,8 +1733,8 @@ const ANALYSES = [['restriction', 'Restriction fragments'], ['six-frame', 'Six-f
 // a gene also gets PCR primers (SGD's Primer Design, gene_list.primers); a region does not
 const GENE_ANALYSES = [...ANALYSES, ['primers', 'Primers']];
 // and, with other strains, its strain alignment (gene_list.alignment)
-const geneAnalyses = () => ((cfg.strains || []).length > 1 ? [...GENE_ANALYSES, ['alignment', 'Align strains']]
-  : GENE_ANALYSES);
+const geneAnalyses = () => ((cfg.strains || []).length > 1 ? [...GENE_ANALYSES, ['alignment', 'Align strains'],
+  ['variants', 'Variants']] : GENE_ANALYSES);
 const MAX_ANALYSIS = 50000;
 const CUT_LIMITS = [[0, 'any number of times'], [1, 'once'], [2, 'at most twice'], [3, 'at most 3 times']];
 // the restriction map's filters, SGD's Restriction Mapper's: the enzymes' ends (or six-base sites) and their cuts
@@ -1746,10 +1752,15 @@ let pendingAnalysis = null;           // from a link: ?tool=sequences&genes=YFL0
 let primerMode = false;               // ?tool=primers: the primers above the sequences, which are folded
 let restrictionMode = false;          // ?tool=restriction: the restriction map above the sequences, likewise
 let alignMode = false;                // ?tool=strain-alignment: the strain alignment above the sequences, likewise
+let variantMode = false;              // ?tool=variants: the Variant Viewer above the sequences, likewise
 
 async function runAnalysis(req, box) {
   if (req.analysis === 'alignment') {
     runAlignment(req.gene, $('#seq-alignment'));
+    return;
+  }
+  if (req.analysis === 'variants') {
+    runVariants([req.gene], $('#seq-variants'));
     return;
   }
   if (req.analysis === 'primers') {
@@ -2206,6 +2217,10 @@ const TOOLS = {
     'strain, with flanking bases if you like) or in a DNA sequence you paste: each enzyme\'s cuts drawn along the ' +
     'sequence, its fragments, and the enzymes that do not cut. Enter a gene and click Map restriction sites; ' +
     'choose the kind of enzyme and how often it cuts above the map.', 'Map restriction sites'],
+  variants: ['sequences', 'Variant Viewer', 'See how SGD\'s 11 other strains differ from S288C, as SGD\'s Variant ' +
+    'Viewer shows it: for a list, each gene\'s DNA and protein similarity to S288C in every strain; for a gene, its ' +
+    'SNPs, insertions and deletions in the coding DNA, introns and flanks, drawn on the gene and aligned. Enter ' +
+    'genes and click Show variants.', 'Show variants'],
   'strain-alignment': ['sequences', 'Strain Alignment', 'See a gene\'s protein and coding DNA aligned across ' +
     'S288C and SGD\'s 11 other strains, as SGD\'s Strain Alignment shows them: a tree of the strains, each column ' +
     'coloured by how identical it is, and the residues that differ from S288C. Enter a gene and click Align strains.',
@@ -2219,7 +2234,7 @@ const TOOLS = {
 const toolMissing = (tab, key) => (tab === 'goslim' && !(cfg.go_slims || []).length)
   || (tab === 'chromosomes' && !(cfg.chromosome_maps || []).length)
   || (tab === 'sequences' && !(cfg.chromosomes || []).length) || (key === 'patmatch' && !cfg.patmatch)
-  || (key === 'strain-alignment' && (cfg.strains || []).length < 2);
+  || (['strain-alignment', 'variants'].includes(key) && (cfg.strains || []).length < 2);
 
 function openTool() {
   const params = new URLSearchParams(location.search);
@@ -2240,8 +2255,10 @@ function openTool() {
     restrictionMode = params.get('tool') === 'restriction';
     // ?tool=strain-alignment is Strain Alignment (SGD's /strainAlignment?locus=ACT1&type=dna links)
     alignMode = params.get('tool') === 'strain-alignment';
+    variantMode = params.get('tool') === 'variants';
     if (alignMode && ['dna', 'protein'].includes(params.get('type'))) alignView = params.get('type');
     pendingAnalysis = primerMode ? 'primers' : restrictionMode ? 'restriction' : alignMode ? 'alignment'
+      : variantMode ? 'variants'
       : wanted[params.get('emboss') || params.get('analysis')] || null;
     const preset = SGD_TYPES[(params.get('type') || '').toLowerCase()];
     if (preset) restrictionFilter = { type: preset[0], cuts: preset[1] };
@@ -2262,6 +2279,289 @@ function openTool() {
     analyze();
   }
   return true;
+}
+
+// Variant Viewer, as SGD's: for a list, each gene's DNA and protein similarity to S288C in every strain (a heatmap,
+// the strains clustered); for a gene, its variants drawn on the gene, listed and aligned (gene_list.variants)
+let variantScore = 'dna';             // the heatmap's score: dna or protein
+const VARIANT_KINDS = { synonymous: ['Synonymous', '#2f9e44'], missense: ['Non-synonymous', '#e8590c'],
+  nonsense: ['Nonsense', '#c92a2a'], 'stop lost': ['Stop lost', '#c92a2a'], frameshift: ['Frameshift', '#862e9c'],
+  'in-frame': ['In-frame indel', '#9c36b5'], intron: ['Intron', '#748ffc'], upstream: ['Upstream', '#adb5bd'],
+  downstream: ['Downstream', '#adb5bd'] };
+const variantClass = (v) => (v.region === 'coding' ? v.effect : v.region);
+
+async function runVariants(geneList, box) {
+  busy(box, 'Getting the variants…');
+  box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (geneList.length === 1) {
+    showVariantGene(geneList[0], box, null);
+    return;
+  }
+  let r;
+  try {
+    r = await json('variant-scores', { genes: geneList });
+  } catch (e) {
+    fail(box, e);
+    return;
+  }
+  const gene = el('div');
+  box.replaceChildren(variantHeatmap(r, (g) => showVariantGene(g, gene, box)), gene);
+}
+
+// The heatmap: genes down, strains across (clustered by their scores), each cell's colour the gene's identity to
+// S288C in that strain
+function variantHeatmap(r, open) {
+  const strains = clusterStrains(r);
+  const shade = (x) => (x === null || x === undefined ? 'var(--surface)'
+    : x >= 1 ? '#f8f9fa' : x >= 0.999 ? '#ffe8cc' : x >= 0.995 ? '#ffc078' : x >= 0.99 ? '#fd7e14'
+      : x >= 0.95 ? '#e8590c' : '#a61e4d');
+  const body = el('tbody');
+  const draw = () => body.replaceChildren(...r.genes.map((g) => el('tr', {},
+    el('th', { scope: 'row' }, el('button', { class: 'link small', onclick: () => open(g.gene) }, g.symbol),
+      el('span', { class: 'id' }, ` ${g.systematic}`)),
+    ...strains.map((s) => {
+      const c = g.scores[s];
+      const x = c ? c[variantScore] : null;
+      return el('td', { class: 'vh-cell', style: `background:${shade(x)}`, title: c ? `${g.symbol} in ${s}: `
+        + `${variantScore === 'dna' ? 'DNA' : 'protein'} ${(100 * x).toFixed(2)}% identical to ${r.reference}; `
+        + `${c.snps} SNPs, ${c.indels} insertions or deletions` : `${g.symbol}: not in ${s}'s gene models` },
+      c ? '' : '–');
+    }))));
+  draw();
+  const pick = el('div', { class: 'row', role: 'radiogroup', 'aria-label': 'Score' }, el('span', { class: 'note' },
+    'Colour by'), ...[['dna', 'DNA identity'], ['protein', 'Protein identity']].map(([k, label]) => el('label', {},
+    el('input', { type: 'radio', name: 'variant-score', value: k, checked: k === variantScore,
+      onchange: () => { variantScore = k; draw(); } }), ` ${label}`)));
+  const legend = el('div', { class: 'row align-legend' }, el('span', { class: 'note' }, `Identity to ${r.reference}:`),
+    ...[['#f8f9fa', '100%'], ['#ffe8cc', '99.9%+'], ['#ffc078', '99.5%+'], ['#fd7e14', '99%+'], ['#e8590c', '95%+'],
+      ['#a61e4d', 'less']].map(([c, t]) => el('span', { class: 'al-key', style: `background:${c};`
+      + `color:${c === '#a61e4d' || c === '#e8590c' ? '#fff' : 'inherit'}` }, t)));
+  const save = el('button', { class: 'link small' }, 'Download TSV');
+  save.onclick = () => saveTsv(`${cfg.key}_strain_similarity.tsv`, ['gene', 'symbol', 'strain', 'DNA identity',
+    'protein identity', 'SNPs', 'insertions or deletions'], r.genes.flatMap((g) => strains.map((s) => {
+    const c = g.scores[s] || {};
+    return [g.systematic, g.symbol, s, c.dna ?? '', c.protein ?? '', c.snps ?? '', c.indels ?? ''];
+  })));
+  return el('section', { class: 'enrich' },
+    el('h3', {}, 'Variant Viewer', el('span', { class: 'count' }, ` ${r.genes.length} genes · ${strains.length} `
+      + `strains against ${r.reference}`)),
+    el('p', { class: 'note' }, 'Each gene\'s identity to S288C in each strain, of its DNA (from start to stop codon, '
+      + 'with introns) or its protein; gaps left out, as on SGD. Strains are ordered by how alike their scores are. '
+      + 'Click a gene for its variants.'
+      + (r.left_out.length ? ` Not ORFs with strain sequences, left out: ${r.left_out.join(', ')}.` : '')),
+    pick, legend, el('div', { class: 'row' }, save),
+    el('div', { class: 'scroll vh-wrap' }, el('table', { class: 'grid variant-heatmap' },
+      el('thead', {}, el('tr', {}, el('th', {}, 'Gene'), ...strains.map((s) => el('th', { class: 'vh-head' },
+        el('span', {}, s))))), body)));
+}
+
+// Strains ordered by average-linkage clustering of their scores across the genes (as SGD's heatmap is)
+function clusterStrains(r) {
+  const vec = (s) => r.genes.map((g) => (g.scores[s] ? g.scores[s].dna : 1));
+  let groups = r.strains.map((s) => ({ order: [s], v: vec(s) }));
+  const dist = (a, b) => Math.sqrt(a.v.reduce((t, x, i) => t + (x - b.v[i]) ** 2, 0));
+  while (groups.length > 1) {
+    let best = [0, 1, Infinity];
+    for (let i = 0; i < groups.length; i++) {
+      for (let j = i + 1; j < groups.length; j++) {
+        const d = dist(groups[i], groups[j]);
+        if (d < best[2]) best = [i, j, d];
+      }
+    }
+    const [i, j] = best;
+    const a = groups[i];
+    const b = groups[j];
+    const n = a.order.length + b.order.length;
+    const merged = { order: [...a.order, ...b.order], v: a.v.map((x, k) => (x * a.order.length
+      + b.v[k] * b.order.length) / n) };
+    groups = groups.filter((_, k) => k !== i && k !== j).concat([merged]);
+  }
+  return groups[0] ? groups[0].order : [];
+}
+
+async function showVariantGene(gene, box, scrollFrom) {
+  busy(box, 'Getting the variants…');
+  let r;
+  try {
+    r = await json('variants', { gene });
+  } catch (e) {
+    fail(box, e);
+    return;
+  }
+  box.replaceChildren(variantGene(r));
+  if (scrollFrom) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function variantGene(r) {
+  const genePos = (p) => (p <= r.up ? p - r.up - 1 : p - r.up);          // from the start codon (no 0)
+  const chromLoc = `${r.chrom}:${r.start.toLocaleString()}-${r.end.toLocaleString()} (${r.strand})`;
+  const strainTable = el('div', { class: 'scroll' }, el('table', { class: 'grid align-summary' },
+    el('thead', {}, el('tr', {}, ...['Strain', 'DNA identity', 'Protein identity', 'SNPs', 'Insertions, deletions']
+      .map((h) => el('th', {}, h)))),
+    el('tbody', {}, ...r.strains.map((s) => el('tr', {}, el('td', {}, s.strain),
+      el('td', { class: 'n' }, s.dna_score === null ? '–' : `${(100 * s.dna_score).toFixed(2)}%`),
+      el('td', { class: 'n' }, s.protein_score === null ? '–' : `${(100 * s.protein_score).toFixed(2)}%`),
+      el('td', { class: 'n' }, s.snps), el('td', { class: 'n' }, s.indels))))));
+  // the variants, filterable
+  const filter = el('select', { 'aria-label': 'Show' }, ...[['all', 'all variants'], ['gene', 'in the gene'],
+    ['coding', 'in the coding DNA'], ['changing', 'changing the protein']].map(([v, t]) => el('option', { value: v },
+    t)));
+  const keep = (v) => (filter.value === 'all' || (filter.value === 'gene' && ['coding', 'intron'].includes(v.region))
+    || (filter.value === 'coding' && v.region === 'coding')
+    || (filter.value === 'changing' && v.region === 'coding' && v.effect !== 'synonymous'));
+  const tbody = el('tbody');
+  const change = (v) => (v.kind === 'SNP' ? `${v.ref}→${v.alt}` : v.kind === 'insertion' ? `+${v.alt}`
+    : `−${v.ref}`);
+  const fill = () => tbody.replaceChildren(...r.variants.filter(keep).map((v) => el('tr', {},
+    el('td', { class: 'n' }, genePos(Math.max(v.pos, 1)).toLocaleString()),
+    el('td', { class: 'n' }, v.chrom_pos.toLocaleString()),
+    el('td', {}, el('span', { class: 'var-dot', style: `background:${VARIANT_KINDS[variantClass(v)][1]}` }), ' ',
+      v.region), el('td', {}, v.kind), el('td', { class: 'site' }, change(v)),
+    el('td', {}, v.effect + (v.aa ? ` (${v.aa})` : '')),
+    el('td', { class: 'n' }, v.strains.length), el('td', {}, v.strains.join(', ')))));
+  filter.onchange = fill;
+  fill();
+  const save = el('button', { class: 'link small' }, 'Download the variants (TSV)');
+  save.onclick = () => saveTsv(`${cfg.key}_${r.systematic}_variants.tsv`, ['position from start codon',
+    'chromosome position', 'region', 'kind', 'reference', 'variant', 'effect', 'amino acid', 'strains', 'strain names'],
+  r.variants.map((v) => [genePos(Math.max(v.pos, 1)), v.chrom_pos, v.region, v.kind, v.ref, v.alt, v.effect,
+    v.aa || '', v.strains.length, v.strains.join(' ')]));
+  const onlyVar = el('input', { type: 'checkbox', checked: true });
+  const alignBox = el('div', { class: 'scroll' });
+  const drawAlign = () => alignBox.replaceChildren(variantAlignment(r, onlyVar.checked));
+  onlyVar.onchange = drawAlign;
+  drawAlign();
+  const fasta = [[r.reference, r.locus], ...r.aligned].map(([s, seq]) => fastaEntry(`${r.systematic}_${s}`, seq))
+    .join('');
+  const missing = r.missing.length ? el('p', { class: 'warn' }, `Not in these strains' gene models: `
+    + r.missing.join(', ')) : '';
+  return el('section', { class: 'enrich' },
+    el('h3', {}, 'Variants', el('span', { class: 'count' }, ` ${r.systematic} `,
+      el('a', { href: r.url, target: 'gene' }, r.symbol), ` · ${chromLoc} · ${r.strains.length} strains against `
+      + r.reference)),
+    el('p', { class: 'note' }, 'The locus: the gene from start to stop codon with its introns '
+      + `(${r.body.toLocaleString()} bp), with ${r.up.toLocaleString()} bp upstream and `
+      + `${r.down.toLocaleString()} bp downstream (to the neighbouring genes, at most 1 kb). Each strain's locus `
+      + `is found in its own genome and aligned to ${r.reference}'s; positions count from the start codon `
+      + '(upstream negative).'),
+    missing, variantDiagram(r), strainTable,
+    el('div', { class: 'row' }, el('label', {}, 'Show ', filter), save,
+      el('a', { class: 'small', href: `./?tool=strain-alignment&genes=${encodeURIComponent(r.systematic)}`,
+        target: '_blank' }, 'The protein aligned (Strain Alignment)')),
+    el('div', { class: 'scroll seq-table' }, el('table', { class: 'grid' },
+      el('thead', {}, el('tr', {}, ...['Position', 'Chromosome', 'Region', 'Kind', 'Change', 'Effect', 'Strains',
+        'Which'].map((h) => el('th', {}, h)))), tbody)),
+    el('h3', {}, 'The loci aligned'),
+    el('div', { class: 'row' }, el('label', {}, onlyVar, ' Only the stretches with variants'),
+      el('button', { class: 'link small', onclick: () => saveBlob(new Blob([fasta], { type: 'text/plain' }),
+        `${cfg.key}_${r.systematic}_loci_aligned.fasta`) }, 'Download the alignment (FASTA)')),
+    el('p', { class: 'note' }, 'Above each block: = coding, - intron, blank flank. Bases unlike '
+      + `${r.reference}'s are red; . a stretch the strain's sequence does not reach.`), alignBox);
+}
+
+// The gene drawn: its locus, coding pieces as boxes, introns as lines, its protein domains under it, and each
+// variant a tick above, as tall as the share of strains that have it
+function variantDiagram(r) {
+  const W = 1000;
+  const L = r.locus.length;
+  const left = 10;
+  const x = (p) => left + ((p - 1) / Math.max(1, L - 1)) * (W - 2 * left);
+  const parts = [];
+  const axis = 70;
+  parts.push(sv('line', { x1: x(1), x2: x(L), y1: axis, y2: axis, class: 'tree-line' }));
+  parts.push(sv('line', { x1: x(r.up + 1), x2: x(r.up + r.body), y1: axis, y2: axis, stroke: '#1c7ed6',
+    'stroke-width': 3 }));
+  for (const [a, b] of r.exons) {
+    parts.push(sv('rect', { x: x(a), y: axis - 8, width: Math.max(1, x(b) - x(a)), height: 16, fill: '#1c7ed6',
+      rx: 2 }, sv('title', {}, `coding ${a - r.up}..${b - r.up}`)));
+  }
+  // a protein position's place on the locus
+  const cdsLen = r.exons.reduce((t, [a, b]) => t + b - a + 1, 0);
+  const atCds = (i) => {
+    let n = 0;
+    for (const [a, b] of r.exons) {
+      if (i < n + b - a + 1) return a + i - n;
+      n += b - a + 1;
+    }
+    return r.exons.length ? r.exons[r.exons.length - 1][1] : 1;
+  };
+  const rows = [];
+  for (const d of r.domains) {
+    const a = atCds(Math.min(cdsLen - 1, (d.start - 1) * 3));
+    const b = atCds(Math.min(cdsLen - 1, d.end * 3 - 1));
+    // the name inside its box if it fits, else just after it
+    const textW = 5.2 * d.name.length;
+    const inside = x(b) - x(a) > textW + 8;
+    const end = inside ? x(b) : x(b) + 4 + textW;
+    let row = rows.findIndex((last) => last < x(a) - 4);
+    if (row < 0) {
+      row = rows.length;
+      rows.push(0);
+    }
+    rows[row] = end;
+    const y = axis + 18 + row * 18;
+    parts.push(sv('g', {}, sv('title', {}, `${d.id} ${d.name} (amino acids ${d.start}-${d.end})`),
+      sv('rect', { x: x(a), y, width: Math.max(2, x(b) - x(a)), height: 12, rx: 6, fill: '#e3d7ff',
+        stroke: '#7048e8' }),
+      sv('text', { x: inside ? x(a) + 4 : x(b) + 4, y: y + 10, 'font-size': 9, fill: 'var(--text)' }, d.name)));
+  }
+  const n = Math.max(1, r.strains.length);
+  for (const v of r.variants) {
+    const k = VARIANT_KINDS[variantClass(v)];
+    const h = 8 + 40 * (v.strains.length / n);
+    parts.push(sv('line', { x1: x(Math.max(v.pos, 1)), x2: x(Math.max(v.pos, 1)), y1: axis - 10, y2: axis - 10 - h,
+      stroke: k[1], 'stroke-width': 2 }, sv('title', {}, `${v.kind} ${v.kind === 'SNP' ? `${v.ref}→${v.alt}` : ''} `
+      + `at ${(Math.max(v.pos, 1) <= r.up ? Math.max(v.pos, 1) - r.up - 1 : Math.max(v.pos, 1) - r.up)} (${v.region}`
+      + `${v.effect ? ', ' + v.effect : ''}${v.aa ? ' ' + v.aa : ''}): ${v.strains.join(', ')}`)));
+  }
+  const height = axis + 24 + rows.length * 18;
+  const used = [...new Set(r.variants.map(variantClass))];
+  return el('div', {}, el('div', { class: 'scroll' }, sv('svg', { width: W, height, viewBox: `0 0 ${W} ${height}`,
+    class: 'variant-diagram', role: 'img', 'aria-label': `${r.symbol} with its variants` }, ...parts)),
+  el('div', { class: 'row align-legend' }, el('span', { class: 'note' }, 'Variants:'),
+    ...used.map((c) => el('span', { class: 'note' }, el('span', { class: 'var-dot',
+      style: `background:${VARIANT_KINDS[c][1]}` }), ` ${VARIANT_KINDS[c][0]}`)),
+    el('span', { class: 'note' }, '· tick height: how many strains · boxes: coding DNA · purple: protein domains')));
+}
+
+// The loci aligned, 60 columns a block, with a line marking coding (=) and intron (-) columns
+function variantAlignment(r, onlyVariants) {
+  const rows = [[r.reference, r.locus.split('')], ...r.aligned.map(([s, a]) => [s, null, a])];
+  const cols = r.columns;
+  const refRow = [];
+  for (const p of cols) refRow.push(p ? r.locus[p - 1] : '-');
+  const feature = cols.map((p, i) => {
+    let q = p;
+    for (let j = i; !q && j > 0; j--) q = cols[j - 1];
+    if (!q || q <= r.up || q > r.up + r.body) return ' ';
+    return r.exons.some(([a, b]) => q >= a && q <= b) ? '=' : '-';
+  }).join('');
+  const w = Math.max(...rows.map((x) => x[0].length));
+  const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  let html = '';
+  for (let b = 0; b < cols.length; b += 60) {
+    const e = Math.min(cols.length, b + 60);
+    const differs = r.aligned.some(([, a]) => a.slice(b, e) !== refRow.slice(b, e).join(''));
+    if (onlyVariants && !differs) continue;
+    const firstPos = cols.slice(b, e).find((p) => p) || 0;
+    const lastPos = [...cols.slice(b, e)].reverse().find((p) => p) || 0;
+    const gp = (p) => (p <= r.up ? p - r.up - 1 : p - r.up);
+    html += `${''.padEnd(w)}        ${feature.slice(b, e)}\n`;
+    html += `${esc(r.reference).padEnd(w)} ${String(gp(firstPos)).padStart(6)} ${refRow.slice(b, e).join('')} `
+      + `${gp(lastPos)}\n`;
+    for (const [s, a] of r.aligned) {
+      let line = '';
+      for (let j = b; j < e; j++) {
+        const c = a[j];
+        line += c !== refRow[j] && c !== '.' ? `<span class="al-diff">${c}</span>` : c;
+      }
+      html += `${esc(s).padEnd(w)}        ${line}\n`;
+    }
+    html += '\n';
+  }
+  const pre = el('pre', { class: 'fasta strain-alignment' });
+  pre.innerHTML = html || 'No variants.';
+  return pre;
 }
 
 // Strain Alignment, as SGD's: a gene's protein or coding DNA aligned across the strains, each column coloured by how
@@ -2763,11 +3063,11 @@ function showToolBanner([tab, name, text, button], key) {
     region = patmatchForm(patmatchPreset(new URLSearchParams(location.search)), false);
   } else if (key === 'restriction') {
     region = other('Paste a DNA sequence instead', pasteForm());
-  } else if (tab === 'sequences' && key !== 'strain-alignment') {
+  } else if (tab === 'sequences' && !['strain-alignment', 'variants'].includes(key)) {
     region = other('Get a chromosome region instead', regionForm());
   }
   // (PatMatch has its own strain menu; Strain Alignment aligns every strain)
-  const strains = tab === 'sequences' && !['patmatch', 'strain-alignment'].includes(key)
+  const strains = tab === 'sequences' && !['patmatch', 'strain-alignment', 'variants'].includes(key)
     && (cfg.strains || []).length > 1
     ? el('div', { class: 'row seq-strains tool-strains' }, ...strainPicker()) : '';
   $('#input').prepend(el('div', { class: 'tool-banner', role: 'note' },
@@ -2811,10 +3111,10 @@ function toolInput(key, tab, button) {
 // A one-gene tool's page (Primer Design, Restriction Mapper, Strain Alignment) keeps to it: the Sequences tab's
 // chromosome region and PatMatch have pages of their own; Strain Alignment folds the sequence options away too
 function toolSequencesTab(key) {
-  if (!['primers', 'restriction', 'strain-alignment'].includes(key)) return;
+  if (!['primers', 'restriction', 'strain-alignment', 'variants'].includes(key)) return;
   for (const id of ['seq-region-title', 'seq-region', 'seq-patmatch-title', 'seq-patmatch']) $(`#${id}`).hidden = true;
   pmSyncs.length = 0;
-  if (key !== 'strain-alignment') return;
+  if (!['strain-alignment', 'variants'].includes(key)) return;
   const tab = $('#tab-sequences');
   const parts = [tab.querySelector('[role=radiogroup]'), $('#seq-strains'), $('#seq-up').closest('.row'),
     $('#seq-genome').closest('p')].filter(Boolean);

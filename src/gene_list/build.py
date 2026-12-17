@@ -5,7 +5,7 @@ import shutil
 import sqlite3
 import time
 
-from . import config, extras, readers, sequences
+from . import config, extras, readers, sequences, variants
 
 SCHEMA = """
 CREATE TABLE genes (id TEXT PRIMARY KEY, local_id TEXT, symbol TEXT, name TEXT, synopsis TEXT, description TEXT,
@@ -336,6 +336,12 @@ def load_extras(con, extras_dir, log=print):
         con.executemany('INSERT INTO strain_contigs VALUES (?, ?, ?, ?)', contigs)
         log('  strain %s: %d genes, %d contigs, %s bases (%.0fs)' % (
             strain, len(models), len(contigs), format(sum(c[2] for c in contigs), ','), time.time() - t))
+    if 'domain' in have:
+        con.executescript(variants.SCHEMA)
+        load('domain_spans', 5, variants.read_domain_spans(have['domain'], gene), 'protein domain locations')
+    if any(k.startswith(extras.STRAIN) for k in have) and 'genome' in have and 'gene_models' in have:
+        # each ORF's variants in the other strains (SGD's Variant Viewer; gene_list.variants)
+        variants.build(con, log)
     if 'protein_properties' in have:
         columns, rows = extras.read_protein_properties(have['protein_properties'], gene)
         load('protein_properties', 2, rows, 'protein properties')

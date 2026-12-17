@@ -399,3 +399,13 @@ pre.strain-alignment { max-height: none; line-height: 1.35; }
   font-size: .85rem; }
 .strain-tree-box { margin: 0; }
 .strain-tree-box figcaption { margin-top: 2px; }
+/* Variant Viewer */
+.vh-wrap { max-height: 600px; }
+table.variant-heatmap { width: auto; }
+table.variant-heatmap td.vh-cell { width: 34px; min-width: 34px; height: 22px; text-align: center; color: var(--muted);
+  padding: 0; border: 1px solid var(--surface); }
+table.variant-heatmap th.vh-head { height: 90px; vertical-align: bottom; padding: 2px; }
+table.variant-heatmap th.vh-head span { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; }
+table.variant-heatmap tbody th { white-space: nowrap; font-weight: normal; }
+.var-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; vertical-align: 0; }
+.variant-diagram text { fill: var(--text); }

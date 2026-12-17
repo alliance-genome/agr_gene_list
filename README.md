@@ -109,6 +109,19 @@ The development site is https://genelist.dev.yeastgenome.org.
   cutting once, twice, at most twice or 3 times. Fragments in order and by size, the overhang length, the enzymes
   that do not cut, and TSVs of both. SGD's `/restrictionMapper?seqname=X&type=cut once` becomes
   `?tool=restriction&seqname=X&type=cut once` (`seqname=` and `type=` with SGD's option names are read).
+  **Variant Viewer** (SGD's, `gene_list.variants`): how the other strains differ from S288C. At build time, for each
+  ORF, its locus (start to stop codon with introns, and the DNA up to the neighbouring genes, at most 1 kb each
+  side) is aligned in every strain to S288C's: each strain's locus is found in its own genome (its gene model plus
+  a margin), exact shared 20-mers anchor the alignment and only the stretches between them are aligned base by
+  base (Biopython's PairwiseAligner). The differences (SNPs, insertions, deletions; stretches a strain's contig
+  does not reach), and each strain's DNA and protein identity to S288C (gaps left out, as SGD's scores), are kept
+  in the build (`strain_variants`, `variant_loci`; about 90 s for SGD's 6,710 ORFs x 11 strains). The page:
+  for a list, a heatmap of the identities (strains clustered); for a gene, its locus drawn with its exons, its
+  InterPro domains (`domain_spans`, from SGD's domain file) and a tick per variant, a table of the variants
+  (region, SNP effect: synonymous, missense with the amino acid change, nonsense, stop lost; indels in-frame or
+  frameshift; which strains), and the loci aligned. Unlike SGD's viewer, which compared only the strains' gene
+  models, the strains' genomes are compared, so a strain whose gene model starts later (ACT1) still shows its
+  intron's variants. `?tool=variants`; each gene row of the Sequences tab has "Variants".
   **Strain Alignment** (SGD's, `gene_list.alignment`): a gene's protein and coding DNA aligned across S288C and the
   other strains that have it, with Clustal Omega 1.2.4 (Debian's `clustalo` in the image; SGD aligned with the same
   version). The proteins are aligned on request (most genes in well under a second, MDN1/REA1 in about 8 s; the
@@ -157,7 +170,7 @@ The development site is https://genelist.dev.yeastgenome.org.
   lengths are the genome's where the build has it (SGD), else the extent of their genes. SVG, PNG and TSV downloads.
 - **Links to a tool.** `<mod>/?tool=go-term-finder`, `<mod>/?tool=go-slim`, `<mod>/?tool=sequences`,
   `<mod>/?tool=primers`, `<mod>/?tool=restriction`, `<mod>/?tool=patmatch`,
-  `<mod>/?tool=strain-alignment` or `<mod>/?tool=chromosome-map`
+  `<mod>/?tool=strain-alignment`, `<mod>/?tool=variants` or `<mod>/?tool=chromosome-map`
   opens that tool once the list is analyzed, for a MOD's own GO Term Finder, GO Slim Mapper and sequence links;
   adding `&genes=ATG1,ATG13` (commas, spaces or semicolons) fills in the list and runs it at once. `?genes=` alone
   opens the gene table.

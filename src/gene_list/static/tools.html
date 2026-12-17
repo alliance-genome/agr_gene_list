@@ -98,8 +98,8 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
         </li>
       <li><b>SGD adds</b> its own term sets (regulators, complexes, pathways, domains, chemicals, papers), SPELL
         expression, and the sequence tools: Gene/Sequence Resources for S288C and 11 other strains, the
-        Restriction Mapper with six-frame translation, Pattern Matching, Strain Alignment and Primer
-        Design.</li>
+        Restriction Mapper with six-frame translation, Pattern Matching, Strain Alignment, the Variant Viewer
+        and Primer Design.</li>
       <li><b>WormBase adds</b> anatomy enrichment that counts its high-throughput expression clusters, SPELL
         expression and the genetic map.</li>
       <li><b>Outside the Alliance and GO,</b> only two sources supply data: SGD's and WormBase's own files, and
@@ -190,6 +190,10 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
             <td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
             <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
             <td class="c no">–</td></tr>
+          <tr><th scope="row"><a href="#variants">Variant Viewer</a></th>
+            <td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c no">–</td></tr>
           <tr><th scope="row"><a href="#strain-alignment">Strain Alignment</a></th>
             <td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
             <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
@@ -209,7 +213,8 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
       <span class="mono">?tool=go-term-finder</span>, <span class="mono">go-slim</span>,
       <span class="mono">chromosome-map</span>, <span class="mono">sequences</span>,
       <span class="mono">restriction</span>, <span class="mono">patmatch</span>,
-      <span class="mono">strain-alignment</span> or <span class="mono">primers</span>, with
+      <span class="mono">strain-alignment</span>, <span class="mono">variants</span> or
+      <span class="mono">primers</span>, with
       <span class="mono">&amp;genes=</span> to run it at once (for example
       <a href="sgd/?tool=restriction&amp;genes=ACT1"><span class="mono">sgd/?tool=restriction&amp;genes=ACT1</span>
       </a>).
@@ -369,6 +374,30 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
           bases.</p>
       </div>
 
+      <div class="tool" id="variants">
+        <h3>Variant Viewer</h3>
+        <ul>
+          <li><b>What it does:</b> SGD's Variant Viewer. For a list of genes, a heatmap of each gene's DNA and
+            protein identity to S288C in each of the 11 other strains, the strains ordered by how alike they are.
+            For a gene, its locus drawn with its coding pieces, its protein domains and a mark for each variant, a
+            table of the variants and which strains have them, and the strains' loci aligned.</li>
+          <li><b>The locus:</b> the gene from start to stop codon with its introns, and the DNA up to its
+            neighbouring genes (at most 1 kb on each side).</li>
+          <li><b>How strains are compared:</b> each strain's locus is found in its own genome (around its gene
+            model) and aligned to S288C's with <a href="https://biopython.org">Biopython</a>'s pairwise aligner,
+            anchored by exact shared stretches. SGD's viewer compared only the strains' gene models; comparing their
+            genomes also finds the variants where a strain's gene model starts later or lacks an intron (as most
+            strains' ACT1).</li>
+          <li><b>Variants:</b> SNPs, insertions and deletions against S288C, each placed upstream, in coding DNA,
+            in an intron or downstream. A coding SNP is synonymous, missense (with the amino acid change),
+            nonsense or stop lost; a coding insertion or deletion is in-frame or a frameshift. Identities leave gaps
+            out, as SGD's scores do.</li>
+          <li><b>When:</b> computed for every ORF in every strain when SGD's data is built (about a minute and a
+            half), so the pages open at once. Domains are SGD's InterPro matches.</li>
+        </ul>
+        <p class="where">SGD (the 11 other strains against S288C).</p>
+      </div>
+
       <div class="tool" id="strain-alignment">
         <h3>Strain Alignment</h3>
         <ul>
@@ -449,7 +478,7 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
           <tr><td><a href="https://pypi.org/project/go-termfinder-python/">go-termfinder-python</a></td><td>0.1.3</td>
             <td>GO Term Finder (port of GO::TermFinder)</td></tr>
           <tr><td><a href="https://biopython.org">Biopython</a></td><td>1.89</td>
-            <td>Restriction enzymes and site search (REBASE 404, 2024)</td></tr>
+            <td>Restriction enzymes and site search (REBASE 404, 2024); the Variant Viewer's alignments</td></tr>
           <tr><td><a href="https://pypi.org/project/primer3-py/">primer3-py</a></td><td>2.4.0</td>
             <td>Primer Design (Primer3)</td></tr>
           <tr><td><a href="http://www.clustal.org/omega/">Clustal Omega</a></td><td>1.2.4</td>

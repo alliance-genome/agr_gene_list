@@ -1,6 +1,7 @@
 """Web app: one page and API per MOD, under /<mod>/ (for example /sgd/ and /wb/)."""
 import json
 import os
+import sqlite3
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -11,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import config
-from . import alignment, chromosomes, goterms, patmatch, primers, sequences
+from . import alignment, chromosomes, goterms, patmatch, primers, sequences, variants
 from .analysis import GO_EVIDENCE, MAX_LIST, SPLIT, Instance
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), 'static')
@@ -149,6 +150,10 @@ class PatmatchSequenceRequest(BaseModel):
     dataset: str = Field(..., max_length=200, description="a dataset key, or SGD's dataset name")
     strain: str = Field(sequences.REFERENCE, max_length=50)
     name: str = Field(..., max_length=200, description="a sequence's name in the dataset (a gene's ID or name)")
+
+
+class VariantRequest(BaseModel):
+    gene: str = Field(..., max_length=200, description="a gene's ID")
 
 
 class StrainAlignmentRequest(BaseModel):
@@ -559,6 +564,87 @@ def mod_routes(app, inst):
         if g:
             out.update(symbol=g['symbol'], systematic=g['systematic'], url=inst.gene_url(info['gene']))
         return out
+
+    def variant_rows(con, gene_ids):
+        try:
+            q = ','.join('?' * len(gene_ids))
+            return con.execute('SELECT gene_id, strain, dna_score, protein_score, edits FROM strain_variants '
+                               'WHERE gene_id IN (%s)' % q, gene_ids).fetchall()
+        except sqlite3.OperationalError:       # a build made before variants were kept
+            raise HTTPException(404, 'no strain variants in this build')
+
+    @app.post(p + '/api/variants')
+    def gene_variants(req: VariantRequest):
+        """A gene's variants in the other strains, as SGD's Variant Viewer shows them (gene_list.variants): its
+        locus (gene with introns and flanks), each strain's similarity to S288C, the variants classified and
+        merged across strains, the loci aligned, and the gene's protein domains."""
+        if len(inst.strains) < 2:
+            raise HTTPException(404, 'no other strains for this MOD')
+        if req.gene not in inst.genes:
+            raise HTTPException(422, 'unknown gene %s' % req.gene)
+        seqs = inst.sequences
+        model = seqs.models.get(req.gene)
+        g = inst.genes[req.gene]
+        if not model or not model[5]:
+            raise HTTPException(422, '%s is not an ORF (no coding sequence)' % g['symbol'])
+        with inst.db() as con:
+            try:                               # builds made before variants and domain places were kept
+                row = con.execute('SELECT up, down FROM variant_loci WHERE gene_id = ?', (req.gene,)).fetchone()
+            except sqlite3.OperationalError:
+                row = None
+            if row is None:
+                raise HTTPException(404, 'no strain variants for %s in this build' % g['symbol'])
+            up, down = row
+            rows = variant_rows(con, [req.gene])
+            try:
+                domains = con.execute('SELECT interpro, name, start, end FROM domain_spans WHERE gene_id = ? '
+                                      'ORDER BY start', (req.gene,)).fetchall()
+            except sqlite3.OperationalError:
+                domains = []
+        chrom, strand = model[0], model[1]
+        lo, hi = variants._body(model)
+        a, b = (lo - up, hi + down) if strand != '-' else (lo - down, hi + up)
+        locus = seqs.region(chrom, a, b)['seq'] if strand != '-' else seqs.region(chrom, b, a)['seq']
+        body = hi - lo + 1
+        exons = variants.exons_in_locus(model, up, down)
+        by_strain = {s: json.loads(ed) for _, s, _, _, ed in rows}
+        order = [s for s in inst.strains[1:] if s in by_strain]
+        aligned, cols = variants.star_alignment(locus, by_strain, order)
+        scores = {s: (d, pr) for _, s, d, pr, _ in rows}
+        found = variants.classify(locus, up, body, exons, by_strain, seqs.code(req.gene))
+        for v in found:
+            v['chrom_pos'] = variants.locus_to_chrom(model, up, max(v['pos'], 1))
+        return {'gene': req.gene, 'symbol': g['symbol'], 'systematic': g['systematic'], 'url': inst.gene_url(req.gene),
+                'chrom': chrom, 'strand': strand, 'start': min(a, b), 'end': max(a, b), 'up': up, 'down': down,
+                'body': body, 'exons': exons, 'reference': sequences.REFERENCE, 'locus': locus,
+                'strains': [{'strain': s, 'dna_score': scores[s][0], 'protein_score': scores[s][1],
+                             'snps': sum(e[0] == 'S' for e in by_strain[s]),
+                             'indels': sum(e[0] in 'ID' for e in by_strain[s]),
+                             'uncovered': sum(e[2] - e[1] + 1 for e in by_strain[s] if e[0] == 'U')} for s in order],
+                'missing': [s for s in inst.strains[1:] if s not in by_strain],
+                'variants': found, 'aligned': aligned, 'columns': cols,
+                'domains': variants.merge_domains(domains),
+                'protein_length': len(seqs.gene(req.gene, 'protein')['seq'])}
+
+    @app.post(p + '/api/variant-scores')
+    def variant_scores(req: GenesRequest):
+        """Each list gene's DNA and protein similarity to S288C in each other strain (SGD's Variant Viewer
+        heatmap); genes without strain variants (not ORFs) are left out."""
+        if len(inst.strains) < 2:
+            raise HTTPException(404, 'no other strains for this MOD')
+        ids = genes_of(req)
+        with inst.db() as con:
+            rows = variant_rows(con, ids)
+        by_gene = {}
+        for gid, s, d, pr, ed in rows:
+            e = json.loads(ed)
+            by_gene.setdefault(gid, {})[s] = {'dna': d, 'protein': pr, 'snps': sum(x[0] == 'S' for x in e),
+                                              'indels': sum(x[0] in 'ID' for x in e)}
+        return {'strains': inst.strains[1:], 'reference': sequences.REFERENCE,
+                'genes': [{'gene': gid, 'symbol': inst.genes[gid]['symbol'],
+                           'systematic': inst.genes[gid]['systematic'], 'scores': by_gene[gid]}
+                          for gid in ids if gid in by_gene],
+                'left_out': [inst.genes[g]['symbol'] for g in ids if g not in by_gene]}
 
     @app.post(p + '/api/strain-alignment')
     def strain_alignment(req: StrainAlignmentRequest):
