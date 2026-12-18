@@ -43,6 +43,7 @@ CREATE TABLE protein_properties (gene_id TEXT PRIMARY KEY, properties TEXT);
 CREATE TABLE genome (chrom TEXT PRIMARY KEY, seq TEXT);
 CREATE TABLE features (chrom TEXT, start INTEGER, end INTEGER, type TEXT, name TEXT);
 CREATE TABLE chromosome_features (chrom TEXT, type TEXT, qualifier TEXT, name TEXT);
+CREATE TABLE complex_slims (term_id TEXT, complex TEXT);
 CREATE TABLE pathway_steps (pathway TEXT, enzyme TEXT, ec TEXT, gene_id TEXT, gene_name TEXT, reference TEXT);
 CREATE TABLE gene_models (gene_id TEXT PRIMARY KEY, chrom TEXT, strand TEXT, start INTEGER, end INTEGER,
                           feature TEXT, cds TEXT);
@@ -283,6 +284,8 @@ def load_extras(con, extras_dir, log=print):
             con.executemany('INSERT OR IGNORE INTO terms VALUES (?, ?, ?, ?)',
                             {(t, name, kind, '') for t, name, _ in rows})
             load('gene_sets', 3, ((kind, t, g) for t, _, g in rows), kind)
+    if 'goslim' in have:
+        load('complex_slims', 2, extras.read_go_slim_complexes(have['goslim']), 'GO slim complexes')
     if 'pathway' in have:
         load('pathway_steps', 6, extras.read_pathway_steps(have['pathway'], gene), 'pathway steps')
     if 'regulation' in have:

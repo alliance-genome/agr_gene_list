@@ -311,6 +311,17 @@ def read_go_slim(path, gene):
             yield tid, name, g
 
 
+def read_go_slim_complexes(path):
+    """(GO ID, complex ID) from SGD's go_slim_mapping.tab: the protein complexes (CPX-) it maps to slim terms, which
+    SGD's Genome Snapshot counts as gene products beside the genes."""
+    seen = set()
+    for c in _rows(path):
+        cpx, goid = _cell(c, 0), _cell(c, 5)
+        if cpx.startswith('CPX-') and goid and (goid, cpx) not in seen:
+            seen.add((goid, cpx))
+            yield goid, cpx
+
+
 def read_chemicals(path, gene):
     """Gene sets: (chemical, chemical, gene id) from SGD's phenotype_data.tab, the chemicals of each gene's mutant
     phenotypes; amounts are dropped (sodium chloride (0.4M) -> sodium chloride)."""

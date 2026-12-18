@@ -95,7 +95,9 @@ def test_genome_snapshot(instance_extras):
     assert [(q['name'], q['total']) for q in orf['qualifiers']] == [('Verified', 2), ('Uncharacterized', 1)]
     # GO: SGD's own slim mapping (go_slim_mapping.tab), not GO's subsets
     assert r['go']['source'] == 'mapping' and r['go']['label'] == 'Yeast GO slim'
-    assert [(t['name'], t['genes']) for t in r['go']['aspects']['P']['terms']] == [('autophagy', 2)]
+    # gene products: the two genes and the complex mapped to autophagy
+    assert [(t['name'], t['genes'], t['complexes'], t['products']) for t in r['go']['aspects']['P']['terms']] == [
+        ('autophagy', 2, 1, 3)]
     # SGD's phenotype slim terms the toy APO has ("inviable" is one too); the others are left out
     assert r['phenotype']['slim'] and {t['name'] for t in r['phenotype']['terms']} == {'stress resistance',
                                                                                        'inviable'}

@@ -1479,10 +1479,13 @@ async function genomeSnapshot(box) {
     const out = el('div');
     const pick = (a, all = false) => {
       const x = r.go.aspects[a];
+      // "annotated to unknown" takes its place by size, as on SGD's page
       const rows = [...(x.unknown ? [{ label: 'annotated to unknown', value: x.unknown, other: true,
         title: `genes annotated to ${x.label.toLowerCase()} itself (ND: no biological data available)` }] : []),
-      ...x.terms.map((t) => ({ label: t.name, value: t.genes, title: `${t.id}: analyze its genes`,
-        onclick: () => snapshotList(r.go.source === 'mapping' ? 'goslim' : 'go', t.id, t.name, 'GO slim term') }))];
+      ...x.terms.map((t) => ({ label: t.name, value: t.products ?? t.genes, title: `${t.id}: ${t.genes} genes`
+        + (t.complexes ? ` and ${t.complexes} complexes` : '') + '; click to analyze the genes',
+      onclick: () => snapshotList(r.go.source === 'mapping' ? 'goslim' : 'go', t.id, t.name,
+        'GO slim term') }))].sort((a, b) => b.value - a.value);
       const more = rows.length > SNAPSHOT_SHOWN && !all ? el('p', { class: 'note' },
         `The ${SNAPSHOT_SHOWN} largest of ${rows.length} are shown. `, el('button', { class: 'link small',
           onclick: () => pick(a, true) }, 'Show all')) : '';
@@ -1490,10 +1493,11 @@ async function genomeSnapshot(box) {
         Math.max(...rows.map((x) => x.value), 1)), more);
     };
     parts.push(el('h3', {}, 'GO annotations', el('span', { class: 'count' }, ` · ${r.go.label}`)),
-      el('p', { class: 'note' }, r.go.source === 'mapping' ? 'The genes SGD maps to each term of the Yeast GO slim '
-        + '(go_slim_mapping.tab, from its manually curated and high-throughput annotations), and the genes '
-        + 'annotated to the aspect itself with ND ("annotated to unknown"). A gene can map to more than one term. '
-        + 'Click a term to analyze its genes.' : 'The genes annotated to each slim term or a more specific one. '
+      el('p', { class: 'note' }, r.go.source === 'mapping' ? 'The gene products (genes and protein complexes) SGD '
+        + 'maps to each term of the Yeast GO slim (go_slim_mapping.tab, from its manually curated and '
+        + 'high-throughput annotations), and the genes annotated to the aspect itself with ND ("annotated to '
+        + 'unknown"). A gene product can map to more than one term. Click a term to analyze its genes.'
+        : 'The genes annotated to each slim term or a more specific one. '
         + 'Click a term to analyze its genes.'),
       el('div', { class: 'row', role: 'radiogroup' }, ...aspects.map((a, i) => el('label', {}, el('input', {
         type: 'radio', name: 'gs-aspect', value: a, checked: i === 0, onchange: () => pick(a) }),
@@ -1504,8 +1508,9 @@ async function genomeSnapshot(box) {
     const p = r.phenotype;
     parts.push(el('h3', {}, 'Phenotype annotations', el('span', { class: 'count' },
       ` · ${p.annotated.toLocaleString()} genes with a phenotype`)),
-    el('p', { class: 'note' }, p.slim ? 'The genes with a mutant phenotype under each term of SGD\'s phenotype slim '
-      + '(Ascomycete Phenotype Ontology observables), each gene counted once. Click a term to analyze its genes.'
+    el('p', { class: 'note' }, p.slim ? 'Each term of SGD\'s phenotype slim (Ascomycete Phenotype Ontology '
+      + 'observables), counted as SGD counts it: the genes annotated to the term plus those annotated to its '
+      + 'children. Click a term to analyze every gene under it.'
       : 'The genes with a mutant phenotype under each observable of the Ascomycete Phenotype Ontology, one level '
       + 'below its broad groups. Click a term to analyze its genes.'),
     snapshotBars(p.terms.map((t) => ({ label: t.name, value: t.genes, title: `${t.id}: analyze its genes`,

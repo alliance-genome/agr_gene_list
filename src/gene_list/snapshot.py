@@ -6,12 +6,13 @@ SGD's inventory counts the features placed on the chromosomes themselves (SGD_fe
 chromosome: ORFs, RNA genes, ARSs, LTRs, telomeres, centromeres...) and the 2-micron plasmid's genes (its own GFF);
 for another species it counts the genes of each biotype in the Alliance gene file.
 
-GO: for SGD, its own mapping of genes to the Yeast GO slim (go_slim_mapping.tab, from its manually curated and
-high-throughput annotations, as its page counts them; the file's terms of other slims left out), with the genes annotated to the aspect's root with ND
+GO: for SGD, its own mapping of gene products to the Yeast GO slim (go_slim_mapping.tab, from its manually curated
+and high-throughput annotations; genes and protein complexes, as its page counts them; the file's terms of other
+slims left out), with the genes annotated to the aspect's root with ND
 ("annotated to unknown"); for another species, the genes annotated to each term of its own GO slim, or else the
-Alliance's, or a more specific term. Phenotype: the genes under each term of SGD's phenotype slim (the observables
-its page shows; SGD marks them in its database and publishes no list), counted once per gene where SGD's page adds
-up a term's and its children's genes.
+Alliance's, or a more specific term. Phenotype: each term of SGD's phenotype slim (the observables its page shows;
+SGD marks them in its database and publishes no list), counted as SGD counts it: the genes annotated to the term
+plus the genes annotated to its children (a gene in both counts twice).
 """
 import sqlite3
 import threading
@@ -92,6 +93,12 @@ def _go(inst, con):
     choice = next((c for c in choices if own and c['key'] == own[0]), choices[0] if choices else None)
     out = {'slim': own[0] if mapped and own else choice['key'], 'label': own[1] if mapped and own else choice['label'],
            'source': 'mapping' if mapped else 'annotations', 'aspects': {}}
+    complexes = {}
+    if mapped:
+        try:
+            complexes = dict(con.execute('SELECT term_id, count(DISTINCT complex) FROM complex_slims GROUP BY term_id'))
+        except sqlite3.OperationalError:            # a build made before complexes were kept
+            pass
     for aspect, (namespace, root, label) in goterms.ASPECTS.items():
         sets = inst.sets[{'P': 'go_process', 'F': 'go_function', 'C': 'go_component'}[aspect]]
         if mapped:
@@ -105,13 +112,15 @@ def _go(inst, con):
             ids, genes = [t['id'] for t in choice['terms'][aspect]], sets.term_genes
         else:
             continue
-        rows = [{'id': t, 'name': inst.terms[t][0], 'url': inst.term_url(t), 'genes': len(genes.get(t, ()))}
-                for t in ids]
-        rows.sort(key=lambda r: (-r['genes'], r['name'].lower()))
+        rows = [{'id': t, 'name': inst.terms[t][0], 'url': inst.term_url(t), 'genes': len(genes.get(t, ())),
+                 'complexes': complexes.get(t, 0)} for t in ids]
+        for r in rows:
+            r['products'] = r['genes'] + r['complexes']
+        rows.sort(key=lambda r: (-r['products'], r['name'].lower()))
         unknown = con.execute("SELECT count(DISTINCT gene_id) FROM go WHERE term_id = ? AND evidence = 'ND'",
                               (root,)).fetchone()[0]
         out['aspects'][aspect] = {'label': label, 'annotated': len(sets.background), 'unknown': unknown,
-                                  'terms': [r for r in rows if r['genes']]}
+                                  'terms': [r for r in rows if r['products']]}
     return out
 
 
@@ -127,15 +136,27 @@ def _phenotype(inst, con):
             by_name[name] = t
     ids = [by_name[n] for n in PHENOTYPE_SLIM if n in by_name]
     slim = bool(ids)
+    children = defaultdict(list)
+    for child, parent in con.execute("SELECT term_id, parent_id FROM term_parents WHERE term_id LIKE 'APO:%'"):
+        children[parent].append(child)
     if not slim:
-        children = defaultdict(list)
-        for child, parent in con.execute("SELECT term_id, parent_id FROM term_parents WHERE term_id LIKE 'APO:%'"):
-            children[parent].append(child)
         ids = [t for g in children.get(APO_ROOT, ()) for t in children.get(g, ())]
-    terms = [{'id': t, 'name': inst.terms.get(t, (t,))[0], 'url': inst.term_url(t),
-              'genes': len(sets.term_genes.get(t, ()))} for t in ids]
+    count = (lambda t: len(sets.term_genes.get(t, ()))) if not slim else _sgd_count(con, children)
+    terms = [{'id': t, 'name': inst.terms.get(t, (t,))[0], 'url': inst.term_url(t), 'genes': count(t)} for t in ids]
     terms = sorted((t for t in terms if t['genes']), key=lambda t: (-t['genes'], t['name'].lower()))
     return {'annotated': len(sets.background), 'slim': slim, 'terms': terms} if terms else None
+
+
+def _sgd_count(con, children):
+    """SGD's count for a phenotype slim term: the genes annotated to it plus the genes annotated to its children."""
+    direct = defaultdict(set)
+    for g, t in con.execute("SELECT gene_id, term_id FROM phenotype WHERE term_id LIKE 'APO:%'"):
+        direct[t].add(g)
+
+    def count(t):
+        below = set().union(*(direct.get(c, set()) for c in children.get(t, ())))
+        return len(direct.get(t, ())) + len(below)
+    return count
 
 
 def snapshot(inst):

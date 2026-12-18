@@ -328,7 +328,8 @@ def write_extras(raw):
                       '2-micron\tSGD\tgene\t1\t9\t.\t+\t.\tID=R0010W;Name=R0010W;gene=FLP1\n'
                       '2-micron\tSGD\tCDS\t1\t9\t.\t+\t0\tParent=R0010W_mRNA;orf_classification=Verified\n',
         'goslim': 'YGL180W\tATG1\tS1\tP\tautophagy\tGO:0006914\tORF\nYPR185W\tATG13\tS2\tP\tautophagy\t'
-                  'GO:0006914\tORF\nYFL039C\tACT1\tS4\tC\tother\t\tORF\n',
+                  'GO:0006914\tORF\nYFL039C\tACT1\tS4\tC\tother\t\tORF\n'
+                  'CPX-1\tAtg1 complex\tS999\tP\tautophagy\tGO:0006914\tprotein complex\n',
         'chemical': 'YGL180W\tORF\tATG1\tS1\tPMID:1\tx\tnull\t\t\tsensitive\thydroxyurea (100mM) | caffeine\t\n'
                     'YBR160W\tORF\tCDC28\tS5\tPMID:1\tx\tnull\t\t\tsensitive\thydroxyurea\t\n',
         'coexpression': 'query_systematic\tquery_name\trank\tgene_systematic\tgene_name\tscore\n'

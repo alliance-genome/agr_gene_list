@@ -196,9 +196,10 @@ The development site is https://genelist.dev.yeastgenome.org.
   chromosome as a graph (whole genome, or each chromosome's ORFs and other features) or a table (SGD:
   SGD_features.tab's rows placed on a chromosome and the 2-micron plasmid's genes from its GFF,
   `chromosome_features`, ORFs split by status; other species: genes by biotype); the genes under each GO slim
-  term (SGD: its own `go_slim_mapping.tab`, plus "annotated to unknown", the genes with ND to the aspect; others:
-  their GO slim from annotations), the largest 30 first; and SGD's phenotype slim terms (genes counted once; SGD's
-  page sums a term's and its children's genes). A GO or phenotype bar opens its genes as a list
+  term (SGD: gene products, genes and complexes, from its own `go_slim_mapping.tab`, complexes kept in
+  `complex_slims`, plus "annotated to unknown", the genes with ND to the aspect; others:
+  their GO slim from annotations), the largest 30 first; and SGD's phenotype slim terms, counted as SGD's page
+  counts them (the term's genes plus its children's genes). A GO or phenotype bar opens its genes as a list
   (`gene_list.snapshot`).
 - **Network.** Connections among the list genes:
   - protein-protein, genetic and other molecular interactions, and SGD regulation;
