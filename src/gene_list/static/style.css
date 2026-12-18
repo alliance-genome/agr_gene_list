@@ -426,3 +426,5 @@ table.variant-heatmap tbody th { white-space: nowrap; font-weight: normal; }
   background: var(--bg); color: var(--text); padding: 4px 14px; cursor: pointer; }
 .gs-tabs button.active { background: var(--surface); font-weight: 600; color: var(--accent); }
 .gs-chrom h4 { margin: 14px 0 2px; }
+.chrom-none { padding: 18px 20px; color: #1d232b; }
+.chrom-none p { margin: 0 0 10px; }

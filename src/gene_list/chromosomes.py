@@ -74,8 +74,13 @@ class Maps:
             # the species' genetic map positions, if it has any
             self.genetic_prop = next((p for p in GENETIC_PROPS if p in inst.props), None)
             self.genetic = bool(self.genetic_prop)
-            self.has_physical = bool(con.execute(
-                "SELECT 1 FROM genes WHERE chromosome <> '' AND start IS NOT NULL LIMIT 1").fetchone())
+            # how many genes each map can place, for the page to say (SGD's genetic map has 665 of ~7,000)
+            self.counts = {'physical': con.execute(
+                "SELECT count(*) FROM genes WHERE chromosome <> '' AND start IS NOT NULL").fetchone()[0]}
+            if self.genetic:
+                self.counts['genetic'] = con.execute(
+                    'SELECT count(DISTINCT gene_id) FROM gene_props WHERE prop = ?', (self.genetic_prop,)).fetchone()[0]
+            self.has_physical = bool(self.counts['physical'])
 
     def kinds(self):
         return [k for k in KINDS if (k == 'genetic' and self.genetic) or (k == 'physical' and self.has_physical)]

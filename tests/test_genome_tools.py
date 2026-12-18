@@ -50,7 +50,10 @@ def test_genetic_map_for_sgd(instance_extras, monkeypatch):
     with db(instance_extras) as con:
         con.execute("DELETE FROM gene_props WHERE prop = 'sm:map_position'")
     client = TestClient(api.create_app([instance_extras]))
-    assert 'genetic' in client.get('/sgd/api/config').json()['chromosome_maps']
+    cfg = client.get('/sgd/api/config').json()
+    assert 'genetic' in cfg['chromosome_maps']
+    # how many genes each map can place, for the page to say
+    assert cfg['chromosome_map_genes']['genetic'] == 2 and cfg['chromosome_map_genes']['physical'] > 2
     r = client.post('/sgd/api/chromosome-map', json={'genes': ['SGD:S1', 'SGD:S4', 'SGD:S2'], 'kind': 'genetic'})
     r = r.json()
     assert {(g['symbol'], g['chrom'], g['position']) for g in r['genes']} == {('ATG1', 'chrI', -5.5),

@@ -263,6 +263,7 @@ def mod_routes(app, inst):
                 'go_slims': [{'key': s['key'], 'label': s['label']} for s in goterms.slim_choices(inst)],
                 'chromosomes': inst.chromosomes, 'strains': inst.strains,
                 'chromosome_maps': chromosomes.for_instance(inst).kinds(),
+                'chromosome_map_genes': chromosomes.for_instance(inst).counts,
                 'patmatch': patmatch.datasets(inst.strains[1:]) if inst.chromosomes else None,
                 'sequence_links': inst.cfg.get('sequences', {}),
                 'gene_count': len(inst.genes)}

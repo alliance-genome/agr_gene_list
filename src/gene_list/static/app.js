@@ -2224,9 +2224,12 @@ function buildChromosomeMap() {
   const asked = new URLSearchParams(location.search).get('kind');
   const ordered = (asked === 'genetic' || (cfg.key === 'wb' && asked !== 'physical') ? ['genetic', 'physical']
     : ['physical', 'genetic']).filter((k) => kinds.includes(k));
+  // a genetic map covers only the genes mapped genetically: say how many, so its reach is clear before choosing it
+  const counts = cfg.chromosome_map_genes || {};
   $('#chrom-kinds').replaceChildren(...ordered.map((k, i) => el('label', {}, el('input', { type: 'radio',
     name: 'chrom-kind', value: k, checked: i === 0, onchange: () => drawn.chromosomes && runChromosomeMap() }),
-  ` ${MAP_KINDS[k]}`)));
+  ` ${MAP_KINDS[k]}`, k === 'genetic' && counts.genetic ? el('span', { class: 'note' },
+    ` · ${counts.genetic.toLocaleString()} genes`) : '')));
   $('#chrom-labels').onchange = () => chromMap && drawChromosomeMap(chromMap);
   $('#chrom-positions').onchange = () => chromMap && drawChromosomeMap(chromMap);
   $('#chrom-svg').onclick = () => chromMap && saveBlob(new Blob([svgText()], { type: 'image/svg+xml' }),
@@ -2248,7 +2251,37 @@ async function runChromosomeMap() {
     fail(box, e);
     return;
   }
+  if (!chromMap.genes.length && !chromMap.elsewhere.length) {
+    noneOnMap(chromMap);
+    return;
+  }
   drawChromosomeMap(chromMap);
+}
+
+// None of the list genes is on this map (most often the genetic map, which covers only the genes mapped
+// genetically): say so plainly, with a way to the other map, rather than draw empty chromosomes
+function noneOnMap(m) {
+  const genetic = m.kind === 'genetic';
+  const counts = cfg.chromosome_map_genes || {};
+  const other = (cfg.chromosome_maps || []).find((k) => k !== m.kind);
+  const switchTo = other ? el('button', { onclick: () => {
+    const radio = document.querySelector(`[name=chrom-kind][value=${other}]`);
+    if (radio) radio.checked = true;
+    runChromosomeMap();
+  } }, `Show the ${MAP_KINDS[other].replace(/ \(.*/, '').toLowerCase()}`) : '';
+  const n = counts.genetic || 0;
+  // a genetic map that covers few genes (SGD's: 665 of ~7,000) holds the loci mapped by classical genetics
+  const reach = genetic ? `${cfg.name} has genetic map positions for ${n.toLocaleString()} of its `
+    + `${(cfg.gene_count || 0).toLocaleString()} genes` + (n < (cfg.gene_count || 0) / 2 ? ', most of them loci '
+    + 'mapped by classical genetics; genes found later, from the genome sequence, have none.' : '.')
+    : 'The Alliance gene file gives none of them a location on the chromosomes.';
+  $('#chromosome-map').replaceChildren(el('div', { class: 'chrom-none' },
+    el('p', {}, el('b', {}, `None of your ${m.missing.length} genes has a `
+      + `${genetic ? 'genetic map position' : 'chromosome location'}.`), ' ', reach),
+    switchTo));
+  $('#chrom-note').textContent = '';
+  $('#chrom-missing').replaceChildren(el('p', { class: 'note' }, `No ${genetic ? 'genetic map position'
+    : 'location'}: `, m.missing.map((g) => g.symbol).join(', ')));
 }
 
 function spread(items, top, bottom) {
