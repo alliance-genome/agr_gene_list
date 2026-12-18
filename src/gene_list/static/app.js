@@ -2287,9 +2287,11 @@ function drawChromosomeMap(m) {
   const slots = Math.floor(MAP_HEIGHT / LABEL_GAP);
   const need = chroms.map((c) => {
     const these = byChrom[c.name] || [];
-    if (!showNames || !these.length || these.length > slots) return 40;
-    return 40 + Math.max(...these.map((g) => measure.measureText(g.symbol
-      + (showPositions ? ` (${position(g)})` : '')).width)) + 4;
+    // the bar is at 14-22 in its column and a label starts at 37, so a column needs 23 plus its widest label to
+    // keep clear of the next bar (and 28, room for a bar and its name, otherwise)
+    if (!showNames || !these.length || these.length > slots) return 28;
+    return 27 + Math.max(...these.map((g) => measure.measureText(g.symbol
+      + (showPositions ? ` (${position(g)})` : '')).width));
   });
   const spare = Math.max(0, (width - left - 10 - need.reduce((a, b) => a + b, 0)) / chroms.length);
   const cols = need.map((n) => Math.max(n, Math.min(260, n + spare)));
