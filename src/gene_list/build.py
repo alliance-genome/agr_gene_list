@@ -303,6 +303,12 @@ def load_extras(con, extras_dir, log=print):
         load('gene_props', 3, extras.read_feature_status(have['features'], gene), 'feature status')
         load('features', 5, extras.read_feature_spans(have['features']), 'feature locations')
         load('chromosome_features', 4, extras.read_chromosome_features(have['features']), 'chromosome features')
+    if 'two_micron' in have:
+        rows, length = extras.read_two_micron(have['two_micron'])
+        load('chromosome_features', 4, rows, '2-micron plasmid features')
+        if length:
+            con.execute('INSERT OR REPLACE INTO build_info VALUES (?, ?)',
+                        ('chromosome_length:' + extras.TWO_MICRON, str(length)))
     if 'features' in have or 'genetic_map' in have:
         load('gene_props', 3, extras.read_genetic_positions(have.get('features'), have.get('genetic_map'), gene),
              'genetic map positions')

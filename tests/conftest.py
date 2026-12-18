@@ -323,6 +323,10 @@ def write_extras(raw):
         # SGDID) and the reference; ATG1's position here is SGD_features.tab's, ACT1's only here
         'genetic_map': 'ACT1-atg1-1\t52\t0\t17\t\t\t12.3\t2.6\t\t\t\tACT1\tYFL039C\t1\t-20.0\tS4\tATG1\t'
                        'YGL180W\t1\t-5.5\tS1\tS9\n',
+        # the 2-micron plasmid's GFF (SGD_features.tab leaves it out)
+        'two_micron': '##gff-version 3\n2-micron\tSGD\tregion\t1\t6318\t.\t.\t.\tID=2-micron\n'
+                      '2-micron\tSGD\tgene\t1\t9\t.\t+\t.\tID=R0010W;Name=R0010W;gene=FLP1\n'
+                      '2-micron\tSGD\tCDS\t1\t9\t.\t+\t0\tParent=R0010W_mRNA;orf_classification=Verified\n',
         'goslim': 'YGL180W\tATG1\tS1\tP\tautophagy\tGO:0006914\tORF\nYPR185W\tATG13\tS2\tP\tautophagy\t'
                   'GO:0006914\tORF\nYFL039C\tACT1\tS4\tC\tother\t\tORF\n',
         'chemical': 'YGL180W\tORF\tATG1\tS1\tPMID:1\tx\tnull\t\t\tsensitive\thydroxyurea (100mM) | caffeine\t\n'

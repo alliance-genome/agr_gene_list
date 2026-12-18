@@ -18,8 +18,8 @@ from .fetch import TIMEOUT, download, retry
 
 # The extra kinds a build knows how to read; each kind's reader is below
 KINDS = ('regulation', 'complex', 'pathway', 'domain', 'ptm', 'literature', 'complementation', 'protein_properties',
-         'refseq', 'variants', 'goslim', 'chemical', 'coexpression', 'features', 'genetic_map', 'simplemine', 'gaf',
-         'go_ontology', 'genome', 'gene_models')
+         'refseq', 'variants', 'goslim', 'chemical', 'coexpression', 'features', 'genetic_map', 'two_micron',
+         'simplemine', 'gaf', 'go_ontology', 'genome', 'gene_models')
 # Other strains' gene models with their genomes ([strains] in the config, one GFF3 per strain): kinds strain:<name>
 STRAIN = 'strain:'
 # GO annotations and the GO ontology from the GO Consortium's site; a build uses them in place of the Alliance
@@ -373,6 +373,30 @@ def read_chromosome_features(path):
         chrom = 'chr' + _ROMAN[n - 1] if 1 <= n <= 16 else 'chrmt' if n == 17 else None
         if chrom:
             yield chrom, _cell(c, 1), _cell(c, 2).split('|')[0], _cell(c, 3)
+
+
+TWO_MICRON = '2-micron'
+
+
+def read_two_micron(path):
+    """SGD's 2-micron plasmid GFF (SGD_features.tab leaves the plasmid out), for the Genome Snapshot: its genes as
+    chromosome features (TWO_MICRON, 'ORF', classification, name) and its length."""
+    genes, status, length = [], {}, None
+    with _open(path) as fh:
+        for line in fh:
+            c = line.rstrip('\n').split('\t')
+            if line.startswith('##FASTA'):
+                break
+            if line.startswith('#') or len(c) < 9:
+                continue
+            a = dict(kv.split('=', 1) for kv in c[8].split(';') if '=' in kv)
+            if c[2] == 'region':
+                length = int(c[4])
+            elif c[2] == 'gene':
+                genes.append(a.get('ID', ''))
+            elif c[2] == 'CDS' and a.get('orf_classification'):
+                status[a.get('Parent', '').replace('_mRNA', '')] = a['orf_classification']
+    return [(TWO_MICRON, 'ORF', status.get(g, ''), g) for g in genes], length
 
 
 GENETIC_POSITION = 'genetic_position'

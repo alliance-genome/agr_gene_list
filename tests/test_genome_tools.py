@@ -39,7 +39,8 @@ def test_build_keeps_positions_and_chromosome_features(instance_extras):
         feats = con.execute('SELECT chrom, type, qualifier, name FROM chromosome_features ORDER BY name').fetchall()
     assert props == {'SGD:S1': 'chrI -5.5', 'SGD:S4': 'chrI -20.0'}
     # a CDS is part of its ORF, not a feature of the chromosome
-    assert feats == [('chrI', 'ORF', 'Uncharacterized', 'YFL039C'), ('chrI', 'ORF', 'Verified', 'YGL180W')]
+    assert feats == [('2-micron', 'ORF', 'Verified', 'R0010W'), ('chrI', 'ORF', 'Uncharacterized', 'YFL039C'),
+                     ('chrI', 'ORF', 'Verified', 'YGL180W')]
 
 
 def test_genetic_map_for_sgd(instance_extras, monkeypatch):
@@ -80,23 +81,24 @@ def test_interaction_types_lose_biogrids_cut_tail(instance):
 
 
 def test_genome_snapshot(instance_extras):
-    # the toy APO has no broad groups: put "resistance to chemicals" under one, as APO has it
+    # name a toy APO term as one of SGD's phenotype slim terms
     with db(instance_extras) as con:
-        con.executemany('INSERT INTO terms VALUES (?, ?, ?, ?)', [('APO:0000017', 'observable', 'phenotype', ''),
-                                                                  ('APO:0000094', 'metabolism and growth',
-                                                                   'phenotype', '')])
-        con.executemany('INSERT INTO term_parents VALUES (?, ?)', [('APO:0000094', 'APO:0000017'),
-                                                                   ('APO:0000087', 'APO:0000094')])
+        con.execute("UPDATE terms SET name = 'stress resistance' WHERE id = 'APO:0000087'")
     client = TestClient(api.create_app([instance_extras]))
     r = client.get('/sgd/api/genome-snapshot').json()
-    assert r['source'] == 'features' and [c['name'] for c in r['chromosomes']] == ['chrI', 'chrmt']
+    # the 2-micron plasmid (its own GFF) after the genome's sequences, with its length
+    assert r['source'] == 'features'
+    assert [c['label'] for c in r['chromosomes']] == ['I', 'Mito', '2-micron']
+    assert r['chromosomes'][-1]['length'] == 6318
     orf = r['features'][0]
-    assert (orf['type'], orf['total'], orf['counts']) == ('ORF', 2, {'chrI': 2})
-    assert [(q['name'], q['total']) for q in orf['qualifiers']] == [('Verified', 1), ('Uncharacterized', 1)]
-    assert r['go']['slim'] == 'goslim_yeast' or r['go']['label']
-    group = r['phenotype']['groups'][0]
-    assert group['name'] == 'metabolism and growth'
-    assert [(t['name'], t['genes']) for t in group['terms']] == [('resistance to chemicals', group['genes'])]
+    assert (orf['type'], orf['total'], orf['counts']) == ('ORF', 3, {'chrI': 2, '2-micron': 1})
+    assert [(q['name'], q['total']) for q in orf['qualifiers']] == [('Verified', 2), ('Uncharacterized', 1)]
+    # GO: SGD's own slim mapping (go_slim_mapping.tab), not GO's subsets
+    assert r['go']['source'] == 'mapping' and r['go']['label'] == 'Yeast GO slim'
+    assert [(t['name'], t['genes']) for t in r['go']['aspects']['P']['terms']] == [('autophagy', 2)]
+    # SGD's phenotype slim terms the toy APO has ("inviable" is one too); the others are left out
+    assert r['phenotype']['slim'] and {t['name'] for t in r['phenotype']['terms']} == {'stress resistance',
+                                                                                       'inviable'}
 
 
 def test_one_genes_network_adds_its_partners(client):

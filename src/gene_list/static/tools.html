@@ -355,7 +355,8 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
           uses the coordinates in the Alliance gene file. WormBase's genetic map (cM) uses the genetic map positions
           in WormBase SimpleMine, with their errors. SGD's uses the genetic positions in SGD_features.tab (cM from the
           centromere, negative on the left arm; kept current) and, for the genes it has none for, SGD's two-point
-          mapping data (genetic_map.tab, no longer updated): 872 genes, the two agreeing wherever both place a gene.
+          mapping data (genetic_map.tab, no longer updated): 665 genes, the two agreeing wherever both place a gene
+          (the mapped loci with no sequence, and centromeres, are not genes in the Alliance gene file).
           Chromosomes are the sequences with at least 10 genes, in
           natural order; their lengths are the genome's where the build has it (SGD), otherwise the extent of their
           genes. SVG, PNG and TSV downloads.</p>
@@ -365,14 +366,16 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
       <div class="tool" id="snapshot">
         <h3>Genome Snapshot</h3>
         <p>The genome at a glance, as SGD's Genome Snapshot shows it. The inventory counts the features on each
-          chromosome: for SGD, the rows of SGD_features.tab placed on a chromosome itself (ORFs, RNA genes, ARSs,
-          LTRs, telomeres, centromeres; not their CDSs and introns), ORFs split into Verified, Uncharacterized and
-          Dubious; for other species, the genes of each biotype in the Alliance gene file. The GO part counts, for
-          each term of the species' own GO slim (the Yeast GO slim for SGD) or else the Alliance's, the genes
-          annotated to it or a more specific term. The phenotype part counts the genes under each observable one
-          level below the broad groups of the Ascomycete Phenotype Ontology; SGD's own page uses a slim of
-          observables its database marks, which these come close to. Each GO or phenotype bar opens its genes as a
-          list.</p>
+          chromosome, as a graph (the whole genome, or each chromosome's ORFs and other features) or a table: for
+          SGD, the rows of SGD_features.tab placed on a chromosome itself (ORFs, RNA genes, ARSs, LTRs, telomeres,
+          centromeres; not their CDSs and introns) and the 2-micron plasmid's genes (its own GFF), ORFs split into
+          Verified, Uncharacterized and Dubious; for other species, the genes of each biotype in the Alliance gene
+          file. The GO part counts, for SGD, the genes its go_slim_mapping.tab maps to each Yeast GO slim term
+          (from its manually curated and high-throughput annotations, as SGD's page counts them) and the genes
+          annotated to the aspect itself with ND ("annotated to unknown"); for other species, the genes annotated
+          to each term of their GO slim or a more specific one. The phenotype part counts the genes under each term
+          of SGD's phenotype slim, once per gene (SGD's page adds up a term's and its children's genes, so its
+          bars run longer). Each GO or phenotype bar opens its genes as a list.</p>
         <p class="where">All species (phenotype part: SGD, whose phenotypes use APO).</p>
       </div>
 

@@ -167,7 +167,7 @@ The development site is https://genelist.dev.yeastgenome.org.
   physical map (Mb, from the gene file's coordinates) is there for every species; WormBase also has its genetic
   map (cM, SimpleMine's genetic map positions with their errors, centred on 0 cM), shown first, and SGD has its
   own (cM from the centromere: SGD_features.tab's genetic positions, then `genetic_map.tab`'s two-point mapping
-  data for the genes it lacks; 872 genes, also a gene table column; `&kind=genetic` opens it). Chromosomes are the
+  data for the genes it lacks; 665 genes, also a gene table column; `&kind=genetic` opens it). Chromosomes are the
   sequences with at least 10 genes, unplaced scaffolds left out, in natural order (`gene_list.chromosomes`); their
   lengths are the genome's where the build has it (SGD), else the extent of their genes. SVG, PNG and TSV downloads.
 - **Links to a tool.** `<mod>/?tool=go-term-finder`, `<mod>/?tool=go-slim`, `<mod>/?tool=sequences`,
@@ -193,10 +193,13 @@ The development site is https://genelist.dev.yeastgenome.org.
   Venn). Filter, download, or analyze the partners. `?tool=interactions` puts them first and adds ten partners to
   the network, so one gene's interactions show.
 - **Genome Snapshot** (SGD's `/genomesnapshot`). `?tool=genome-snapshot`, no list needed: the features on each
-  chromosome (SGD: SGD_features.tab's rows placed on a chromosome, `chromosome_features`, ORFs split by status;
-  other species: genes by biotype), the genes under each term of the species' GO slim (SGD: the Yeast GO slim),
-  and, for SGD, the genes under each APO observable one level below its broad groups (SGD's own page uses a slim
-  its database marks). A GO or phenotype bar opens its genes as a list (`gene_list.snapshot`).
+  chromosome as a graph (whole genome, or each chromosome's ORFs and other features) or a table (SGD:
+  SGD_features.tab's rows placed on a chromosome and the 2-micron plasmid's genes from its GFF,
+  `chromosome_features`, ORFs split by status; other species: genes by biotype); the genes under each GO slim
+  term (SGD: its own `go_slim_mapping.tab`, plus "annotated to unknown", the genes with ND to the aspect; others:
+  their GO slim from annotations), the largest 30 first; and SGD's phenotype slim terms (genes counted once; SGD's
+  page sums a term's and its children's genes). A GO or phenotype bar opens its genes as a list
+  (`gene_list.snapshot`).
 - **Network.** Connections among the list genes:
   - protein-protein, genetic and other molecular interactions, and SGD regulation;
   - SPELL co-expression, co-cited papers and paralogs;
@@ -370,6 +373,7 @@ Extra-file kinds, and what each adds:
 | `protein_properties` | SGD `calculated_protein_info/protein_properties.tab` | download |
 | `features` | SGD `chromosomal_feature/SGD_features.tab` | feature status (Verified, Uncharacterized, Dubious) column; PatMatch's NotFeature; Genome Snapshot inventory; genetic map positions |
 | `genetic_map` | SGD `chromosomal_feature/genetic_map.tab` (two-point mapping data, no longer updated) | genetic map positions SGD_features.tab lacks |
+| `two_micron` | SGD `chromosomal_feature/scerevisiae_2-micron.gff` | the 2-micron plasmid's genes and length (Genome Snapshot) |
 | `coexpression` | SPELL `/api/downloads/coexpression_genes*.tsv.gz` (top 100 per gene) | co-expressed genes input, co-expression edges, column, download |
 | `refseq` | NCBI RefSeq genome annotation GFF | RefSeq IDs (column and input); no species uses it since the GENE files carry RefSeq IDs (SGD, WormBase, Xenbase; 9.3.0) |
 | `variants` | WormBase `c_elegans.PRJNA13758.{WS}.variations.vcf.gz` | variants with the genes they affect |

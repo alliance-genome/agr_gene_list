@@ -1,13 +1,17 @@
 """The Genome Snapshot, as SGD's (yeastgenome.org/genomesnapshot) shows it: the genome's inventory of features per
 chromosome (ORFs split into Verified, Uncharacterized and Dubious), and how many genes each GO slim term and each
-broad phenotype covers.
+phenotype slim term covers.
 
 SGD's inventory counts the features placed on the chromosomes themselves (SGD_features.tab rows whose parent is a
-chromosome: ORFs, RNA genes, ARSs, LTRs, telomeres, centromeres...); for another species it counts the genes of
-each biotype in the Alliance gene file. The GO part counts, for each term of the species' own GO slim (the Yeast GO
-slim for SGD) or else the Alliance's, the genes annotated to it or a more specific term. The phenotype part counts
-the genes under each observable one level below the eight broad groups of the Ascomycete Phenotype Ontology (APO);
-SGD picks its own slim of observables, which these come close to.
+chromosome: ORFs, RNA genes, ARSs, LTRs, telomeres, centromeres...) and the 2-micron plasmid's genes (its own GFF);
+for another species it counts the genes of each biotype in the Alliance gene file.
+
+GO: for SGD, its own mapping of genes to the Yeast GO slim (go_slim_mapping.tab, from its manually curated and
+high-throughput annotations, as its page counts them; the file's terms of other slims left out), with the genes annotated to the aspect's root with ND
+("annotated to unknown"); for another species, the genes annotated to each term of its own GO slim, or else the
+Alliance's, or a more specific term. Phenotype: the genes under each term of SGD's phenotype slim (the observables
+its page shows; SGD marks them in its database and publishes no list), counted once per gene where SGD's page adds
+up a term's and its children's genes.
 """
 import sqlite3
 import threading
@@ -15,15 +19,23 @@ from collections import defaultdict
 
 from . import chromosomes, goterms
 
-APO_ROOT = 'APO:0000017'            # observable
+# SGD's phenotype slim, as its Genome Snapshot shows it (2026-12-18)
+PHENOTYPE_SLIM = ('stress resistance', 'competitive fitness', 'metabolism and growth', 'viable',
+                  'chromosome/plasmid maintenance', 'haploinsufficient', 'lifespan', 'filamentous growth', 'inviable',
+                  'cellular morphology', 'sexual cycle', 'haploproficient', 'intracellular transport',
+                  'culture appearance', 'mitotic cell cycle', 'budding', 'viability', 'cell death', 'prion state')
+APO_ROOT = 'APO:0000017'            # observable: another species' APO terms are those two levels below it
+LENGTH_KEY = 'chromosome_length:'   # build_info: lengths of sequences the genome file lacks (SGD's 2-micron plasmid)
+LABELS = {'chrmt': 'Mito', '2-micron': '2-micron'}
 
 _cache = {}
 _lock = threading.Lock()
 
 
-def _chromosomes(con):
-    """[(chromosome, length or None)], in natural order: the genome's sequences (SGD), or the chromosomes of the
-    genes' coordinates with as many genes as the chromosome map draws."""
+def _chromosomes(con, info):
+    """[(chromosome, length or None)], in natural order: the genome's sequences (SGD) and any other sequence the
+    build has a length for, or the chromosomes of the genes' coordinates with as many genes as the chromosome map
+    draws."""
     try:
         lengths = dict(con.execute('SELECT chrom, length(seq) FROM genome'))
     except sqlite3.OperationalError:
@@ -32,9 +44,11 @@ def _chromosomes(con):
         lengths = {c: None for (c,) in con.execute(
             "SELECT chromosome FROM genes WHERE chromosome <> '' GROUP BY chromosome HAVING count(*) >= ?",
             (chromosomes.MIN_GENES,))}
+    extra = {k[len(LENGTH_KEY):]: int(v) for k, v in info.items() if k.startswith(LENGTH_KEY)}
     names = [c for c in lengths if not chromosomes.SCAFFOLD.match(c)]
     roman = any(chromosomes._roman(c.replace('chr', '')) for c in names if c not in ('X', 'chrX'))
-    return [(c, lengths[c]) for c in sorted(names, key=lambda c: chromosomes.order(c, roman))]
+    out = [(c, lengths[c]) for c in sorted(names, key=lambda c: chromosomes.order(c, roman))]
+    return out + [(c, n) for c, n in extra.items() if c not in lengths]
 
 
 def _inventory(con, chroms):
@@ -68,45 +82,60 @@ def _inventory(con, chroms):
     return source, rows
 
 
-def _go(inst):
-    """{slim, label, aspects: {aspect: {label, annotated, terms: [{id, name, url, genes}]}}}, or None."""
+def _go(inst, con):
+    """{slim, label, source, aspects: {aspect: {label, annotated, unknown, terms: [{id, name, url, genes}]}}}."""
     choices = goterms.slim_choices(inst)
-    if not choices:
-        return None
     own = goterms.SPECIES_SLIMS.get(inst.key)
-    choice = next((c for c in choices if own and c['key'] == own[0]), choices[0])
-    out = {'slim': choice['key'], 'label': choice['label'], 'aspects': {}}
-    for aspect, terms in choice['terms'].items():
+    mapped = inst.sets.get('goslim')         # SGD's own gene to slim mapping
+    if not choices and not mapped:
+        return None
+    choice = next((c for c in choices if own and c['key'] == own[0]), choices[0] if choices else None)
+    out = {'slim': own[0] if mapped and own else choice['key'], 'label': own[1] if mapped and own else choice['label'],
+           'source': 'mapping' if mapped else 'annotations', 'aspects': {}}
+    for aspect, (namespace, root, label) in goterms.ASPECTS.items():
         sets = inst.sets[{'P': 'go_process', 'F': 'go_function', 'C': 'go_component'}[aspect]]
-        rows = [{'id': t['id'], 'name': t['name'], 'url': inst.term_url(t['id']),
-                 'genes': len(sets.term_genes.get(t['id'], ()))} for t in terms]
+        if mapped:
+            # the mapping file also maps to other slims' terms (transport, biosynthetic process): keep the
+            # species' own slim, as SGD's page does
+            subset = inst.subsets.get(own[0]) if own else None
+            ids = [t for t in mapped.term_genes if t != root and inst.terms.get(t, ('', '', ''))[2] == namespace
+                   and (not subset or t in subset)]
+            genes = mapped.term_genes
+        elif aspect in choice['terms']:
+            ids, genes = [t['id'] for t in choice['terms'][aspect]], sets.term_genes
+        else:
+            continue
+        rows = [{'id': t, 'name': inst.terms[t][0], 'url': inst.term_url(t), 'genes': len(genes.get(t, ()))}
+                for t in ids]
         rows.sort(key=lambda r: (-r['genes'], r['name'].lower()))
-        out['aspects'][aspect] = {'label': goterms.ASPECTS[aspect][2], 'annotated': len(sets.background),
-                                  'terms': rows}
+        unknown = con.execute("SELECT count(DISTINCT gene_id) FROM go WHERE term_id = ? AND evidence = 'ND'",
+                              (root,)).fetchone()[0]
+        out['aspects'][aspect] = {'label': label, 'annotated': len(sets.background), 'unknown': unknown,
+                                  'terms': [r for r in rows if r['genes']]}
     return out
 
 
 def _phenotype(inst, con):
-    """{annotated, groups: [{id, name, genes, terms: [{id, name, url, genes}]}]} from APO, or None."""
+    """{annotated, slim, terms: [{id, name, url, genes}]}: SGD's phenotype slim, or else the APO observables one
+    level below APO's broad groups; None without APO annotations."""
     sets = inst.sets.get('phenotype')
     if not sets or not sets.background:
         return None
-    children = defaultdict(list)
-    for child, parent in con.execute("SELECT term_id, parent_id FROM term_parents WHERE term_id LIKE 'APO:%'"):
-        children[parent].append(child)
-    groups = []
-    for g in children.get(APO_ROOT, ()):
-        terms = [{'id': t, 'name': inst.terms.get(t, (t,))[0], 'url': inst.term_url(t),
-                  'genes': len(sets.term_genes.get(t, ()))} for t in children.get(g, ())]
-        terms = sorted((t for t in terms if t['genes']), key=lambda t: (-t['genes'], t['name'].lower()))
-        n = len(sets.term_genes.get(g, ()))
-        if n:
-            groups.append({'id': g, 'name': inst.terms.get(g, (g,))[0], 'url': inst.term_url(g), 'genes': n,
-                           'terms': terms})
-    if not groups:
-        return None
-    groups.sort(key=lambda g: (-g['genes'], g['name'].lower()))
-    return {'annotated': len(sets.background), 'groups': groups}
+    by_name = {}
+    for t, (name, ontology, _) in inst.terms.items():
+        if t.startswith('APO:') and name in PHENOTYPE_SLIM:
+            by_name[name] = t
+    ids = [by_name[n] for n in PHENOTYPE_SLIM if n in by_name]
+    slim = bool(ids)
+    if not slim:
+        children = defaultdict(list)
+        for child, parent in con.execute("SELECT term_id, parent_id FROM term_parents WHERE term_id LIKE 'APO:%'"):
+            children[parent].append(child)
+        ids = [t for g in children.get(APO_ROOT, ()) for t in children.get(g, ())]
+    terms = [{'id': t, 'name': inst.terms.get(t, (t,))[0], 'url': inst.term_url(t),
+              'genes': len(sets.term_genes.get(t, ()))} for t in ids]
+    terms = sorted((t for t in terms if t['genes']), key=lambda t: (-t['genes'], t['name'].lower()))
+    return {'annotated': len(sets.background), 'slim': slim, 'terms': terms} if terms else None
 
 
 def snapshot(inst):
@@ -116,11 +145,14 @@ def snapshot(inst):
         if hit and hit[0] is inst:
             return hit[1]
     with inst.db() as con:
-        chroms = _chromosomes(con)
+        chroms = _chromosomes(con, inst.info)
         source, rows = _inventory(con, [c for c, _ in chroms])
+        go = _go(inst, con)
         phenotype = _phenotype(inst, con)
-    out = {'chromosomes': [{'name': c, 'length': n} for c, n in chroms], 'source': source, 'features': rows,
-           'genes': len(inst.genes), 'go': _go(inst), 'phenotype': phenotype}
+    out = {'chromosomes': [{'name': c, 'label': LABELS.get(c, c.replace('chr', '')), 'length': n}
+                           for c, n in chroms],
+           'source': source, 'features': rows, 'genes': len(inst.genes), 'go': go, 'phenotype': phenotype,
+           'built': inst.info.get('built'), 'release': inst.info.get('release')}
     with _lock:
         _cache[inst.db_path] = (inst, out)
     return out

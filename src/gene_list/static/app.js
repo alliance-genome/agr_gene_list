@@ -1357,7 +1357,7 @@ function snapshotBars(rows, max) {
     const label = r.onclick ? el('button', { class: 'link small', onclick: r.onclick, title: r.title || '' },
       r.label) : r.label;
     return [el('div', { class: 'gs-label' }, label), el('div', { class: 'gs-track' },
-      el('div', { class: 'gs-bar', style: `width:${width}` }, ...parts),
+      el('div', { class: r.other ? 'gs-bar gs-other' : 'gs-bar', style: `width:${width}` }, ...parts),
       el('span', { class: 'gs-n' }, r.value.toLocaleString()))];
   }));
 }
@@ -1378,6 +1378,81 @@ async function snapshotList(kind, term, name, label) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+// The whole genome's features as one chart, or each chromosome's ORFs and other features
+function inventoryGraph(r) {
+  const orf = r.features.find((f) => f.qualifiers.length);
+  const other = r.features.filter((f) => f !== orf);
+  const legend = (n, quals) => el('p', { class: 'note' }, `${n.toLocaleString()} ORFs:`,
+    ...quals.map((q, i) => [el('span', { class: `gs-key gs-q${i}` }),
+      `${n ? Math.round(100 * q.value / n) : 0}% ${q.name}`]).flat());
+  const whole = el('div', {},
+    orf ? legend(orf.total, orf.qualifiers.map((q) => ({ name: q.name, value: q.total }))) : '',
+    snapshotBars(r.features.map((f) => ({ label: f.type.replace(/_/g, ' '), value: f.total, other: f !== orf,
+      parts: f.qualifiers.map((q) => ({ name: q.name, value: q.total })) })),
+    Math.max(...r.features.map((f) => f.total), 1)));
+  if (!orf) return whole;
+  // each chromosome: its ORFs by status and its other features, all to one scale
+  const jbrowse = (cfg.sequence_links || {}).jbrowse;
+  const inGenome = new Set((cfg.chromosomes || []).map((c) => c.name));
+  const per = r.chromosomes.map((c) => {
+    const n = orf.counts[c.name] || 0;
+    const quals = orf.qualifiers.map((q) => ({ name: q.name, value: q.counts[c.name] || 0 }));
+    return { c, n, quals, other: other.reduce((a, f) => a + (f.counts[c.name] || 0), 0) };
+  });
+  const top = Math.max(...per.map((x) => Math.max(x.n, x.other)), 1);
+  const byChrom = el('div', { hidden: true }, ...per.map(({ c, n, quals, other: rest }) => el('div',
+    { class: 'gs-chrom' },
+    el('h4', {}, c.label === 'Mito' ? 'Mitochondrial genome' : c.label === '2-micron' ? '2-micron plasmid'
+      : `Chromosome ${c.label}`,
+    c.length ? el('span', { class: 'count' }, ` · ${c.length.toLocaleString()} bp`) : '',
+    jbrowse && c.length && inGenome.has(c.name) ? [' · ', el('a', { href: jbrowse.replace('{loc}',
+      `${c.name}:1..${c.length}`), target: 'jbrowse', class: 'small' }, 'JBrowse')] : ''),
+    legend(n, quals),
+    snapshotBars([{ label: 'ORF', value: n, parts: quals }, { label: 'Other', value: rest, other: true }], top))));
+  const toggle = el('button', { class: 'link small' }, 'Show by chromosome');
+  toggle.onclick = () => {
+    byChrom.hidden = !byChrom.hidden;
+    whole.hidden = !byChrom.hidden;
+    toggle.textContent = byChrom.hidden ? 'Show by chromosome' : 'Show the whole genome';
+  };
+  return el('div', {}, el('div', { class: 'row' }, toggle), whole, byChrom);
+}
+
+function inventoryTable(r) {
+  const orf = r.features.find((f) => f.qualifiers.length);
+  const rows = r.features.flatMap((f) => [[f.type.replace(/_/g, ' '), f.counts, f.total],
+    ...(f === orf ? f.qualifiers.map((q) => [`${q.name} ${f.type}`, q.counts, q.total]) : [])]);
+  const lengthTotal = r.chromosomes.reduce((a, c) => a + (c.length || 0), 0);
+  const save = el('button', { class: 'link small' }, 'Download TSV');
+  save.onclick = () => saveTsv(`${cfg.key}_genome_inventory.tsv`, ['feature type',
+    ...r.chromosomes.map((c) => c.label), 'total'], [['length (bp)', ...r.chromosomes.map((c) => c.length ?? ''),
+    lengthTotal || ''], ...rows.map(([t, counts, total]) => [t, ...r.chromosomes.map((c) => counts[c.name] || 0),
+    total])]);
+  return el('div', {}, el('div', { class: 'row' }, save),
+    el('div', { class: 'scroll seq-table' }, el('table', { class: 'grid' },
+      el('thead', {}, el('tr', {}, el('th', {}, 'Feature type'), ...r.chromosomes.map((c) => el('th', {}, c.label)),
+        el('th', {}, 'Total'))),
+      el('tbody', {},
+        lengthTotal ? el('tr', {}, el('td', {}, 'Length (bp)'), ...r.chromosomes.map((c) => el('td', { class: 'n' },
+          c.length ? c.length.toLocaleString() : '')), el('td', { class: 'n' }, lengthTotal.toLocaleString())) : '',
+        ...rows.map(([t, counts, total]) => el('tr', {}, el('td', {}, t), ...r.chromosomes.map((c) => el('td',
+          { class: 'n' }, (counts[c.name] || 0).toLocaleString())), el('td', { class: 'n' },
+          total.toLocaleString())))))));
+}
+
+// two views of one section, as tabs (SGD's Graph and Table)
+function viewTabs(views) {
+  const body = el('div');
+  const buttons = views.map(([label, make], i) => el('button', { class: i ? '' : 'active', onclick: () => {
+    buttons.forEach((b, j) => b.classList.toggle('active', i === j));
+    body.replaceChildren(make());
+  } }, label));
+  body.replaceChildren(views[0][1]());
+  return el('div', {}, el('div', { class: 'gs-tabs', role: 'tablist' }, ...buttons), body);
+}
+
+const SNAPSHOT_SHOWN = 30;         // GO slim bars shown before "Show all"
+
 async function genomeSnapshot(box) {
   busy(box, 'Taking the snapshot…');
   let r;
@@ -1387,69 +1462,55 @@ async function genomeSnapshot(box) {
     fail(box, e);
     return;
   }
-  const chroms = r.chromosomes.map((c) => c.name);
-  const short = (c) => c.replace(/^chr/, '');
-  // the inventory: the whole genome as bars, each chromosome in a table
-  const orf = r.features.find((f) => f.qualifiers.length);
-  const max = Math.max(...r.features.map((f) => f.total), 1);
-  const bars = snapshotBars(r.features.map((f) => ({ label: f.type.replace(/_/g, ' '), value: f.total,
-    parts: f.qualifiers.map((q) => ({ name: q.name, value: q.total })) })), max);
-  const legend = orf ? el('p', { class: 'note' }, `${orf.total.toLocaleString()} ORFs:`,
-    ...orf.qualifiers.map((q, i) => [el('span', { class: `gs-key gs-q${i}` }),
-      `${Math.round(100 * q.total / orf.total)}% ${q.name} (${q.total.toLocaleString()})`]).flat()) : '';
-  const tableRows = r.features.flatMap((f) => [[f.type.replace(/_/g, ' '), f.counts, f.total],
-    ...f.qualifiers.map((q) => [`  ${q.name}`, q.counts, q.total])]);
-  const save = el('button', { class: 'link small' }, 'Download TSV');
-  save.onclick = () => saveTsv(`${cfg.key}_genome_inventory.tsv`, ['feature type', ...chroms, 'total'],
-    [['length (bp)', ...r.chromosomes.map((c) => c.length ?? ''), r.chromosomes.reduce((a, c) => a + (c.length
-      || 0), 0) || ''], ...tableRows.map(([t, counts, total]) => [t.trim(), ...chroms.map((c) => counts[c] || 0),
-      total])]);
-  const byChrom = el('details', {}, el('summary', {}, 'By chromosome'),
-    el('div', { class: 'row' }, save),
-    el('div', { class: 'scroll seq-table' }, el('table', { class: 'grid' },
-      el('thead', {}, el('tr', {}, el('th', {}, 'Feature type'), ...chroms.map((c) => el('th', {}, short(c))),
-        el('th', {}, 'Total'))),
-      el('tbody', {},
-        r.chromosomes.some((c) => c.length) ? el('tr', {}, el('td', {}, 'Length (bp)'),
-          ...r.chromosomes.map((c) => el('td', { class: 'n' }, c.length ? c.length.toLocaleString() : '')),
-          el('td', { class: 'n' }, r.chromosomes.reduce((a, c) => a + (c.length || 0), 0).toLocaleString())) : '',
-        ...tableRows.map(([t, counts, total]) => el('tr', {}, el('td', {}, t.startsWith(' ') ? el('span',
-          { style: 'padding-left:1.2em' }, t.trim()) : t), ...chroms.map((c) => el('td', { class: 'n' },
-          (counts[c] || 0).toLocaleString())), el('td', { class: 'n' }, total.toLocaleString())))))));
-  const parts = [el('h3', {}, 'Genome inventory', el('span', { class: 'count' }, r.source === 'features'
-    ? ` · features on ${chroms.length} chromosomes` : ` · ${r.genes.toLocaleString()} genes by biotype`)),
-  el('p', { class: 'note' }, r.source === 'features' ? 'The features placed on the chromosomes (SGD_features.tab): '
-    + 'ORFs, RNA genes, ARSs, LTRs, telomeres, centromeres and more; ORFs split by status.'
-    : 'The genes on the chromosomes, by biotype (the Alliance gene file).'), legend, bars, byChrom];
-  // GO slim terms, an aspect at a time
+  const when = r.built ? ` (built ${r.built.slice(0, 10)}, Alliance release ${r.release})` : '';
+  const parts = [el('p', {}, `The annotation status of the ${cfg.species} genome${when}: its features, and how its `
+    + 'genes are annotated to GO slim and phenotype slim terms. '
+    + (r.source === 'features' ? 'All of it comes from SGD\'s download files and the Alliance release.' : '')),
+  el('h3', {}, 'Genome inventory', el('span', { class: 'count' }, r.source === 'features'
+    ? ` · features on ${r.chromosomes.length} chromosomes and plasmids` : ` · ${r.genes.toLocaleString()} genes `
+    + 'by biotype')),
+  el('p', { class: 'note' }, r.source === 'features' ? 'The features placed on the chromosomes (SGD_features.tab) and '
+    + 'the 2-micron plasmid: ORFs (by status), RNA genes, ARSs, LTRs, telomeres, centromeres and more.'
+    : 'The genes on the chromosomes, by biotype (the Alliance gene file).'),
+  viewTabs([['Graph', () => inventoryGraph(r)], ['Table', () => inventoryTable(r)]])];
+  // GO slim terms, an aspect at a time, the most genes first
   if (r.go) {
     const aspects = Object.keys(r.go.aspects);
     const out = el('div');
-    const pick = (a) => {
+    const pick = (a, all = false) => {
       const x = r.go.aspects[a];
-      out.replaceChildren(el('p', { class: 'note' }, `${x.annotated.toLocaleString()} genes have a `
-        + `${x.label.toLowerCase()} annotation; each bar counts the genes annotated to the term or a more `
-        + 'specific one.'), snapshotBars(x.terms.filter((t) => t.genes).map((t) => ({ label: t.name, value: t.genes,
-        title: `${t.id}: analyze its genes`, onclick: () => snapshotList('go', t.id, t.name, 'GO term') })),
-      Math.max(...x.terms.map((t) => t.genes), 1)));
+      const rows = [...(x.unknown ? [{ label: 'annotated to unknown', value: x.unknown, other: true,
+        title: `genes annotated to ${x.label.toLowerCase()} itself (ND: no biological data available)` }] : []),
+      ...x.terms.map((t) => ({ label: t.name, value: t.genes, title: `${t.id}: analyze its genes`,
+        onclick: () => snapshotList(r.go.source === 'mapping' ? 'goslim' : 'go', t.id, t.name, 'GO slim term') }))];
+      const more = rows.length > SNAPSHOT_SHOWN && !all ? el('p', { class: 'note' },
+        `The ${SNAPSHOT_SHOWN} largest of ${rows.length} are shown. `, el('button', { class: 'link small',
+          onclick: () => pick(a, true) }, 'Show all')) : '';
+      out.replaceChildren(snapshotBars(all ? rows : rows.slice(0, SNAPSHOT_SHOWN),
+        Math.max(...rows.map((x) => x.value), 1)), more);
     };
     parts.push(el('h3', {}, 'GO annotations', el('span', { class: 'count' }, ` · ${r.go.label}`)),
+      el('p', { class: 'note' }, r.go.source === 'mapping' ? 'The genes SGD maps to each term of the Yeast GO slim '
+        + '(go_slim_mapping.tab, from its manually curated and high-throughput annotations), and the genes '
+        + 'annotated to the aspect itself with ND ("annotated to unknown"). A gene can map to more than one term. '
+        + 'Click a term to analyze its genes.' : 'The genes annotated to each slim term or a more specific one. '
+        + 'Click a term to analyze its genes.'),
       el('div', { class: 'row', role: 'radiogroup' }, ...aspects.map((a, i) => el('label', {}, el('input', {
         type: 'radio', name: 'gs-aspect', value: a, checked: i === 0, onchange: () => pick(a) }),
       ` ${r.go.aspects[a].label}`))), out);
     pick(aspects[0]);
   }
-  // broad phenotypes: each APO group with its observables
   if (r.phenotype) {
-    const top = Math.max(...r.phenotype.groups.flatMap((g) => g.terms.map((t) => t.genes)), 1);
+    const p = r.phenotype;
     parts.push(el('h3', {}, 'Phenotype annotations', el('span', { class: 'count' },
-      ` · ${r.phenotype.annotated.toLocaleString()} genes with a phenotype`)),
-    el('p', { class: 'note' }, 'The genes with a mutant phenotype under each observable of the Ascomycete '
-      + 'Phenotype Ontology (APO), one level below its broad groups.'),
-    ...r.phenotype.groups.map((g) => el('details', { open: true }, el('summary', {}, `${g.name} `,
-      el('span', { class: 'note' }, `${g.genes.toLocaleString()} genes`)),
-    snapshotBars(g.terms.map((t) => ({ label: t.name, value: t.genes, title: `${t.id}: analyze its genes`,
-      onclick: () => snapshotList('phenotype', t.id, t.name, 'phenotype') })), top))));
+      ` · ${p.annotated.toLocaleString()} genes with a phenotype`)),
+    el('p', { class: 'note' }, p.slim ? 'The genes with a mutant phenotype under each term of SGD\'s phenotype slim '
+      + '(Ascomycete Phenotype Ontology observables), each gene counted once. Click a term to analyze its genes.'
+      : 'The genes with a mutant phenotype under each observable of the Ascomycete Phenotype Ontology, one level '
+      + 'below its broad groups. Click a term to analyze its genes.'),
+    snapshotBars(p.terms.map((t) => ({ label: t.name, value: t.genes, title: `${t.id}: analyze its genes`,
+      onclick: () => snapshotList('phenotype', t.id, t.name, 'phenotype') })),
+    Math.max(...p.terms.map((t) => t.genes), 1)));
   }
   box.replaceChildren(el('section', { class: 'enrich' }, ...parts));
 }
