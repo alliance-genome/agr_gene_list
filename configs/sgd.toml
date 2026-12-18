@@ -49,6 +49,8 @@ chemical = "literature/phenotype_data.tab"
 coexpression = "https://www.alliancegenome.org/spell/sgd/api/downloads/coexpression_genes.tsv.gz"
 # Verified / Uncharacterized / Dubious
 features = "chromosomal_feature/SGD_features.tab"
+# SGD's two-point genetic mapping data (no longer updated): genetic map positions SGD_features.tab lacks
+genetic_map = "chromosomal_feature/genetic_map.tab"
 # The S288C genome and gene models that Alliance JBrowse 2 shows, for gene and region sequences (the Sequences tab;
 # gene_list.sequences). The gene models are kept per Alliance release.
 genome = "https://s3.amazonaws.com/agrjbrowse/fasta/GCF_000146045.2_R64_genomic.fna.gz"

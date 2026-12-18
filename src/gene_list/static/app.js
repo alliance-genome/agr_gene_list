@@ -164,8 +164,10 @@ function showTab(name) {
   if (name === 'sequences' && !drawn.sequences) runSequences();
   if (name === 'chromosomes' && !drawn.chromosomes) runChromosomeMap();
   if (name === 'network') {
-    if (!drawn.network) runNetwork();
-    else if (network) network.resize();
+    if (!drawn.network) {
+      runNetwork();
+      runInteractions();
+    } else if (network) network.resize();
   }
   if (name === 'expression' && cfg.spell && !drawn.expression) runExpression();
   if (name === 'pathways' && !drawn.pathways) runListPathways();
@@ -254,6 +256,7 @@ function startAnalysis() {
   $('#heatmap').replaceChildren();
   $('#cy').replaceChildren();
   $('#network-info').replaceChildren();
+  $('#interaction-list').replaceChildren();
   $('#gene-grid').replaceChildren();
   // stay on the tab the user is on (they may have switched while the list was looked up)
   const active = document.querySelector('.tabs button.active');
@@ -1243,6 +1246,214 @@ function networkTsv() {
     e.records, e.references, (e.terms || e.methods || []).join('; ')]));
 }
 
+// ----- the list's interactions, as SGD's Interaction Search and Interactions pages list a gene's: one row per list
+// gene, partner and kind, and each gene's partners by kind (SGD's physical/genetic Venn counts)
+
+const INTERACTION_ROWS = 500;          // rows drawn at once; the download has them all
+const INTERACTION_KIND_LABELS = { physical: 'Physical', genetic: 'Genetic', molecular: 'Other molecular' };
+
+async function runInteractions() {
+  const box = $('#interaction-list');
+  const kinds = (cfg.network_kinds || []).map((k) => k.key).filter((k) => k in INTERACTION_KIND_LABELS);
+  if (!kinds.length) {
+    box.replaceChildren();
+    return;
+  }
+  busy(box, 'Listing the interactions…');
+  let r;
+  try {
+    r = await json('interactions', { genes: geneIds(), kinds });
+  } catch (e) {
+    fail(box, e);
+    return;
+  }
+  box.replaceChildren(interactionList(r));
+}
+
+function interactionList(r) {
+  const name = (id) => r.names[id] || { id, symbol: id };
+  const inList = new Set(r.genes.map((g) => g.gene));
+  const refLink = (x) => (x.startsWith('PMID:') ? el('a', { href: `https://pubmed.ncbi.nlm.nih.gov/${x.slice(5)}/`,
+    target: 'ref' }, x) : x);
+  const kind = el('select', { 'aria-label': 'Kind of interaction' }, el('option', { value: '' }, 'All kinds'),
+    ...r.kinds.map((k) => el('option', { value: k }, INTERACTION_KIND_LABELS[k])));
+  const q = el('input', { type: 'search', placeholder: 'Filter: gene, type or assay', 'aria-label':
+    'Filter the interactions', class: 'pm-pattern' });
+  const among = el('input', { type: 'checkbox' });
+  const count = el('span', { class: 'note' });
+  const body = el('tbody');
+  const more = el('p', { class: 'note' });
+  const save = el('button', { class: 'link small' }, 'Download TSV');
+  const use = el('button', {});
+  let shown = [];
+  const draw = () => {
+    const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    shown = r.rows.filter((x) => (!kind.value || x.kind === kind.value) && (!among.checked || inList.has(x.partner))
+      && words.every((w) => [name(x.gene).symbol, name(x.partner).symbol, name(x.partner).systematic, ...x.types,
+        ...x.methods].some((v) => (v || '').toLowerCase().includes(w))));
+    const partners = new Set(shown.map((x) => x.partner));
+    count.textContent = `${shown.length} of ${r.rows.length} rows, ${partners.size} partners`;
+    use.textContent = `Analyze these ${partners.size} partners`;
+    use.disabled = !partners.size;
+    body.replaceChildren(...shown.slice(0, INTERACTION_ROWS).map((x) => el('tr', {},
+      el('td', {}, geneLink(name(x.gene))), el('td', {}, geneLink(name(x.partner))),
+      el('td', {}, INTERACTION_KIND_LABELS[x.kind] || x.kind), el('td', {}, x.types.join('; ')),
+      el('td', {}, x.methods.join('; ')), el('td', { class: 'n' }, x.records),
+      el('td', { title: x.references.join(' ') }, x.references.length > 3 ? `${x.references.length} references`
+        : x.references.map((ref, i) => [i ? ', ' : '', refLink(ref)]).flat()))));
+    more.textContent = shown.length > INTERACTION_ROWS ? `The first ${INTERACTION_ROWS} rows are shown; filter `
+      + 'them, or download them all.' : '';
+  };
+  kind.onchange = draw;
+  q.oninput = draw;
+  among.onchange = draw;
+  save.onclick = () => saveTsv(`${cfg.key}_interactions.tsv`, ['gene id', 'gene', 'partner id', 'partner', 'kind',
+    'interaction types', 'assays', 'records', 'references'], shown.map((x) => [x.gene, name(x.gene).symbol,
+    x.partner, name(x.partner).symbol, x.kind, x.types.join('; '), x.methods.join('; '), x.records,
+    x.references.join(' ')]));
+  use.onclick = () => {
+    const partners = [...new Set(shown.map((x) => x.partner))];
+    $('#genes').value = partners.map((g) => name(g).systematic || name(g).symbol).join('\n');
+    sourceNote = [`The interaction partners of ${r.genes.length === 1 ? name(r.genes[0].gene).symbol
+      : `your ${r.genes.length} genes`}${kind.value ? ` (${INTERACTION_KIND_LABELS[kind.value].toLowerCase()})`
+      : ''}.`];
+    analyze();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  draw();
+  const summary = r.genes.length <= 200 ? el('div', { class: 'scroll seq-table' }, el('table', { class: 'grid' },
+    el('thead', {}, el('tr', {}, ...['Gene', ...r.kinds.map((k) => `${INTERACTION_KIND_LABELS[k]} partners`),
+      ...(r.kinds.includes('physical') && r.kinds.includes('genetic') ? ['Both physical and genetic'] : []),
+      'All partners'].map((h) => el('th', {}, h)))),
+    el('tbody', {}, ...r.genes.map((g) => el('tr', {}, el('td', {}, geneLink(name(g.gene))),
+      ...r.kinds.map((k) => el('td', { class: 'n' }, g[k])),
+      ...(r.kinds.includes('physical') && r.kinds.includes('genetic') ? [el('td', { class: 'n' }, g.both)] : []),
+      el('td', { class: 'n' }, g.partners)))))) : '';
+  return el('section', { class: 'enrich' },
+    el('h3', {}, 'Interactions', el('span', { class: 'count' }, ` ${r.rows.length} gene–partner pairs`)),
+    el('p', { class: 'note' }, 'Each list gene\'s interaction partners from the Alliance\'s interaction files '
+      + '(BioGRID, IntAct and others): one row per gene, partner and kind, with the interaction types, assays, '
+      + 'records and references; most references first.'),
+    summary,
+    el('div', { class: 'row' }, kind, q, el('label', {}, among, ' Only partners in the list'), count),
+    el('div', { class: 'row' }, save, use),
+    r.rows.length ? el('div', { class: 'scroll seq-table' }, el('table', { class: 'grid' },
+      el('thead', {}, el('tr', {}, ...['Gene', 'Partner', 'Kind', 'Interaction type', 'Assay', 'Records',
+        'References'].map((h) => el('th', {}, h)))), body)) : el('p', { class: 'note' },
+      'None of the list genes has an interaction.'),
+    more);
+}
+
+// ----- Genome Snapshot (gene_list.snapshot), as SGD's: the features on each chromosome, and the genes under each GO
+// slim term and each broad phenotype; a GO or phenotype bar opens its genes as a list
+
+const QUALIFIERS = ['Verified', 'Uncharacterized', 'Dubious'];
+
+function snapshotBars(rows, max) {
+  return el('div', { class: 'gs-bars' }, ...rows.flatMap((r) => {
+    const width = `${Math.max(0.3, 85 * r.value / (max || 1))}%`;      // room for the count beside the longest
+    const parts = r.parts && r.parts.length ? r.parts.map((p, i) => el('span', { class: `gs-q${i}`, title:
+      `${p.name}: ${p.value.toLocaleString()}`, style: `width:${100 * p.value / (r.value || 1)}%` })) : [];
+    const label = r.onclick ? el('button', { class: 'link small', onclick: r.onclick, title: r.title || '' },
+      r.label) : r.label;
+    return [el('div', { class: 'gs-label' }, label), el('div', { class: 'gs-track' },
+      el('div', { class: 'gs-bar', style: `width:${width}` }, ...parts),
+      el('span', { class: 'gs-n' }, r.value.toLocaleString()))];
+  }));
+}
+
+async function snapshotList(kind, term, name, label) {
+  let r;
+  try {
+    r = await json(`term-genes?kind=${kind}&term=${encodeURIComponent(term)}&descendants=true&top=1`);
+  } catch (e) {
+    alert(e.message);
+    return;
+  }
+  const list = r.genes.slice(0, cfg.max_list);
+  $('#genes').value = list.map((g) => g.id || g.symbol).join('\n');
+  sourceNote = [`The genes annotated to the ${label} "${name}" (${term}) or a more specific term, from the Genome `
+    + `Snapshot${r.genes.length > list.length ? `; the first ${list.length} of ${r.genes.length}` : ''}.`];
+  analyze();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function genomeSnapshot(box) {
+  busy(box, 'Taking the snapshot…');
+  let r;
+  try {
+    r = await json('genome-snapshot');
+  } catch (e) {
+    fail(box, e);
+    return;
+  }
+  const chroms = r.chromosomes.map((c) => c.name);
+  const short = (c) => c.replace(/^chr/, '');
+  // the inventory: the whole genome as bars, each chromosome in a table
+  const orf = r.features.find((f) => f.qualifiers.length);
+  const max = Math.max(...r.features.map((f) => f.total), 1);
+  const bars = snapshotBars(r.features.map((f) => ({ label: f.type.replace(/_/g, ' '), value: f.total,
+    parts: f.qualifiers.map((q) => ({ name: q.name, value: q.total })) })), max);
+  const legend = orf ? el('p', { class: 'note' }, `${orf.total.toLocaleString()} ORFs:`,
+    ...orf.qualifiers.map((q, i) => [el('span', { class: `gs-key gs-q${i}` }),
+      `${Math.round(100 * q.total / orf.total)}% ${q.name} (${q.total.toLocaleString()})`]).flat()) : '';
+  const tableRows = r.features.flatMap((f) => [[f.type.replace(/_/g, ' '), f.counts, f.total],
+    ...f.qualifiers.map((q) => [`  ${q.name}`, q.counts, q.total])]);
+  const save = el('button', { class: 'link small' }, 'Download TSV');
+  save.onclick = () => saveTsv(`${cfg.key}_genome_inventory.tsv`, ['feature type', ...chroms, 'total'],
+    [['length (bp)', ...r.chromosomes.map((c) => c.length ?? ''), r.chromosomes.reduce((a, c) => a + (c.length
+      || 0), 0) || ''], ...tableRows.map(([t, counts, total]) => [t.trim(), ...chroms.map((c) => counts[c] || 0),
+      total])]);
+  const byChrom = el('details', {}, el('summary', {}, 'By chromosome'),
+    el('div', { class: 'row' }, save),
+    el('div', { class: 'scroll seq-table' }, el('table', { class: 'grid' },
+      el('thead', {}, el('tr', {}, el('th', {}, 'Feature type'), ...chroms.map((c) => el('th', {}, short(c))),
+        el('th', {}, 'Total'))),
+      el('tbody', {},
+        r.chromosomes.some((c) => c.length) ? el('tr', {}, el('td', {}, 'Length (bp)'),
+          ...r.chromosomes.map((c) => el('td', { class: 'n' }, c.length ? c.length.toLocaleString() : '')),
+          el('td', { class: 'n' }, r.chromosomes.reduce((a, c) => a + (c.length || 0), 0).toLocaleString())) : '',
+        ...tableRows.map(([t, counts, total]) => el('tr', {}, el('td', {}, t.startsWith(' ') ? el('span',
+          { style: 'padding-left:1.2em' }, t.trim()) : t), ...chroms.map((c) => el('td', { class: 'n' },
+          (counts[c] || 0).toLocaleString())), el('td', { class: 'n' }, total.toLocaleString())))))));
+  const parts = [el('h3', {}, 'Genome inventory', el('span', { class: 'count' }, r.source === 'features'
+    ? ` · features on ${chroms.length} chromosomes` : ` · ${r.genes.toLocaleString()} genes by biotype`)),
+  el('p', { class: 'note' }, r.source === 'features' ? 'The features placed on the chromosomes (SGD_features.tab): '
+    + 'ORFs, RNA genes, ARSs, LTRs, telomeres, centromeres and more; ORFs split by status.'
+    : 'The genes on the chromosomes, by biotype (the Alliance gene file).'), legend, bars, byChrom];
+  // GO slim terms, an aspect at a time
+  if (r.go) {
+    const aspects = Object.keys(r.go.aspects);
+    const out = el('div');
+    const pick = (a) => {
+      const x = r.go.aspects[a];
+      out.replaceChildren(el('p', { class: 'note' }, `${x.annotated.toLocaleString()} genes have a `
+        + `${x.label.toLowerCase()} annotation; each bar counts the genes annotated to the term or a more `
+        + 'specific one.'), snapshotBars(x.terms.filter((t) => t.genes).map((t) => ({ label: t.name, value: t.genes,
+        title: `${t.id}: analyze its genes`, onclick: () => snapshotList('go', t.id, t.name, 'GO term') })),
+      Math.max(...x.terms.map((t) => t.genes), 1)));
+    };
+    parts.push(el('h3', {}, 'GO annotations', el('span', { class: 'count' }, ` · ${r.go.label}`)),
+      el('div', { class: 'row', role: 'radiogroup' }, ...aspects.map((a, i) => el('label', {}, el('input', {
+        type: 'radio', name: 'gs-aspect', value: a, checked: i === 0, onchange: () => pick(a) }),
+      ` ${r.go.aspects[a].label}`))), out);
+    pick(aspects[0]);
+  }
+  // broad phenotypes: each APO group with its observables
+  if (r.phenotype) {
+    const top = Math.max(...r.phenotype.groups.flatMap((g) => g.terms.map((t) => t.genes)), 1);
+    parts.push(el('h3', {}, 'Phenotype annotations', el('span', { class: 'count' },
+      ` · ${r.phenotype.annotated.toLocaleString()} genes with a phenotype`)),
+    el('p', { class: 'note' }, 'The genes with a mutant phenotype under each observable of the Ascomycete '
+      + 'Phenotype Ontology (APO), one level below its broad groups.'),
+    ...r.phenotype.groups.map((g) => el('details', { open: true }, el('summary', {}, `${g.name} `,
+      el('span', { class: 'note' }, `${g.genes.toLocaleString()} genes`)),
+    snapshotBars(g.terms.map((t) => ({ label: t.name, value: t.genes, title: `${t.id}: analyze its genes`,
+      onclick: () => snapshotList('phenotype', t.id, t.name, 'phenotype') })), top))));
+  }
+  box.replaceChildren(el('section', { class: 'enrich' }, ...parts));
+}
+
 // ----- expression (SPELL)
 
 async function runExpression() {
@@ -1911,8 +2122,8 @@ function restrictionMap(list, length, width) {
 }
 
 // ----- Chromosome map: where the list's genes are on the chromosomes (gene_list.chromosomes), on the physical map
-// (Mb; every species) or WormBase's genetic map (cM, from SimpleMine). Drawn as SVG: the chromosomes side by side to
-// one scale, each list gene a tick with its name beside it (names pushed apart so they don't overlap)
+// (Mb; every species) or the genetic map (cM: WormBase's from SimpleMine, SGD's). Drawn as SVG: the chromosomes
+// side by side to one scale, each list gene a tick with its name beside it (names pushed apart so they don't overlap)
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const MAP_KINDS = { genetic: 'Genetic map (cM)', physical: 'Physical map (Mb)' };
@@ -1936,8 +2147,10 @@ function buildChromosomeMap() {
   const tab = $('.tabs [data-tab=chromosomes]');
   tab.hidden = !kinds.length;
   if (tab.hidden) return;
-  // WormBase users asked for the genetic map: it comes first where there is one
-  const ordered = ['genetic', 'physical'].filter((k) => kinds.includes(k));
+  // WormBase users asked for the genetic map: it comes first there; &kind=genetic asks for it anywhere
+  const asked = new URLSearchParams(location.search).get('kind');
+  const ordered = (asked === 'genetic' || (cfg.key === 'wb' && asked !== 'physical') ? ['genetic', 'physical']
+    : ['physical', 'genetic']).filter((k) => kinds.includes(k));
   $('#chrom-kinds').replaceChildren(...ordered.map((k, i) => el('label', {}, el('input', { type: 'radio',
     name: 'chrom-kind', value: k, checked: i === 0, onchange: () => drawn.chromosomes && runChromosomeMap() }),
   ` ${MAP_KINDS[k]}`)));
@@ -2045,7 +2258,9 @@ function drawChromosomeMap(m) {
   });
   box.replaceChildren(svg);
   const shown = m.genes.length;
-  const lengths = genetic ? 'Positions are WormBase\'s genetic map positions (SimpleMine), with their errors; '
+  const lengths = genetic ? (cfg.key === 'sgd' ? 'Positions are SGD\'s genetic map positions, in cM from the '
+    + 'centromere (negative: the left arm), from its features file and two-point mapping data; '
+    : 'Positions are WormBase\'s genetic map positions (SimpleMine), with their errors; ')
     + 'each chromosome is drawn from its leftmost to its rightmost gene, centred on 0 cM.'
     : chroms.every((c) => c.length_known) ? 'Chromosomes are drawn to their full lengths.'
       : 'Chromosome lengths are the extent of their annotated genes.';
@@ -2208,8 +2423,8 @@ const TOOLS = {
   'go-slim': ['goslim', 'GO Slim Mapper', 'Sort your genes into broad GO categories, the terms of a GO slim. ' +
     'Paste or upload your genes and click Run GO Slim Mapper; choose the slim, the aspect and its terms below.'],
   'chromosome-map': ['chromosomes', 'Chromosome map', 'See where your genes are on the chromosomes: on the ' +
-    'genetic map (cM, WormBase) or the physical map (Mb), each gene marked and named. Paste or upload your genes ' +
-    'and click Draw the map.', 'Draw the map'],
+    'genetic map (cM; WormBase and SGD) or the physical map (Mb), each gene marked and named. Paste or upload ' +
+    'your genes and click Draw the map.', 'Draw the map'],
   primers: ['sequences', 'Primer Design', 'Design PCR primers with Primer3 and SGD\'s settings: for a gene, in S288C ' +
     'or another strain (the template is its genomic DNA with up to 1 kb on each side), or for a DNA sequence you ' +
     'paste. Enter a gene and click Design primers; the target and the primer settings come up with the results.',
@@ -2218,6 +2433,13 @@ const TOOLS = {
     'genome (S288C or another strain) for a short DNA or peptide pattern, as SGD\'s PatMatch does: ambiguity codes, ' +
     'classes, repeats and up to 3 mismatches. Enter a pattern and click Search. To search only some genes, use ' +
     'Search only some genes below.', 'Use these genes'],
+  interactions: ['network', 'Interactions', 'See the physical and genetic interactions of your genes, as SGD\'s ' +
+    'Interactions pages list a gene\'s: each gene\'s partners with the interaction types, assays and references, ' +
+    'and the network they make. Enter one or more genes and click Show interactions.', 'Show interactions'],
+  'genome-snapshot': ['chromosomes', 'Genome Snapshot', 'The genome at a glance, as SGD\'s Genome Snapshot shows ' +
+    'it: the features on each chromosome, and how many genes each GO slim term and each broad phenotype covers. ' +
+    'Click a GO or phenotype bar to analyze its genes; or paste genes below to place them on the chromosomes.',
+  'Draw the map'],
   pathways: ['pathways', 'Pathways', 'SGD\'s biochemical pathways (YeastPathways): browse all of them, each with '
     + 'its enzymes, EC numbers, genes and references, or enter your genes and click Find pathways to see the '
     + 'pathways they are in.', 'Find pathways'],
@@ -2243,7 +2465,8 @@ const toolMissing = (tab, key) => (tab === 'goslim' && !(cfg.go_slims || []).len
   || (tab === 'chromosomes' && !(cfg.chromosome_maps || []).length)
   || (tab === 'sequences' && !(cfg.chromosomes || []).length) || (key === 'patmatch' && !cfg.patmatch)
   || (['strain-alignment', 'variants'].includes(key) && (cfg.strains || []).length < 2)
-  || (tab === 'pathways' && !hasPathways());
+  || (tab === 'pathways' && !hasPathways())
+  || (key === 'interactions' && !(cfg.network_kinds || []).some((k) => k.key in INTERACTION_KIND_LABELS));
 
 function openTool() {
   const params = new URLSearchParams(location.search);
@@ -3184,6 +3407,13 @@ function showToolBanner([tab, name, text, button], key) {
     region = el('div', {}, other('Browse all pathways', pathwayBrowser(detail)), detail);
     const named = new URLSearchParams(location.search).get('pathway');
     if (named) setTimeout(() => showPathway(named, detail), 0);
+  } else if (key === 'genome-snapshot') {
+    region = el('div', { class: 'tool-snapshot' });
+    genomeSnapshot(region);
+  } else if (key === 'interactions') {
+    // the interactions come first; a single gene's network shows its partners
+    $('#tab-network').prepend($('#interaction-list'));
+    $('#neighbors').value = '10';
   } else if (key === 'patmatch') {
     region = patmatchForm(patmatchPreset(new URLSearchParams(location.search)), false);
   } else if (key === 'restriction') {

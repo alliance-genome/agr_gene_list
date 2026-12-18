@@ -1,7 +1,7 @@
 """Where a list's genes are on the chromosomes, for the chromosome map (a request WormBase users make often): each
-gene's position on the physical map (Mb, from the gene file's coordinates; every species) or the genetic map (cM,
-from WormBase SimpleMine's genetic map positions; WormBase only), with each chromosome's extent so the page can
-draw the chromosomes to scale.
+gene's position on the physical map (Mb, from the gene file's coordinates; every species) or the genetic map (cM:
+WormBase SimpleMine's genetic map positions; SGD's, from SGD_features.tab and genetic_map.tab), with each
+chromosome's extent so the page can draw the chromosomes to scale.
 
 The chromosomes drawn are the sequences with at least MIN_GENES genes, leaving out unplaced scaffolds (Xenbase's
 Sca*, FlyBase's Unmapped_* and numbered contigs, FlyBase's rDNA), in natural order: numbers or Roman numerals,
@@ -15,9 +15,9 @@ MIN_GENES = 10
 SCAFFOLD = re.compile(r'^(sca|unmapped|rdna)|^\d{9,}$', re.I)
 MITOCHONDRIAL = re.compile(r'^(chr)?(mt|mtdna|m|mito.*|mitochondrion.*)$', re.I)
 ROMAN = {'I': 1, 'V': 5, 'X': 10}
-# WormBase SimpleMine: "I -0.41 +/- 0.00" or "X -14.41"
+# WormBase SimpleMine: "I -0.41 +/- 0.00" or "X -14.41"; SGD: "chrXI -116.7"
 GENETIC = re.compile(r'^\s*(\S+)\s+(-?\d+(?:\.\d+)?)(?:\s*\+/-\s*(\d+(?:\.\d+)?))?')
-GENETIC_PROP = 'sm:map_position'
+GENETIC_PROPS = ('sm:map_position', 'genetic_position')
 KINDS = {'physical': ('Physical map', 'Mb'), 'genetic': ('Genetic map', 'cM')}
 
 
@@ -56,8 +56,9 @@ class Maps:
         self.lock = threading.Lock()
         self.maps = {}
         with inst.db() as con:
-            self.genetic = bool(con.execute('SELECT 1 FROM gene_props WHERE prop = ? LIMIT 1',
-                                            (GENETIC_PROP,)).fetchone()) if 'sm:map_position' in inst.props else False
+            # the species' genetic map positions, if it has any
+            self.genetic_prop = next((p for p in GENETIC_PROPS if p in inst.props), None)
+            self.genetic = bool(self.genetic_prop)
             self.has_physical = bool(con.execute(
                 "SELECT 1 FROM genes WHERE chromosome <> '' AND start IS NOT NULL LIMIT 1").fetchone())
 
@@ -79,7 +80,8 @@ class Maps:
                 except Exception:
                     pass
             else:
-                for g, value in con.execute('SELECT gene_id, value FROM gene_props WHERE prop = ?', (GENETIC_PROP,)):
+                for g, value in con.execute('SELECT gene_id, value FROM gene_props WHERE prop = ?',
+                                            (self.genetic_prop,)):
                     m = GENETIC.match(value)
                     if m:
                         pos[g] = (m.group(1), float(m.group(2)), None, None,

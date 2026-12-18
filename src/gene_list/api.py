@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import config
-from . import alignment, chromosomes, goterms, patmatch, primers, sequences, variants
+from . import alignment, chromosomes, goterms, patmatch, primers, sequences, snapshot, variants
 from .analysis import GO_EVIDENCE, MAX_LIST, SPLIT, Instance
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), 'static')
@@ -92,7 +92,7 @@ class GoGraphRequest(GoTermFinderRequest):
 
 
 class ChromosomeMapRequest(GenesRequest):
-    kind: str = Field('physical', description='physical (Mb) or genetic (cM; WormBase)')
+    kind: str = Field('physical', description='physical (Mb) or genetic (cM; WormBase and SGD)')
 
 
 class GoSlimRequest(GenesRequest):
@@ -152,6 +152,10 @@ class PatmatchSequenceRequest(BaseModel):
     dataset: str = Field(..., max_length=200, description="a dataset key, or SGD's dataset name")
     strain: str = Field(sequences.REFERENCE, max_length=50)
     name: str = Field(..., max_length=200, description="a sequence's name in the dataset (a gene's ID or name)")
+
+
+class InteractionsRequest(GenesRequest):
+    kinds: list[str] = Field(['physical', 'genetic'], max_length=3, description='physical, genetic and/or molecular')
 
 
 class PathwayRequest(BaseModel):
@@ -450,7 +454,7 @@ def mod_routes(app, inst):
 
     @app.post(p + '/api/chromosome-map')
     def chromosome_map(req: ChromosomeMapRequest):
-        """Where the list's genes are on the chromosomes (physical map in Mb, or WormBase's genetic map in cM), with
+        """Where the list's genes are on the chromosomes (physical map in Mb, or the genetic map in cM), with
         each chromosome's extent, for the chromosome map."""
         try:
             res = chromosomes.for_instance(inst).map(genes_of(req), req.kind)
@@ -639,6 +643,22 @@ def mod_routes(app, inst):
                 'steps': [s for s in steps if s['enzyme'] or s['ec'] or s['genes']], 'references': refs,
                 'yeastpathways': 'https://pathway.yeastgenome.org/YEAST/substring-search?type=PATHWAY&object='
                                  + urllib.parse.quote(name)}
+
+    @app.post(p + '/api/interactions')
+    def list_interactions(req: InteractionsRequest):
+        """The list genes' interactions (SGD's Interaction Search and Interactions pages): one row per list gene,
+        partner and kind, with its interaction types, assays and references; and each list gene's partner counts."""
+        res = inst.interactions(genes_of(req), req.kinds)
+        named = {r['gene'] for r in res['rows']} | {r['partner'] for r in res['rows']} | {
+            g['gene'] for g in res['genes']}
+        res['names'] = {g: inst.brief(g) for g in named}
+        return res
+
+    @app.get(p + '/api/genome-snapshot')
+    def genome_snapshot():
+        """The Genome Snapshot: the features on each chromosome, and the genes each GO slim term and each broad
+        phenotype covers."""
+        return snapshot.snapshot(inst)
 
     @app.post(p + '/api/list-pathways')
     def list_pathways(req: GenesRequest):

@@ -314,10 +314,15 @@ def write_extras(raw):
         'complementation': 'Systematic name\tGene name\nYBR160W\tCDC28\tCDK1\tHGNC:1722\tother complements yeast\t'
                            'PMID:5\tSGD\t\n',
         'protein_properties': 'ORF\tMw\tPI\nYGL180W\t101707.3\t6.61\n',
-        # SGD_features.tab: id, type, qualifier, name, gene, alias, parent, ..., chromosome, start, stop, strand
-        'features': 'S1\tORF\tVerified\tYGL180W\tATG1\t\t\t\t1\t11\t31\tW\n'
+        # SGD_features.tab: id, type, qualifier, name, gene, alias, parent, ..., chromosome, start, stop, strand,
+        # genetic position (cM)
+        'features': 'S1\tORF\tVerified\tYGL180W\tATG1\t\tchromosome 1\t\t1\t11\t31\tW\t-5.5\n'
                     'S9\tCDS\t\t\t\t\tYGL180W\t\t1\t11\t19\tW\n'
-                    'S4\tORF\tUncharacterized\tYFL039C\tACT1\t\t\t\t1\t45\t37\tC\n',
+                    'S4\tORF\tUncharacterized\tYFL039C\tACT1\t\tchromosome 1\t\t1\t45\t37\tC\t\n',
+        # genetic_map.tab: experiment, PD, NPD, T, ..., then gene1 and gene2 (name, ORF, chromosome, position,
+        # SGDID) and the reference; ATG1's position here is SGD_features.tab's, ACT1's only here
+        'genetic_map': 'ACT1-atg1-1\t52\t0\t17\t\t\t12.3\t2.6\t\t\t\tACT1\tYFL039C\t1\t-20.0\tS4\tATG1\t'
+                       'YGL180W\t1\t-5.5\tS1\tS9\n',
         'goslim': 'YGL180W\tATG1\tS1\tP\tautophagy\tGO:0006914\tORF\nYPR185W\tATG13\tS2\tP\tautophagy\t'
                   'GO:0006914\tORF\nYFL039C\tACT1\tS4\tC\tother\t\tORF\n',
         'chemical': 'YGL180W\tORF\tATG1\tS1\tPMID:1\tx\tnull\t\t\tsensitive\thydroxyurea (100mM) | caffeine\t\n'

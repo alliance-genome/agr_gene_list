@@ -18,8 +18,8 @@ from .fetch import TIMEOUT, download, retry
 
 # The extra kinds a build knows how to read; each kind's reader is below
 KINDS = ('regulation', 'complex', 'pathway', 'domain', 'ptm', 'literature', 'complementation', 'protein_properties',
-         'refseq', 'variants', 'goslim', 'chemical', 'coexpression', 'features', 'simplemine', 'gaf', 'go_ontology',
-         'genome', 'gene_models')
+         'refseq', 'variants', 'goslim', 'chemical', 'coexpression', 'features', 'genetic_map', 'simplemine', 'gaf',
+         'go_ontology', 'genome', 'gene_models')
 # Other strains' gene models with their genomes ([strains] in the config, one GFF3 per strain): kinds strain:<name>
 STRAIN = 'strain:'
 # GO annotations and the GO ontology from the GO Consortium's site; a build uses them in place of the Alliance
@@ -359,6 +359,50 @@ def read_feature_spans(path):
             lo, hi = sorted((int(a), int(b)))
             # a CDS, intron or other part names no feature of its own: the feature it is part of
             yield chrom, lo, hi, _cell(c, 1), _cell(c, 3) or _cell(c, 6)
+
+
+def read_chromosome_features(path):
+    """SGD's features placed on a chromosome itself (ORFs, RNA genes, ARSs, LTRs, telomeres, centromeres...; not
+    their CDSs, introns and other parts), for the Genome Snapshot: (chromosome, type, qualifier, name). The
+    qualifier is an ORF's Verified, Uncharacterized or Dubious."""
+    for c in _rows(path):
+        num = _cell(c, 8)
+        if not (num.isdigit() and _cell(c, 6).startswith('chromosome')):
+            continue
+        n = int(num)
+        chrom = 'chr' + _ROMAN[n - 1] if 1 <= n <= 16 else 'chrmt' if n == 17 else None
+        if chrom:
+            yield chrom, _cell(c, 1), _cell(c, 2).split('|')[0], _cell(c, 3)
+
+
+GENETIC_POSITION = 'genetic_position'
+
+
+def _chromosome(num):
+    return 'chr' + _ROMAN[int(num) - 1] if num.isdigit() and 1 <= int(num) <= 16 else None
+
+
+def read_genetic_positions(features, genetic_map, gene):
+    """Each gene's position on SGD's genetic map, in cM from its chromosome's centromere (negative: the left arm), as
+    (gene id, 'genetic_position', 'chrXI -116.7'): from SGD_features.tab's genetic position (kept current), then,
+    for genes it has none for, from genetic_map.tab (SGD's two-point mapping data, no longer updated; the two agree
+    where both place a gene). Either path may be None."""
+    seen = set()
+    if features:
+        for c in _rows(features):
+            pos, chrom = _cell(c, 12), _chromosome(_cell(c, 8))
+            g = gene(_cell(c, 0), _cell(c, 3)) if pos and chrom else None
+            if g and g not in seen:
+                seen.add(g)
+                yield g, GENETIC_POSITION, '%s %s' % (chrom, pos)
+    if genetic_map:
+        for c in _rows(genetic_map):
+            for i in (11, 16):            # gene1, gene2: name, ORF name, chromosome, genetic position, SGDID
+                pos, chrom = _cell(c, i + 3), _chromosome(_cell(c, i + 2))
+                g = gene(_cell(c, i + 4), _cell(c, i + 1), _cell(c, i)) if pos and chrom else None
+                if g and g not in seen:
+                    seen.add(g)
+                    yield g, GENETIC_POSITION, '%s %s' % (chrom, pos)
 
 
 # WormBase SimpleMine's own source file (one row per gene, a column per SimpleMine field, from Wen Chen at Caltech):

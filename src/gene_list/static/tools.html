@@ -169,6 +169,10 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
             <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
             <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
             <td class="c yes">✓</td></tr>
+          <tr><th scope="row"><a href="#interactions">Interactions</a></th>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td></tr>
           <tr><th scope="row"><a href="#expression">Expression (SPELL)</a></th>
             <td class="c yes">✓</td><td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td>
             <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
@@ -178,9 +182,13 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
             <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
             <td class="c yes">✓</td></tr>
           <tr><th scope="row"><a href="#chromosomes">Chromosome map: genetic (cM)</a></th>
-            <td class="c no">–</td><td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td>
             <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
             <td class="c no">–</td></tr>
+          <tr><th scope="row"><a href="#snapshot">Genome Snapshot</a></th>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td></tr>
           <tr><th scope="row"><a href="#sequences">Gene/Sequence Resources</a></th>
             <td class="c yes">✓ 12 strains</td><td class="c no">–</td><td class="c no">–</td>
             <td class="c no">–</td>
@@ -218,7 +226,8 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
       <span class="mono">chromosome-map</span>, <span class="mono">sequences</span>,
       <span class="mono">restriction</span>, <span class="mono">patmatch</span>,
       <span class="mono">strain-alignment</span>, <span class="mono">variants</span>,
-      <span class="mono">pathways</span> or
+      <span class="mono">pathways</span>, <span class="mono">interactions</span>,
+      <span class="mono">genome-snapshot</span> or
       <span class="mono">primers</span>, with
       <span class="mono">&amp;genes=</span> to run it at once (for example
       <a href="sgd/?tool=restriction&amp;genes=ACT1"><span class="mono">sgd/?tool=restriction&amp;genes=ACT1</span>
@@ -319,6 +328,18 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
         <p class="where">All species (no paralogs for <i>X. laevis</i>).</p>
       </div>
 
+      <div class="tool" id="interactions">
+        <h3>Interactions</h3>
+        <p>Each list gene's interaction partners, as SGD's Interaction Search and Interactions pages list a gene's:
+          one row per gene, partner and kind (physical, genetic, other molecular), with the interaction types,
+          assays, number of records and references, from the Alliance's interaction files (BioGRID, IntAct and the
+          other IMEx databases). Each gene's partner counts by kind, and how many partners are both physical and
+          genetic (SGD's Venn diagram), head the table. Filter by kind, gene, type or assay, keep to partners in the
+          list, download the rows, or analyze the partners as a list. The Network tab draws them; on the Interactions
+          page it adds up to ten of the partners, so one gene's network shows.</p>
+        <p class="where">All species; most interactions are for yeast, worm, fly and human.</p>
+      </div>
+
       <div class="tool" id="expression">
         <h3>Expression</h3>
         <p>The SPELL datasets in which the list genes are most co-expressed, from SPELL's multi-gene search over
@@ -332,10 +353,27 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
         <h3>Chromosome map</h3>
         <p>The chromosomes side by side, to one scale, with each list gene marked and named. The physical map (Mb)
           uses the coordinates in the Alliance gene file. WormBase's genetic map (cM) uses the genetic map positions
-          in WormBase SimpleMine, with their errors. Chromosomes are the sequences with at least 10 genes, in
+          in WormBase SimpleMine, with their errors. SGD's uses the genetic positions in SGD_features.tab (cM from the
+          centromere, negative on the left arm; kept current) and, for the genes it has none for, SGD's two-point
+          mapping data (genetic_map.tab, no longer updated): 872 genes, the two agreeing wherever both place a gene.
+          Chromosomes are the sequences with at least 10 genes, in
           natural order; their lengths are the genome's where the build has it (SGD), otherwise the extent of their
           genes. SVG, PNG and TSV downloads.</p>
-        <p class="where">Physical map: all species. Genetic map: WormBase.</p>
+        <p class="where">Physical map: all species. Genetic map: WormBase and SGD.</p>
+      </div>
+
+      <div class="tool" id="snapshot">
+        <h3>Genome Snapshot</h3>
+        <p>The genome at a glance, as SGD's Genome Snapshot shows it. The inventory counts the features on each
+          chromosome: for SGD, the rows of SGD_features.tab placed on a chromosome itself (ORFs, RNA genes, ARSs,
+          LTRs, telomeres, centromeres; not their CDSs and introns), ORFs split into Verified, Uncharacterized and
+          Dubious; for other species, the genes of each biotype in the Alliance gene file. The GO part counts, for
+          each term of the species' own GO slim (the Yeast GO slim for SGD) or else the Alliance's, the genes
+          annotated to it or a more specific term. The phenotype part counts the genes under each observable one
+          level below the broad groups of the Ascomycete Phenotype Ontology; SGD's own page uses a slim of
+          observables its database marks, which these come close to. Each GO or phenotype bar opens its genes as a
+          list.</p>
+        <p class="where">All species (phenotype part: SGD, whose phenotypes use APO).</p>
       </div>
 
       <div class="tool" id="sequences">

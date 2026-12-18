@@ -42,6 +42,7 @@ CREATE TABLE complementation (gene_id TEXT, human_gene TEXT, hgnc TEXT, directio
 CREATE TABLE protein_properties (gene_id TEXT PRIMARY KEY, properties TEXT);
 CREATE TABLE genome (chrom TEXT PRIMARY KEY, seq TEXT);
 CREATE TABLE features (chrom TEXT, start INTEGER, end INTEGER, type TEXT, name TEXT);
+CREATE TABLE chromosome_features (chrom TEXT, type TEXT, qualifier TEXT, name TEXT);
 CREATE TABLE pathway_steps (pathway TEXT, enzyme TEXT, ec TEXT, gene_id TEXT, gene_name TEXT, reference TEXT);
 CREATE TABLE gene_models (gene_id TEXT PRIMARY KEY, chrom TEXT, strand TEXT, start INTEGER, end INTEGER,
                           feature TEXT, cds TEXT);
@@ -301,6 +302,10 @@ def load_extras(con, extras_dir, log=print):
     if 'features' in have:
         load('gene_props', 3, extras.read_feature_status(have['features'], gene), 'feature status')
         load('features', 5, extras.read_feature_spans(have['features']), 'feature locations')
+        load('chromosome_features', 4, extras.read_chromosome_features(have['features']), 'chromosome features')
+    if 'features' in have or 'genetic_map' in have:
+        load('gene_props', 3, extras.read_genetic_positions(have.get('features'), have.get('genetic_map'), gene),
+             'genetic map positions')
     if 'simplemine' in have:
         props, names = extras.read_simplemine(have['simplemine'], gene)
         load('gene_props', 3, props, 'WormBase SimpleMine fields')

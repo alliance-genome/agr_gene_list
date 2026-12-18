@@ -409,3 +409,14 @@ table.variant-heatmap th.vh-head span { writing-mode: vertical-rl; transform: ro
 table.variant-heatmap tbody th { white-space: nowrap; font-weight: normal; }
 .var-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; vertical-align: 0; }
 .variant-diagram text { fill: var(--text); }
+/* Genome Snapshot: horizontal bars, an ORF bar split by status */
+.gs-bars { display: grid; grid-template-columns: minmax(120px, 30%) 1fr; gap: 3px 10px; align-items: center;
+  font-size: 13px; margin: 8px 0 14px; }
+.gs-label { text-align: right; overflow-wrap: anywhere; }
+.gs-track { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.gs-bar { display: flex; height: 16px; min-width: 2px; border-radius: 2px; overflow: hidden;
+  background: var(--accent); }
+.gs-bar span { height: 100%; }
+.gs-n { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gs-q0 { background: #1f77b4; } .gs-q1 { background: #9ecae1; } .gs-q2 { background: #999; }
+.gs-key { display: inline-block; width: 10px; height: 10px; margin: 0 4px 0 10px; border-radius: 2px; }

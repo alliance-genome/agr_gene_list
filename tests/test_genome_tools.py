@@ -1,0 +1,106 @@
+"""SGD's genetic map, Interaction Search and Genome Snapshot on conftest's toy SGD build: ATG1 (S1) at -5.5 cM in
+SGD_features.tab, ACT1 (S4) at -20.0 cM only in genetic_map.tab; ACT1 interacts physically with TUB1 and
+genetically with TUB2."""
+import sqlite3
+
+import pytest
+from fastapi.testclient import TestClient
+
+from gene_list import api, chromosomes, config, extras
+
+
+@pytest.fixture
+def client(instance_extras):
+    return TestClient(api.create_app([instance_extras]))
+
+
+def db(root):
+    return sqlite3.connect(config.paths(root)['current'] + '/gene_list.sqlite')
+
+
+def test_genetic_positions_from_features_then_genetic_map(tmp_path):
+    feats, gmap = tmp_path / 'f.tab', tmp_path / 'g.tab'
+    feats.write_text('S1\tORF\tVerified\tYGL180W\tATG1\t\tchromosome 7\t\t7\t1\t9\tW\t-5.5\n'
+                     'S1\tCDS\t\t\t\t\tYGL180W\t\t7\t1\t9\tW\t\n'
+                     'S2\tORF\tVerified\tYPR185W\tATG13\t\tchromosome 16\t\t16\t1\t9\tW\t\n')
+    row = ['x', '1', '0', '1', '', '', '1', '1', '', '', '']
+    gmap.write_text('\t'.join(row + ['ATG13', 'YPR185W', '16', '12', 'S2', 'ATG1', 'YGL180W', '7', '-9', 'S1',
+                                     'R']) + '\n')
+    gene = {'S1': 'SGD:S1', 'S2': 'SGD:S2'}.get
+    found = list(extras.read_genetic_positions(str(feats), str(gmap), lambda *n: next(
+        (gene(x) for x in n if gene(x)), None)))
+    # the features file wins where both place a gene; the genetic map fills in the rest
+    assert found == [('SGD:S1', 'genetic_position', 'chrVII -5.5'), ('SGD:S2', 'genetic_position', 'chrXVI 12')]
+
+
+def test_build_keeps_positions_and_chromosome_features(instance_extras):
+    with db(instance_extras) as con:
+        props = dict(con.execute("SELECT gene_id, value FROM gene_props WHERE prop = 'genetic_position'"))
+        feats = con.execute('SELECT chrom, type, qualifier, name FROM chromosome_features ORDER BY name').fetchall()
+    assert props == {'SGD:S1': 'chrI -5.5', 'SGD:S4': 'chrI -20.0'}
+    # a CDS is part of its ORF, not a feature of the chromosome
+    assert feats == [('chrI', 'ORF', 'Uncharacterized', 'YFL039C'), ('chrI', 'ORF', 'Verified', 'YGL180W')]
+
+
+def test_genetic_map_for_sgd(instance_extras, monkeypatch):
+    # without WormBase's SimpleMine positions (conftest gives the toy SGD some), SGD's own are the genetic map;
+    # a chromosome with two genes is drawn (SGD's have at least 19 with positions)
+    monkeypatch.setattr(chromosomes, 'MIN_GENES', 1)
+    with db(instance_extras) as con:
+        con.execute("DELETE FROM gene_props WHERE prop = 'sm:map_position'")
+    client = TestClient(api.create_app([instance_extras]))
+    assert 'genetic' in client.get('/sgd/api/config').json()['chromosome_maps']
+    r = client.post('/sgd/api/chromosome-map', json={'genes': ['SGD:S1', 'SGD:S4', 'SGD:S2'], 'kind': 'genetic'})
+    r = r.json()
+    assert {(g['symbol'], g['chrom'], g['position']) for g in r['genes']} == {('ATG1', 'chrI', -5.5),
+                                                                              ('ACT1', 'chrI', -20.0)}
+    assert [g['symbol'] for g in r['missing']] == ['ATG13']
+    cols = {c[0]: c[1] for c in client.get('/sgd/api/config').json()['columns']}
+    assert cols['genetic_position'] == 'Genetic map position (cM)'
+
+
+def test_interactions_of_a_list(client):
+    r = client.post('/sgd/api/interactions', json={'genes': ['SGD:S4'], 'kinds': ['physical', 'genetic']}).json()
+    rows = {(r['names'][x['partner']]['symbol'], x['kind']) for x in r['rows']}
+    assert all(x['gene'] == 'SGD:S4' for x in r['rows'])
+    assert ('TUB2', 'genetic') in rows
+    s = r['genes'][0]
+    assert s['gene'] == 'SGD:S4' and s['genetic'] == 1 and s['partners'] == len({p for p, _ in rows})
+    gen = next(x for x in r['rows'] if x['kind'] == 'genetic')
+    assert gen['records'] == 1 and gen['methods'] == ['genetic interference'] and gen['references']
+    # a kind not asked for is left out; an unknown kind is ignored
+    only = client.post('/sgd/api/interactions', json={'genes': ['SGD:S4'], 'kinds': ['genetic', 'nope']}).json()
+    assert only['kinds'] == ['genetic'] and {x['kind'] for x in only['rows']} == {'genetic'}
+
+
+def test_interaction_types_lose_biogrids_cut_tail(instance):
+    from gene_list.analysis import INTERACTION_TYPE_TAIL
+    assert INTERACTION_TYPE_TAIL.sub('', 'synthetic lethality (sensu biogrid') == 'synthetic lethality'
+    assert INTERACTION_TYPE_TAIL.sub('', 'physical association') == 'physical association'
+
+
+def test_genome_snapshot(instance_extras):
+    # the toy APO has no broad groups: put "resistance to chemicals" under one, as APO has it
+    with db(instance_extras) as con:
+        con.executemany('INSERT INTO terms VALUES (?, ?, ?, ?)', [('APO:0000017', 'observable', 'phenotype', ''),
+                                                                  ('APO:0000094', 'metabolism and growth',
+                                                                   'phenotype', '')])
+        con.executemany('INSERT INTO term_parents VALUES (?, ?)', [('APO:0000094', 'APO:0000017'),
+                                                                   ('APO:0000087', 'APO:0000094')])
+    client = TestClient(api.create_app([instance_extras]))
+    r = client.get('/sgd/api/genome-snapshot').json()
+    assert r['source'] == 'features' and [c['name'] for c in r['chromosomes']] == ['chrI', 'chrmt']
+    orf = r['features'][0]
+    assert (orf['type'], orf['total'], orf['counts']) == ('ORF', 2, {'chrI': 2})
+    assert [(q['name'], q['total']) for q in orf['qualifiers']] == [('Verified', 1), ('Uncharacterized', 1)]
+    assert r['go']['slim'] == 'goslim_yeast' or r['go']['label']
+    group = r['phenotype']['groups'][0]
+    assert group['name'] == 'metabolism and growth'
+    assert [(t['name'], t['genes']) for t in group['terms']] == [('resistance to chemicals', group['genes'])]
+
+
+def test_one_genes_network_adds_its_partners(client):
+    # added genes must connect two list genes, except for a one-gene list (the Interactions page's network)
+    r = client.post('/sgd/api/network', json={'genes': ['SGD:S4'], 'kinds': ['physical', 'genetic'],
+                                              'neighbors': 5}).json()
+    assert len(r['nodes']) > 1 and r['edges'] and all('SGD:S4' in (e['source'], e['target']) for e in r['edges'])

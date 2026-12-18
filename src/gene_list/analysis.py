@@ -86,9 +86,12 @@ TEA_CUTOFF = {'anatomy': 33, 'phenotype': 50, 'go_process': 33, 'go_function': 3
 TEA_SIMILARITY = 0.95
 TEA_NODE_MIN = 2
 MIN_DEFAULT_INTERACTIONS = 10_000    # interactions of a kind for the network to draw that kind by default
+INTERACTION_KINDS = ('physical', 'genetic', 'molecular')
+# the Alliance files cut BioGRID's interaction types short: "synthetic lethality (sensu biogrid"
+INTERACTION_TYPE_TAIL = re.compile(r'\s*\(sensu biogrid\)?$', re.I)
 # map_position: WormBase's interpolated genetic map position, which the GFF has only for genes not mapped directly
 PROP_LABELS = {'sequence_name': 'Sequence name', 'map_position': 'Interpolated map position', 'wormpep': 'WormPep ID',
-               'status': 'Feature status'}
+               'status': 'Feature status', 'genetic_position': 'Genetic map position (cM)'}
 
 
 def log_comb(n, k):
@@ -1016,6 +1019,51 @@ class Instance:
                 edges[key] = _pairs_edge(key[0], key[1], 'paralog', 1, terms=['%s%% identity' % ident])
         return edges
 
+    def interactions(self, ids, kinds=INTERACTION_KINDS):
+        """The list genes' interactions, as SGD's Interactions pages list a gene's: one row per list gene, partner
+        and kind (physical, genetic, molecular) with its interaction types and assays, records and references;
+        and for each list gene its partners by kind and how many partners are both physical and genetic."""
+        kinds = [k for k in kinds if k in INTERACTION_KINDS]
+        members = set(ids)
+        rows = {}
+        if kinds and members:
+            q, k = ','.join('?' * len(members)), ','.join('?' * len(kinds))
+            with self.db() as con:
+                found = con.execute(
+                    'SELECT gene_a, gene_b, kind, method, type, reference FROM interactions WHERE kind IN (%s) AND '
+                    '(gene_a IN (%s) OR gene_b IN (%s))' % (k, q, q), kinds + list(members) * 2).fetchall()
+            for a, b, kind, method, typ, ref in found:
+                for gene, partner in ((a, b), (b, a)) if a != b else ((a, b),):
+                    if gene not in members or partner not in self.genes:
+                        continue
+                    r = rows.get((gene, partner, kind))
+                    if r is None:
+                        r = rows[(gene, partner, kind)] = {'gene': gene, 'partner': partner, 'kind': kind,
+                                                           'types': set(), 'methods': set(), 'records': 0,
+                                                           'references': set()}
+                    r['records'] += 1
+                    if typ:
+                        r['types'].add(INTERACTION_TYPE_TAIL.sub('', typ))
+                    if method:
+                        r['methods'].add(method)
+                    if ref:
+                        r['references'].add(ref)
+        by_gene = defaultdict(lambda: defaultdict(set))
+        out = []
+        for r in rows.values():
+            by_gene[r['gene']][r['kind']].add(r['partner'])
+            out.append(dict(r, types=sorted(r['types']), methods=sorted(r['methods']),
+                            references=sorted(r['references'])))
+        out.sort(key=lambda r: (self.genes[r['gene']]['symbol'].upper(), -len(r['references']), -r['records'],
+                                self.genes[r['partner']]['symbol'].upper(), r['kind']))
+        summary = []
+        for g in ids:
+            parts = by_gene.get(g, {})
+            summary.append({'gene': g, **{k: len(parts.get(k, ())) for k in kinds},
+                            'both': len(parts.get('physical', set()) & parts.get('genetic', set())),
+                            'partners': len(set().union(*parts.values())) if parts else 0})
+        return {'kinds': kinds, 'genes': summary, 'rows': out}
+
     def network(self, ids, kinds=('physical', 'genetic'), min_evidence=1, neighbors=0, max_edges=3000,
                 term_nodes=False, max_terms=DEFAULT_MAX_TERMS):
         """Nodes are the list genes (plus up to `neighbors` outside genes that connect the most list genes);
@@ -1054,14 +1102,20 @@ class Instance:
                             if a != b:
                                 add((a, b, 'regulation'), method, ref)
                 if neighbors:
-                    links = defaultdict(set)
+                    # outside genes that connect two or more list genes (a one-gene list: its partners), those
+                    # connecting the most first, then those with the most references
+                    links, refs = defaultdict(set), defaultdict(int)
                     for (a, b, kind), e in pairs.items():
                         if len(e['refs']) >= min_evidence:
                             if a in members and b not in members:
                                 links[b].add(a)
+                                refs[b] += len(e['refs'])
                             elif b in members and a not in members:
                                 links[a].add(b)
-                    ranked = sorted((g for g in links if len(links[g]) >= 2), key=lambda g: (-len(links[g]), g))
+                                refs[a] += len(e['refs'])
+                    need = min(2, len(members))
+                    ranked = sorted((g for g in links if len(links[g]) >= need),
+                                    key=lambda g: (-len(links[g]), -refs[g], g))
                     extra = ranked[:neighbors]
                 shown = members | set(extra)
                 for (a, b, kind), e in pairs.items():
