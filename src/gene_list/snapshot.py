@@ -55,8 +55,9 @@ def _chromosomes(con, info):
         lengths = dict(con.execute('SELECT chrom, length(seq) FROM genome'))
     except sqlite3.OperationalError:
         lengths = {}
-    if not lengths:
-        lengths = {c: None for (c,) in con.execute(
+    if not lengths:         # the chromosomes with genes, with the assembly's lengths where the build has them
+        sizes = chromosomes.true_lengths(con)
+        lengths = {c: sizes.get(c) for (c,) in con.execute(
             "SELECT chromosome FROM genes WHERE chromosome <> '' GROUP BY chromosome HAVING count(*) >= ?",
             (chromosomes.MIN_GENES,))}
     extra = {k[len(LENGTH_KEY):]: int(v) for k, v in info.items() if k.startswith(LENGTH_KEY)}

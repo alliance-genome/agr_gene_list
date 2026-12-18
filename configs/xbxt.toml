@@ -31,3 +31,5 @@ anatomy = "XAO"
 # Alliance release's copies
 gaf = "https://current.geneontology.org/annotations/gaf/XENTR-mod.gaf.gz"
 go_ontology = "https://current.geneontology.org/ontology/go-basic.obo"
+# chromosome lengths for the chromosome map: the FASTA index of the assembly Alliance JBrowse 2 shows
+chrom_sizes = "https://s3.amazonaws.com/agrjbrowse/fasta/GCF_000004195.4_UCB_Xtro_10.0_genomic.fna.gz.fai"

@@ -1,13 +1,15 @@
 """Where a list's genes are on the chromosomes, for the chromosome map (a request WormBase users make often): each
 gene's position on the physical map (Mb, from the gene file's coordinates; every species) or the genetic map (cM:
 WormBase SimpleMine's genetic map positions; SGD's, from SGD_features.tab and genetic_map.tab), with each
-chromosome's extent so the page can draw the chromosomes to scale.
+chromosome's extent so the page can draw the chromosomes to scale (their true lengths, from the genome or
+the assembly's FASTA index, where the build has them).
 
 The chromosomes drawn are the sequences with at least MIN_GENES genes, leaving out unplaced scaffolds (Xenbase's
 Sca*, FlyBase's Unmapped_* and numbered contigs, FlyBase's rDNA), in natural order: numbers or Roman numerals,
 then arms (2L before 2R) and subgenomes (Chr1L before Chr1S), then sex chromosomes and the mitochondrial genome.
 """
 import re
+import sqlite3
 import threading
 from collections import defaultdict
 
@@ -47,6 +49,19 @@ def order(name, roman=True):
     return (1, 0, core)
 
 
+def true_lengths(con):
+    """{chromosome: length in bases}: the reference genome's own (SGD's build keeps its sequence), or else the
+    assembly's FASTA index (chrom_sizes); {} for a build with neither."""
+    for q in ('SELECT chrom, length(seq) FROM genome', 'SELECT chrom, length FROM chromosome_lengths'):
+        try:
+            found = dict(con.execute(q))
+        except sqlite3.OperationalError:
+            continue
+        if found:
+            return found
+    return {}
+
+
 class Maps:
     """One build's chromosome maps, set up on first use: each kind's chromosomes (name, start, end, genes) and every
     placed gene's position."""
@@ -74,11 +89,7 @@ class Maps:
                         "SELECT id, chromosome, start, end FROM genes WHERE chromosome <> '' AND start IS NOT NULL"):
                     end = end or start
                     pos[g] = (chrom, (start + end) / 2e6, start, end, None)
-                lengths = {}
-                try:            # the reference genome's true lengths, where the build has it (SGD)
-                    lengths = dict(con.execute('SELECT chrom, length(seq) FROM genome'))
-                except Exception:
-                    pass
+                lengths = true_lengths(con)
             else:
                 for g, value in con.execute('SELECT gene_id, value FROM gene_props WHERE prop = ?',
                                             (self.genetic_prop,)):

@@ -48,6 +48,9 @@ variants = "https://ftp.ebi.ac.uk/pub/databases/wormbase/releases/{WS}/species/c
 # Anatomy also counts the tissues of WormBase's high-throughput expression clusters (SimpleMine's "Genomic Study
 # Tissue", from the simplemine extra file), as WormBase's Tissue Enrichment Analysis does: about 22,800 genes with
 # anatomy annotations instead of the 6,400 curated ones in the Alliance expression file
+# chromosome lengths for the chromosome map: the FASTA index of the assembly Alliance JBrowse 2 shows
+chrom_sizes = "https://s3.amazonaws.com/agrjbrowse/fasta/GCF_000002985.6_WBcel235_genomic.fna.gz.fai"
+
 [anatomy]
 gene_props = ["sm:study_tissue"]
 prefix = "WBbt"

@@ -43,6 +43,7 @@ CREATE TABLE protein_properties (gene_id TEXT PRIMARY KEY, properties TEXT);
 CREATE TABLE genome (chrom TEXT PRIMARY KEY, seq TEXT);
 CREATE TABLE features (chrom TEXT, start INTEGER, end INTEGER, type TEXT, name TEXT);
 CREATE TABLE chromosome_features (chrom TEXT, type TEXT, qualifier TEXT, name TEXT);
+CREATE TABLE chromosome_lengths (chrom TEXT PRIMARY KEY, length INTEGER);
 CREATE TABLE complex_slims (term_id TEXT, complex TEXT);
 CREATE TABLE pathway_steps (pathway TEXT, enzyme TEXT, ec TEXT, gene_id TEXT, gene_name TEXT, reference TEXT);
 CREATE TABLE gene_models (gene_id TEXT PRIMARY KEY, chrom TEXT, strand TEXT, start INTEGER, end INTEGER,
@@ -306,6 +307,8 @@ def load_extras(con, extras_dir, log=print):
         load('gene_props', 3, extras.read_feature_status(have['features'], gene), 'feature status')
         load('features', 5, extras.read_feature_spans(have['features']), 'feature locations')
         load('chromosome_features', 4, extras.read_chromosome_features(have['features']), 'chromosome features')
+    if 'chrom_sizes' in have:
+        load('chromosome_lengths', 2, extras.read_chrom_sizes(have['chrom_sizes']), 'chromosome lengths')
     if 'two_micron' in have:
         rows, length = extras.read_two_micron(have['two_micron'])
         load('chromosome_features', 4, rows, '2-micron plasmid features')

@@ -169,7 +169,9 @@ The development site is https://genelist.dev.yeastgenome.org.
   own (cM from the centromere: SGD_features.tab's genetic positions, then `genetic_map.tab`'s two-point mapping
   data for the genes it lacks; 665 genes, also a gene table column; `&kind=genetic` opens it). Chromosomes are the
   sequences with at least 10 genes, unplaced scaffolds left out, in natural order (`gene_list.chromosomes`); their
-  lengths are the genome's where the build has it (SGD), else the extent of their genes. SVG, PNG and TSV downloads.
+  lengths are the genome's (SGD) or the assembly's, from the FASTA index Alliance JBrowse 2 keeps for it
+  (`chrom_sizes`, `chromosome_lengths`; every other species), else the extent of their genes. SVG, PNG and TSV
+  downloads.
 - **Links to a tool.** `<mod>/?tool=go-term-finder`, `<mod>/?tool=go-slim`, `<mod>/?tool=sequences`,
   `<mod>/?tool=primers`, `<mod>/?tool=restriction`, `<mod>/?tool=patmatch`,
   `<mod>/?tool=strain-alignment`, `<mod>/?tool=variants`, `<mod>/?tool=pathways`, `<mod>/?tool=interactions`,
@@ -375,6 +377,7 @@ Extra-file kinds, and what each adds:
 | `protein_properties` | SGD `calculated_protein_info/protein_properties.tab` | download |
 | `features` | SGD `chromosomal_feature/SGD_features.tab` | feature status (Verified, Uncharacterized, Dubious) column; PatMatch's NotFeature; Genome Snapshot inventory; genetic map positions |
 | `genetic_map` | SGD `chromosomal_feature/genetic_map.tab` (two-point mapping data, no longer updated) | genetic map positions SGD_features.tab lacks |
+| `chrom_sizes` | the FASTA index (.fai) of the assembly Alliance JBrowse 2 shows (`s3.amazonaws.com/agrjbrowse/fasta/`) | chromosome lengths for the chromosome map and the Genome Snapshot (every species but SGD, whose build has the genome) |
 | `two_micron` | SGD `chromosomal_feature/scerevisiae_2-micron.gff` | the 2-micron plasmid's genes and length (Genome Snapshot) |
 | `coexpression` | SPELL `/api/downloads/coexpression_genes*.tsv.gz` (top 100 per gene) | co-expressed genes input, co-expression edges, column, download |
 | `refseq` | NCBI RefSeq genome annotation GFF | RefSeq IDs (column and input); no species uses it since the GENE files carry RefSeq IDs (SGD, WormBase, Xenbase; 9.3.0) |

@@ -108,3 +108,20 @@ def test_one_genes_network_adds_its_partners(client):
     r = client.post('/sgd/api/network', json={'genes': ['SGD:S4'], 'kinds': ['physical', 'genetic'],
                                               'neighbors': 5}).json()
     assert len(r['nodes']) > 1 and r['edges'] and all('SGD:S4' in (e['source'], e['target']) for e in r['edges'])
+
+
+def test_chrom_sizes_read_from_a_fasta_index(tmp_path):
+    fai = tmp_path / 'g.fai'
+    fai.write_text('1\t248956422\t3\t80\t81\nNT_187361.1\t175055\t252068502\t80\t81\n')
+    assert list(extras.read_chrom_sizes(str(fai))) == [('1', 248956422), ('NT_187361.1', 175055)]
+
+
+def test_physical_map_draws_true_lengths(instance, monkeypatch):
+    # a build without the genome's sequence (every species but SGD) takes lengths from the assembly's index
+    monkeypatch.setattr(chromosomes, 'MIN_GENES', 1)
+    with db(instance) as con:
+        chroms = [c for (c,) in con.execute("SELECT DISTINCT chromosome FROM genes WHERE chromosome <> ''")]
+        con.executemany('INSERT INTO chromosome_lengths VALUES (?, ?)', [(c, 5_000_000) for c in chroms])
+    client = TestClient(api.create_app([instance]))
+    r = client.post('/sgd/api/chromosome-map', json={'genes': ['SGD:S1', 'SGD:S4'], 'kind': 'physical'}).json()
+    assert r['chromosomes'] and all(c['length_known'] and c['end'] == 5.0 for c in r['chromosomes'])

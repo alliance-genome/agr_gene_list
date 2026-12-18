@@ -19,7 +19,7 @@ from .fetch import TIMEOUT, download, retry
 # The extra kinds a build knows how to read; each kind's reader is below
 KINDS = ('regulation', 'complex', 'pathway', 'domain', 'ptm', 'literature', 'complementation', 'protein_properties',
          'refseq', 'variants', 'goslim', 'chemical', 'coexpression', 'features', 'genetic_map', 'two_micron',
-         'simplemine', 'gaf', 'go_ontology', 'genome', 'gene_models')
+         'simplemine', 'gaf', 'go_ontology', 'genome', 'gene_models', 'chrom_sizes')
 # Other strains' gene models with their genomes ([strains] in the config, one GFF3 per strain): kinds strain:<name>
 STRAIN = 'strain:'
 # GO annotations and the GO ontology from the GO Consortium's site; a build uses them in place of the Alliance
@@ -384,6 +384,14 @@ def read_chromosome_features(path):
         chrom = 'chr' + _ROMAN[n - 1] if 1 <= n <= 16 else 'chrmt' if n == 17 else None
         if chrom:
             yield chrom, _cell(c, 1), _cell(c, 2).split('|')[0], _cell(c, 3)
+
+
+def read_chrom_sizes(path):
+    """Each sequence's length from a genome's FASTA index (.fai: name, length, ...), as Alliance JBrowse 2 keeps
+    one for each species' assembly: (name, length)."""
+    for c in _rows(path):
+        if len(c) > 1 and c[1].isdigit():
+            yield c[0], int(c[1])
 
 
 TWO_MICRON = '2-micron'

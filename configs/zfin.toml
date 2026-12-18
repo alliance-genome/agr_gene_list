@@ -36,3 +36,5 @@ terms = ["ZFA"]
 # Alliance release's copies
 gaf = "https://current.geneontology.org/annotations/gaf/DANRE-mod.gaf.gz"
 go_ontology = "https://current.geneontology.org/ontology/go-basic.obo"
+# chromosome lengths for the chromosome map: the FASTA index of the assembly Alliance JBrowse 2 shows
+chrom_sizes = "https://s3.amazonaws.com/agrjbrowse/fasta/GCF_049306965.1_GRCz12tu_genomic.fna.gz.fai"
