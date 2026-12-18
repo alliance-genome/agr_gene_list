@@ -2273,14 +2273,30 @@ function drawChromosomeMap(m) {
   const hi = Math.max(...chroms.map((c) => c.end));
   const width = Math.max(box.clientWidth || 900, 600);
   const left = 56;
-  const col = Math.max(64, Math.min(260, (width - left - 10) / chroms.length));     // the whole width
   const top = 34;
   const y = (v) => top + ((v - lo) / ((hi - lo) || 1)) * MAP_HEIGHT;
   const showNames = $('#chrom-labels').checked;
   const showPositions = $('#chrom-positions').checked;         // beside the names, so exported figures have them
   const position = (g) => (genetic ? g.position.toFixed(1) : g.position.toFixed(2));
+  const byChrom = {};
+  for (const g of m.genes) (byChrom[g.chrom] = byChrom[g.chrom] || []).push(g);
+  // Each chromosome's column is as wide as its longest label (a chromosome with no list genes, just the bar), so
+  // labels never run into the next chromosome; room to spare is shared out, up to 260 pixels a column
+  const measure = document.createElement('canvas').getContext('2d');
+  measure.font = '10px system-ui, sans-serif';
+  const slots = Math.floor(MAP_HEIGHT / LABEL_GAP);
+  const need = chroms.map((c) => {
+    const these = byChrom[c.name] || [];
+    if (!showNames || !these.length || these.length > slots) return 40;
+    return 40 + Math.max(...these.map((g) => measure.measureText(g.symbol
+      + (showPositions ? ` (${position(g)})` : '')).width)) + 4;
+  });
+  const spare = Math.max(0, (width - left - 10 - need.reduce((a, b) => a + b, 0)) / chroms.length);
+  const cols = need.map((n) => Math.max(n, Math.min(260, n + spare)));
+  const offsets = cols.map((_, i) => cols.slice(0, i).reduce((a, b) => a + b, 0));
+  const total = cols.reduce((a, b) => a + b, 0);
   const fmt = (v) => (genetic ? v.toFixed(2) : v >= 1 ? v.toFixed(2) : (v * 1000).toFixed(1) + ' kb');
-  const svg = sv('svg', { xmlns: SVG_NS, width: left + col * chroms.length + 10, height: top + MAP_HEIGHT + 30,
+  const svg = sv('svg', { xmlns: SVG_NS, width: left + total + 10, height: top + MAP_HEIGHT + 30,
     class: 'chrom-map', 'font-family': 'system-ui, sans-serif', 'font-size': 10 });
   svg.append(sv('rect', { x: 0, y: 0, width: '100%', height: '100%', fill: '#ffffff' }));
   // the scale on the left, and 0 cM across the genetic map
@@ -2292,13 +2308,11 @@ function drawChromosomeMap(m) {
   }
   svg.append(sv('text', { x: 4, y: top - 18, fill: '#555' }, m.unit));
   if (genetic && lo < 0 && hi > 0) {
-    svg.append(sv('line', { x1: left, x2: left + col * chroms.length, y1: y(0), y2: y(0), stroke: '#bbb',
+    svg.append(sv('line', { x1: left, x2: left + total, y1: y(0), y2: y(0), stroke: '#bbb',
       'stroke-dasharray': '3 3' }));
   }
-  const byChrom = {};
-  for (const g of m.genes) (byChrom[g.chrom] = byChrom[g.chrom] || []).push(g);
   chroms.forEach((c, i) => {
-    const x = left + i * col + 14;
+    const x = left + offsets[i] + 14;
     const these = (byChrom[c.name] || []).sort((a, b) => a.position - b.position);
     const name = c.name.replace(/^chr/i, '');
     svg.append(sv('text', { x: x + 4, y: top - 10, 'text-anchor': 'middle', 'font-weight': 600, 'font-size': 11 },
@@ -2306,7 +2320,6 @@ function drawChromosomeMap(m) {
     svg.append(sv('rect', { x, y: y(c.start), width: 8, height: Math.max(2, y(c.end) - y(c.start)), rx: 4,
       fill: '#dde7ea', stroke: '#9bb3ba' }, sv('title', {}, `${c.name}: ${fmt(c.start)} to ${fmt(c.end)} `
       + `${genetic ? 'cM' : ''}`.trim() + ` · ${c.genes.toLocaleString()} genes`)));
-    const slots = Math.floor(MAP_HEIGHT / LABEL_GAP);
     const labelled = showNames && these.length <= slots;
     const ys = labelled ? spread(these.map((g) => ({ y: y(g.position) })), top, top + MAP_HEIGHT) : [];
     these.forEach((g, j) => {
