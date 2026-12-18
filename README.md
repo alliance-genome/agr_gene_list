@@ -199,7 +199,8 @@ The development site is https://genelist.dev.yeastgenome.org.
   term (SGD: gene products, genes and complexes, from its own `go_slim_mapping.tab`, complexes kept in
   `complex_slims`, plus "annotated to unknown", the genes with ND to the aspect; others:
   their GO slim from annotations), the largest 30 first; and SGD's phenotype slim terms, counted as SGD's page
-  counts them (the term's genes plus its children's genes). A GO or phenotype bar opens its genes as a list
+  counts them (the term's genes plus its children's genes); other species, the genes under each broad category of
+  their phenotype ontology (`PHENOTYPE_GROUPS`: WBPhenotype, MP, HPO, XPO, FBcv; ZFIN's affected ZFA systems). A GO or phenotype bar opens its genes as a list
   (`gene_list.snapshot`).
 - **Network.** Connections among the list genes:
   - protein-protein, genetic and other molecular interactions, and SGD regulation;

@@ -12,7 +12,8 @@ slims left out), with the genes annotated to the aspect's root with ND
 ("annotated to unknown"); for another species, the genes annotated to each term of its own GO slim, or else the
 Alliance's, or a more specific term. Phenotype: each term of SGD's phenotype slim (the observables its page shows;
 SGD marks them in its database and publishes no list), counted as SGD counts it: the genes annotated to the term
-plus the genes annotated to its children (a gene in both counts twice).
+plus the genes annotated to its children (a gene in both counts twice). Other species: the genes under each broad
+category of their phenotype ontology (PHENOTYPE_GROUPS), each gene counted once.
 """
 import sqlite3
 import threading
@@ -25,7 +26,20 @@ PHENOTYPE_SLIM = ('stress resistance', 'competitive fitness', 'metabolism and gr
                   'chromosome/plasmid maintenance', 'haploinsufficient', 'lifespan', 'filamentous growth', 'inviable',
                   'cellular morphology', 'sexual cycle', 'haploproficient', 'intracellular transport',
                   'culture appearance', 'mitotic cell cycle', 'budding', 'viability', 'cell death', 'prion state')
-APO_ROOT = 'APO:0000017'            # observable: another species' APO terms are those two levels below it
+# Each phenotype ontology's broad categories: the children of these terms (the first prefix that most of the
+# species' phenotype annotations use picks the row): (label, parent terms, terms left out)
+PHENOTYPE_GROUPS = {
+    'APO': ('the Ascomycete Phenotype Ontology (APO)', ['APO:0000023', 'APO:0000049', 'APO:0000066', 'APO:0000094',
+                                                        'APO:0000216', 'APO:0000217', 'APO:0000287'], ()),
+    'WBPhenotype': ('the WormBase Phenotype Ontology (physiology and anatomical phenotypes)',
+                    ['WBPhenotype:0000519', 'WBPhenotype:0002551'], ()),
+    'MP': ('the Mammalian Phenotype Ontology (MP)', ['MP:0000001'], ('MP:0002873',)),         # not "normal phenotype"
+    'HP': ('the Human Phenotype Ontology (HPO), under "Phenotypic abnormality"', ['HP:0000118'], ()),
+    'XPO': ('the Xenopus Phenotype Ontology (XPO)', ['XPO:0000000'], ()),
+    'FBcv': ("FlyBase's phenotypic classes (FBcv)", ['FBcv:0001347'], ()),
+    'ZFA': ('the anatomical systems affected (ZFIN records phenotypes on zebrafish anatomy, ZFA)', ['ZFA:0001439'],
+            ()),
+}
 LENGTH_KEY = 'chromosome_length:'   # build_info: lengths of sequences the genome file lacks (SGD's 2-micron plasmid)
 LABELS = {'chrmt': 'Mito', '2-micron': '2-micron'}
 
@@ -125,26 +139,32 @@ def _go(inst, con):
 
 
 def _phenotype(inst, con):
-    """{annotated, slim, terms: [{id, name, url, genes}]}: SGD's phenotype slim, or else the APO observables one
-    level below APO's broad groups; None without APO annotations."""
+    """{annotated, ontology, slim, terms: [{id, name, url, genes}]}: SGD's phenotype slim, or else the broad
+    categories of the species' phenotype ontology (PHENOTYPE_GROUPS); None without phenotype annotations."""
     sets = inst.sets.get('phenotype')
     if not sets or not sets.background:
         return None
-    by_name = {}
-    for t, (name, ontology, _) in inst.terms.items():
-        if t.startswith('APO:') and name in PHENOTYPE_SLIM:
-            by_name[name] = t
-    ids = [by_name[n] for n in PHENOTYPE_SLIM if n in by_name]
-    slim = bool(ids)
+    found = con.execute("SELECT substr(term_id, 1, instr(term_id, ':') - 1) AS p, count(*) FROM phenotype "
+                        "WHERE term_id LIKE '%:%' GROUP BY p ORDER BY 2 DESC LIMIT 1").fetchone()
+    prefix = found[0] if found else None
+    if prefix not in PHENOTYPE_GROUPS:
+        return None
+    label, anchors, skip = PHENOTYPE_GROUPS[prefix]
     children = defaultdict(list)
-    for child, parent in con.execute("SELECT term_id, parent_id FROM term_parents WHERE term_id LIKE 'APO:%'"):
+    for child, parent in con.execute('SELECT term_id, parent_id FROM term_parents WHERE term_id LIKE ?',
+                                     (prefix + ':%',)):
         children[parent].append(child)
-    if not slim:
-        ids = [t for g in children.get(APO_ROOT, ()) for t in children.get(g, ())]
-    count = (lambda t: len(sets.term_genes.get(t, ()))) if not slim else _sgd_count(con, children)
+    ids, slim = [], False
+    if prefix == 'APO':
+        by_name = {name: t for t, (name, _, _) in inst.terms.items() if t.startswith('APO:') and name in PHENOTYPE_SLIM}
+        ids = [by_name[n] for n in PHENOTYPE_SLIM if n in by_name]
+        slim = bool(ids)
+    if not ids:
+        ids = list(dict.fromkeys(t for a in anchors for t in children.get(a, ()) if t not in skip))
+    count = _sgd_count(con, children) if slim else (lambda t: len(sets.term_genes.get(t, ())))
     terms = [{'id': t, 'name': inst.terms.get(t, (t,))[0], 'url': inst.term_url(t), 'genes': count(t)} for t in ids]
     terms = sorted((t for t in terms if t['genes']), key=lambda t: (-t['genes'], t['name'].lower()))
-    return {'annotated': len(sets.background), 'slim': slim, 'terms': terms} if terms else None
+    return {'annotated': len(sets.background), 'ontology': label, 'slim': slim, 'terms': terms} if terms else None
 
 
 def _sgd_count(con, children):

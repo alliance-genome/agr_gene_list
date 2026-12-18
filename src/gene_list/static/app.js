@@ -1506,16 +1506,23 @@ async function genomeSnapshot(box) {
   }
   if (r.phenotype) {
     const p = r.phenotype;
+    const out = el('div');
+    const draw = (all = false) => {
+      const rows = p.terms.map((t) => ({ label: t.name, value: t.genes, title: `${t.id}: analyze its genes`,
+        onclick: () => snapshotList('phenotype', t.id, t.name, 'phenotype') }));
+      out.replaceChildren(snapshotBars(all ? rows : rows.slice(0, SNAPSHOT_SHOWN),
+        Math.max(...rows.map((x) => x.value), 1)), rows.length > SNAPSHOT_SHOWN && !all ? el('p', { class: 'note' },
+        `The ${SNAPSHOT_SHOWN} largest of ${rows.length} are shown. `, el('button', { class: 'link small',
+          onclick: () => draw(true) }, 'Show all')) : '');
+    };
     parts.push(el('h3', {}, 'Phenotype annotations', el('span', { class: 'count' },
       ` · ${p.annotated.toLocaleString()} genes with a phenotype`)),
     el('p', { class: 'note' }, p.slim ? 'Each term of SGD\'s phenotype slim (Ascomycete Phenotype Ontology '
       + 'observables), counted as SGD counts it: the genes annotated to the term plus those annotated to its '
       + 'children. Click a term to analyze every gene under it.'
-      : 'The genes with a mutant phenotype under each observable of the Ascomycete Phenotype Ontology, one level '
-      + 'below its broad groups. Click a term to analyze its genes.'),
-    snapshotBars(p.terms.map((t) => ({ label: t.name, value: t.genes, title: `${t.id}: analyze its genes`,
-      onclick: () => snapshotList('phenotype', t.id, t.name, 'phenotype') })),
-    Math.max(...p.terms.map((t) => t.genes), 1)));
+      : `The genes with a phenotype under each broad category of ${p.ontology}, each gene counted once (a gene can `
+      + 'be under several). Click a category to analyze its genes.'), out);
+    draw();
   }
   box.replaceChildren(el('section', { class: 'enrich' }, ...parts));
 }

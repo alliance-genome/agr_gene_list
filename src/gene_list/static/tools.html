@@ -376,8 +376,12 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
           annotated to the aspect itself with ND ("annotated to unknown"); for other species, the genes annotated
           to each term of their GO slim or a more specific one. The phenotype part counts each term
           of SGD's phenotype slim as SGD's page does: the genes annotated to the term plus those annotated to its
-          children (a gene in both counts twice, so a bar can exceed the genome's genes). Each GO or phenotype bar opens its genes as a list.</p>
-        <p class="where">All species (phenotype part: SGD, whose phenotypes use APO).</p>
+          children (a gene in both counts twice, so a bar can exceed the genome's genes). Other species' phenotype part
+          counts the genes under each broad category of their phenotype ontology, each gene once: WormBase's
+          physiology and anatomical phenotypes, MP's systems (MGI, RGD), HPO's under "Phenotypic abnormality",
+          XPO's, FlyBase's phenotypic classes, and for ZFIN the anatomical systems its phenotypes affect. Each GO or
+          phenotype bar opens its genes as a list.</p>
+        <p class="where">All species.</p>
       </div>
 
       <div class="tool" id="sequences">
