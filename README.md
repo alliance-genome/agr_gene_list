@@ -172,6 +172,12 @@ The development site is https://genelist.dev.yeastgenome.org.
   lengths are the genome's (SGD) or the assembly's, from the FASTA index Alliance JBrowse 2 keeps for it
   (`chrom_sizes`, `chromosome_lengths`; every other species), else the extent of their genes. SVG, PNG and TSV
   downloads.
+- **Start from a chromosome region** (FlyBase's CytoSearch, RGD's region search). A "Chromosome region" choice
+  beside the term searches: a chromosome and start/end, or a typed region (`chrIV:100000-200000`; the chromosome
+  written loosely), gives the genes overlapping it (or wholly inside it) in order, to download or analyze
+  (`GET region-genes`; `?region=` opens it).
+- **Combine lists** (RGD's OLGA). Under an analyzed list, a second pasted list gives the genes in both, in either and
+  in only one, each analyzable.
 - **Links to a tool.** `<mod>/?tool=go-term-finder`, `<mod>/?tool=go-slim`, `<mod>/?tool=sequences`,
   `<mod>/?tool=primers`, `<mod>/?tool=restriction`, `<mod>/?tool=patmatch`,
   `<mod>/?tool=strain-alignment`, `<mod>/?tool=variants`, `<mod>/?tool=pathways`, `<mod>/?tool=interactions`,
@@ -471,6 +477,7 @@ Each species has its API under `/<mod>/api/`, documented at `/api/docs`:
 | `POST primers` | PCR primers (`gene` and `strain`, or `sequence`; `start`, `end`; `max_product`, `force_ends`; length, Tm, GC and complementarity limits) |
 | `POST sequence-analysis` | restriction fragments or a six-frame translation (`analysis`: restriction or six-frame; a `gene` with `kind`, `up`, `down`, or `chrom`, `start`, `end`; `reverse`; `max_cuts`; `strain` for a gene) |
 | `POST network` | nodes and edges (`kinds`, `min_evidence`, `neighbors`, `term_nodes`) |
+| `GET region-genes` | the genes in a chromosome region (`chrom`, `start`, `end`, `within`), in order |
 | `POST interactions` | the genes' interactions, one row per gene, partner and kind, and partner counts (`genes`, `kinds`) |
 | `GET genome-snapshot` | the features on each chromosome, and the genes under each GO slim term and broad phenotype |
 | `POST annotations` | one annotation type as TSV |

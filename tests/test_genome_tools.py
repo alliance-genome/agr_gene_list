@@ -128,3 +128,25 @@ def test_physical_map_draws_true_lengths(instance, monkeypatch):
     client = TestClient(api.create_app([instance]))
     r = client.post('/sgd/api/chromosome-map', json={'genes': ['SGD:S1', 'SGD:S4'], 'kind': 'physical'}).json()
     assert r['chromosomes'] and all(c['length_known'] and c['end'] == 5.0 for c in r['chromosomes'])
+
+
+def test_genes_in_a_region(instance, monkeypatch):
+    monkeypatch.setattr(chromosomes, 'MIN_GENES', 1)
+    client = TestClient(api.create_app([instance]))
+    chrom = client.get('/sgd/api/config').json()['region_chromosomes'][0]['name']
+    every = client.get('/sgd/api/region-genes', params={'chrom': chrom}).json()
+    assert every['chrom'] == chrom and every['total'] == len(every['genes']) > 2
+    starts = [g['start'] for g in every['genes']]
+    assert starts == sorted(starts)
+    # written as people write it: without "chr", in lower case
+    loose = client.get('/sgd/api/region-genes', params={'chrom': chrom.lower().replace('chr', '')}).json()
+    assert loose['chrom'] == chrom
+    # a stretch: genes overlapping it, or only those wholly inside it
+    a, b = every['genes'][1], every['genes'][2]
+    part = client.get('/sgd/api/region-genes', params={'chrom': chrom, 'start': a['start'], 'end': b['end']}).json()
+    assert {a['id'], b['id']} <= {g['id'] for g in part['genes']}
+    inside = client.get('/sgd/api/region-genes', params={'chrom': chrom, 'start': a['start'] + 1, 'end': b['end'],
+                                                          'within': True}).json()
+    assert a['id'] not in {g['id'] for g in inside['genes']} and b['id'] in {g['id'] for g in inside['genes']}
+    assert client.get('/sgd/api/region-genes', params={'chrom': 'chrZZ'}).status_code == 422
+    assert client.get('/sgd/api/region-genes', params={'chrom': chrom, 'start': 500, 'end': 10}).status_code == 422

@@ -118,6 +118,46 @@ class Maps:
                                 'genes': count[c], 'length_known': c in lengths})
         return pos, chromosomes
 
+    def regions(self):
+        """The chromosomes a region can be taken from: [{name, length}] in natural order (length in bases)."""
+        if not self.has_physical:
+            return []
+        _, chroms = self.get('physical')
+        return [{'name': c['name'], 'length': round(c['end'] * 1e6)} for c in chroms]
+
+    def chromosome(self, name):
+        """A chromosome by name as people write it: chrIV, IV, iv, 4 for chr4, Chr1L...; None if no match."""
+        names = [c['name'] for c in self.regions()]
+        want = name.strip().lower()
+        bare = lambda n: re.sub(r'^chr', '', n.lower())          # noqa: E731
+        for n in names:
+            if n.lower() == want or bare(n) == bare(want):
+                return n
+        return None
+
+    def region_genes(self, chrom, start=None, end=None, within=False, limit=20000):
+        """{chrom, start, end, genes: [{id, symbol, name, start, end, strand, biotype}], total} for a region; genes
+        overlapping it (or wholly inside it, within=True), in order of their start."""
+        name = self.chromosome(chrom)
+        if not name:
+            raise ValueError('no chromosome %s here; choose one of %s' % (
+                chrom, ', '.join(c['name'] for c in self.regions())))
+        length = next(c['length'] for c in self.regions() if c['name'] == name)
+        lo, hi = start or 1, end or length
+        if lo > hi:
+            raise ValueError('the start (%s) is after the end (%s)' % (format(lo, ','), format(hi, ',')))
+        cond = 'start >= ? AND end <= ?' if within else 'end >= ? AND start <= ?'
+        with self.inst.db() as con:
+            rows = con.execute('SELECT id, start, end, strand, biotype FROM genes WHERE chromosome = ? AND start IS '
+                               'NOT NULL AND ' + cond + ' ORDER BY start, end', (name, lo, hi)).fetchall()
+        genes = []
+        for gid, a, b, strand, biotype in rows[:limit]:
+            g = self.inst.genes[gid]
+            genes.append({'id': gid, 'symbol': g['symbol'], 'name': g['name'], 'systematic': g['systematic'],
+                          'url': self.inst.gene_url(gid), 'start': a, 'end': b or a, 'strand': strand,
+                          'biotype': biotype})
+        return {'chrom': name, 'start': lo, 'end': hi, 'within': within, 'genes': genes, 'total': len(rows)}
+
     def get(self, kind):
         with self.lock:
             if kind not in self.maps:

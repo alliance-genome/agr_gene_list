@@ -264,6 +264,7 @@ def mod_routes(app, inst):
                 'chromosomes': inst.chromosomes, 'strains': inst.strains,
                 'chromosome_maps': chromosomes.for_instance(inst).kinds(),
                 'chromosome_map_genes': chromosomes.for_instance(inst).counts,
+                'region_chromosomes': chromosomes.for_instance(inst).regions(),
                 'patmatch': patmatch.datasets(inst.strains[1:]) if inst.chromosomes else None,
                 'sequence_links': inst.cfg.get('sequences', {}),
                 'gene_count': len(inst.genes)}
@@ -466,6 +467,17 @@ def mod_routes(app, inst):
         brief = lambda gs: [{'id': g, 'symbol': inst.genes[g]['symbol']} for g in gs]   # noqa: E731
         res['elsewhere'], res['missing'] = brief(res['elsewhere']), brief(res['missing'])
         return res
+
+    @app.get(p + '/api/region-genes')
+    def region_genes(chrom: str = Query(..., max_length=100), start: int | None = Query(None, ge=0),
+                     end: int | None = Query(None, ge=0), within: bool = False):
+        """The genes in a chromosome region (FlyBase's CytoSearch, RGD's region input), in order along it: those
+        overlapping it, or with within=true only those wholly inside it; no start or end: to that end of the
+        chromosome."""
+        try:
+            return chromosomes.for_instance(inst).region_genes(chrom, start, end, within)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
 
     @app.post(p + '/api/primers')
     def design_primers(req: PrimerRequest):

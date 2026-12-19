@@ -428,3 +428,6 @@ table.variant-heatmap tbody th { white-space: nowrap; font-weight: normal; }
 .gs-chrom h4 { margin: 14px 0 2px; }
 .chrom-none { padding: 18px 20px; color: #1d232b; }
 .chrom-none p { margin: 0 0 10px; }
+.region-table { max-height: 360px; }
+.combine { margin: 6px 0; }
+.combine textarea { width: 100%; max-width: 640px; display: block; margin: 6px 0; }

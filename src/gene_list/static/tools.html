@@ -137,6 +137,14 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
             <td class="c yes">✓</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
             <td class="c no">–</td><td class="c no">–</td><td class="c no">–</td><td class="c no">–</td>
             <td class="c no">–</td></tr>
+          <tr><th scope="row"><a href="#region">Start from a chromosome region</a></th>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td></tr>
+          <tr><th scope="row"><a href="#combine">Combine lists (overlap, union, difference)</a></th>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
+            <td class="c yes">✓</td></tr>
           <tr><th scope="row"><a href="#table">Gene table and annotation downloads</a></th>
             <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
             <td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td>
@@ -251,6 +259,25 @@ details > .scroll { border: 0; border-top: 1px solid var(--line); border-radius:
           page an operon or TreeFam ID stands for its genes. A list can also start from a term: its genes, with the
           term's more specific terms if asked, a GO evidence group, and annotations inferred by orthology.</p>
         <p class="where">All species. At most 5,000 genes are analysed at once.</p>
+      </div>
+
+      <div class="tool" id="region">
+        <h3>Start from a chromosome region</h3>
+        <p>The genes in a stretch of a chromosome, in order along it, as FlyBase's CytoSearch and RGD's region search
+          give them: choose a chromosome and a start and end in bases, or type a region such as
+          <span class="mono">chrIV:100000-200000</span> (the chromosome written as you like: chrIV, IV, iv; a
+          chromosome alone for all of it). Genes overlapping the region, or only those wholly inside it; the list can
+          be downloaded or analyzed. <span class="mono">?region=chrIV:100000-200000</span> opens it from a link.
+          Coordinates are the Alliance gene file's, on the assembly the species' page names.</p>
+        <p class="where">All species.</p>
+      </div>
+
+      <div class="tool" id="combine">
+        <h3>Combine lists</h3>
+        <p>Under an analyzed list, paste another list (names or IDs, matched the same way) to see the genes in both,
+          in either, only in this list and only in the other, each a button to analyze those genes, as RGD's OLGA
+          combines lists.</p>
+        <p class="where">All species.</p>
       </div>
 
       <div class="tool" id="table">

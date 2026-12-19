@@ -195,7 +195,7 @@ async function analyze() {
   inputRows = res.rows;
   // (no orthologs picker when the server has no other species: replaceChildren would print its null)
   box.replaceChildren(...(sourceNote ? [el('p', { class: 'source-note' }, sourceNote)] : []), resolveSummary(res),
-    ...[orthologPicker()].filter(Boolean));
+    ...[orthologPicker(), genes.length ? combinePicker() : null].filter(Boolean));
   if (!genes.length && !res.ambiguous.length) return;
   startAnalysis();
 }
@@ -263,11 +263,168 @@ function startAnalysis() {
   showTab(active ? active.dataset.tab : 'genes');
 }
 
+// ----- starting from a chromosome region (FlyBase's CytoSearch, RGD's region input): the genes overlapping it,
+// or wholly inside it, in order along the chromosome
+
+const fmtBp = (n) => Math.round(n).toLocaleString();
+let regionResult = null;
+
+function regionSourceForm() {
+  const box = $('#source-region');
+  if (box.childElementCount) return;
+  const chroms = cfg.region_chromosomes || [];
+  const chrom = el('select', { id: 'region-chrom', 'aria-label': 'Chromosome' }, ...chroms.map((c) => el('option',
+    { value: c.name }, `${c.name} (${(c.length / 1e6).toFixed(c.length < 1e7 ? 2 : 1)} Mb)`)));
+  const start = el('input', { id: 'region-start', type: 'text', inputmode: 'numeric', placeholder: 'start',
+    size: 12, 'aria-label': 'Start (bp)' });
+  const end = el('input', { id: 'region-end', type: 'text', inputmode: 'numeric', placeholder: 'end', size: 12,
+    'aria-label': 'End (bp)' });
+  const text = el('input', { id: 'region-text', type: 'text', placeholder: `e.g. ${chroms[0] ? chroms[0].name : 'chr1'}`
+    + ':100000-200000', size: 28, 'aria-label': 'Region as chromosome:start-end' });
+  const within = el('input', { id: 'region-within', type: 'checkbox' });
+  const go = el('button', { class: 'primary' }, 'Find the genes');
+  go.onclick = findRegionGenes;
+  for (const i of [start, end, text]) {
+    i.addEventListener('keydown', (e) => { if (e.key === 'Enter') findRegionGenes(); });
+  }
+  text.addEventListener('input', () => { if (text.value.trim()) { start.value = ''; end.value = ''; } });
+  box.replaceChildren(
+    el('p', { class: 'note' }, 'The genes in a stretch of a chromosome, in order along it. Leave the start or end '
+      + 'empty to go to that end of the chromosome.'),
+    el('div', { class: 'row' }, el('label', {}, 'Chromosome ', chrom), el('label', {}, 'from ', start),
+      el('label', {}, 'to ', end), el('span', { class: 'note' }, 'bp')),
+    el('div', { class: 'row' }, el('label', {}, 'or type a region ', text)),
+    el('div', { class: 'row' }, el('label', {}, within, ' Only genes wholly inside the region (otherwise: any '
+      + 'gene overlapping it)')),
+    el('div', { class: 'row' }, go), el('div', { id: 'region-out' }));
+}
+
+async function findRegionGenes() {
+  regionSourceForm();
+  const out = $('#region-out');
+  const num = (v) => (v.trim() ? Number(v.replace(/[,\s]/g, '')) : null);
+  let chrom = $('#region-chrom').value;
+  let start = num($('#region-start').value);
+  let end = num($('#region-end').value);
+  const typed = $('#region-text').value.trim();
+  if (typed) {
+    const m = typed.match(/^([^:\s]+)\s*(?::\s*([\d,]+)\s*(?:-|\.\.)\s*([\d,]+))?$/);
+    if (!m) {
+      out.replaceChildren(el('p', { class: 'warn' }, 'Type a region as chromosome:start-end, e.g. chrIV:100000-200000, '
+        + 'or a chromosome alone.'));
+      return;
+    }
+    [chrom, start, end] = [m[1], m[2] ? num(m[2]) : null, m[3] ? num(m[3]) : null];
+  }
+  if ((start !== null && Number.isNaN(start)) || (end !== null && Number.isNaN(end))) {
+    out.replaceChildren(el('p', { class: 'warn' }, 'The start and end are base positions, e.g. 100000.'));
+    return;
+  }
+  busy(out, 'Finding the genes…');
+  const q = new URLSearchParams({ chrom, within: $('#region-within').checked });
+  if (start !== null) q.set('start', start);
+  if (end !== null) q.set('end', end);
+  try {
+    regionResult = await json(`region-genes?${q}`);
+  } catch (e) {
+    fail(out, e);
+    return;
+  }
+  const r = regionResult;
+  const sel = $('#region-chrom');
+  if ([...sel.options].some((o) => o.value === r.chrom)) sel.value = r.chrom;
+  const where = `${r.chrom}:${fmtBp(r.start)}-${fmtBp(r.end)}`;
+  const n = r.genes.length;
+  const use = el('button', { class: 'primary' }, n > cfg.max_list ? `Analyze the first ${cfg.max_list.toLocaleString()}`
+    : `Analyze these ${n.toLocaleString()} genes`);
+  use.disabled = !n;
+  use.onclick = () => {
+    const list = r.genes.slice(0, cfg.max_list);
+    $('#genes').value = list.map((g) => g.id).join('\n');
+    showSource('paste');
+    sourceNote = [`The ${r.total.toLocaleString()} genes ${r.within ? 'wholly inside' : 'overlapping'} ${where}`
+      + (list.length < r.total ? `; the first ${list.length.toLocaleString()} along it` : '') + '.'];
+    analyze();
+  };
+  const save = el('button', { class: 'link small' }, 'Download TSV');
+  save.onclick = () => saveTsv(`${cfg.key}_${r.chrom}_${r.start}-${r.end}_genes.tsv`, ['gene id', 'symbol',
+    'name', 'chromosome', 'start', 'end', 'strand', 'biotype'], r.genes.map((g) => [g.id, g.symbol, g.name, r.chrom,
+    g.start, g.end, g.strand, g.biotype]));
+  const shown = r.genes.slice(0, 200);
+  out.replaceChildren(
+    el('p', {}, el('b', {}, `${r.total.toLocaleString()} genes`), ` ${r.within ? 'wholly inside' : 'overlapping'} `
+      + `${where} (${fmtBp(r.end - r.start + 1)} bp).`),
+    el('div', { class: 'row' }, use, n ? save : ''),
+    n ? el('div', { class: 'scroll seq-table region-table' }, el('table', { class: 'grid' },
+      el('thead', {}, el('tr', {}, ...['Gene', 'Name', 'Start', 'End', 'Strand', 'Biotype'].map((h) => el('th', {},
+        h)))),
+      el('tbody', {}, ...shown.map((g) => el('tr', {}, el('td', {}, geneLink(g)), el('td', {}, g.name || ''),
+        el('td', { class: 'n' }, fmtBp(g.start)), el('td', { class: 'n' }, fmtBp(g.end)), el('td', {}, g.strand || ''),
+        el('td', {}, (g.biotype || '').replace(/_/g, ' '))))))) : '',
+    n > shown.length ? el('p', { class: 'note' }, `The first ${shown.length} are shown; the download has them all.`)
+      : '');
+}
+
+// ----- combining lists (RGD's OLGA): the list analyzed with another list, as their overlap, their union or
+// the genes of only one of them
+
+function combinePicker() {
+  const other = el('textarea', { rows: 4, spellcheck: 'false', placeholder: 'Paste the other list (names or IDs)',
+    'aria-label': 'The other list' });
+  const go = el('button', {}, 'Compare');
+  const out = el('div');
+  go.onclick = async () => {
+    if (!other.value.trim()) {
+      out.replaceChildren(el('p', { class: 'warn' }, 'Paste the other list first.'));
+      return;
+    }
+    busy(out, 'Looking up the other list…');
+    let res;
+    try {
+      res = await json('resolve', { text: other.value, case_sensitive: $('#case-sensitive').checked });
+    } catch (e) {
+      fail(out, e);
+      return;
+    }
+    const mine = genes.map((g) => g.id);
+    const mineSet = new Set(mine);
+    const theirs = res.genes.map((g) => g.id);
+    const theirSet = new Set(theirs);
+    const sets = [
+      ['In both lists', mine.filter((g) => theirSet.has(g))],
+      ['In either list', [...new Set([...mine, ...theirs])]],
+      ['Only in this list', mine.filter((g) => !theirSet.has(g))],
+      ['Only in the other list', theirs.filter((g) => !mineSet.has(g))],
+    ];
+    const lost = res.rows.filter((r) => !r.gene_id).length;
+    out.replaceChildren(
+      el('p', { class: 'note' }, `This list: ${mine.length.toLocaleString()} genes; the other: `
+        + `${theirs.length.toLocaleString()} genes` + (lost ? ` (${lost} names not found)` : '') + '.'),
+      el('div', { class: 'row' }, ...sets.map(([label, ids]) => {
+        const b = el('button', {}, `${label} (${ids.length.toLocaleString()})`);
+        b.disabled = !ids.length;
+        b.onclick = () => {
+          $('#genes').value = ids.join('\n');
+          sourceNote = [`${label}: ${ids.length.toLocaleString()} genes, from a list of ${mine.length} and one of `
+            + `${theirs.length}.`];
+          analyze();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+        return b;
+      })));
+  };
+  return el('details', { class: 'combine' }, el('summary', {}, 'Combine with another list (overlap, union, '
+    + 'difference)'), other, el('div', { class: 'row' }, go), out);
+}
+
 // ----- starting from a term (GO, phenotype, disease)
 
 function buildSourceTabs() {
   const tabs = $('#source-tabs');
   for (const k of cfg.term_kinds) tabs.append(el('button', { 'data-source': k.key }, k.label));
+  if ((cfg.region_chromosomes || []).length) {
+    tabs.append(el('button', { 'data-source': 'region' }, 'Chromosome region'));
+  }
   for (const b of tabs.querySelectorAll('button')) b.onclick = () => showSource(b.dataset.source);
   $('#term-evidence').append(el('span', { class: 'note' }, 'GO evidence:'), ...cfg.go_evidence.map((g) =>
     el('label', {}, el('input', { type: 'checkbox', value: g, checked: true }), ' ', EVIDENCE_LABELS[g] || g)));
@@ -295,7 +452,12 @@ function showSource(name) {
   source = name;
   for (const b of $('#source-tabs').querySelectorAll('button')) b.classList.toggle('active', b.dataset.source === name);
   $('#source-paste').hidden = name !== 'paste';
-  $('#source-term').hidden = name === 'paste';
+  $('#source-term').hidden = name === 'paste' || name === 'region';
+  $('#source-region').hidden = name !== 'region';
+  if (name === 'region') {
+    regionSourceForm();
+    return;
+  }
   if (name === 'paste') return;
   const kind = cfg.term_kinds.find((k) => k.key === name);
   $('#term-label').textContent = {
@@ -3608,6 +3770,14 @@ function takeHandoff() {
   if (start) {
     history.replaceState(null, '', location.pathname);
     if (cfg.term_kinds.some((k) => k.key === start)) showSource(start);
+    return;
+  }
+  // ?region=chrIV:100000-200000 (or a whole chromosome, ?region=chrIV) lists the genes there
+  const region = new URLSearchParams(location.search).get('region');
+  if (region && (cfg.region_chromosomes || []).length) {
+    showSource('region');
+    $('#region-text').value = region;
+    findRegionGenes();
     return;
   }
   if (new URLSearchParams(location.search).has('network')) {
