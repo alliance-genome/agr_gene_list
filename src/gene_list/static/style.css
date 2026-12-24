@@ -431,3 +431,7 @@ table.variant-heatmap tbody th { white-space: nowrap; font-weight: normal; }
 .region-table { max-height: 360px; }
 .combine { margin: 6px 0; }
 .combine textarea { width: 100%; max-width: 640px; display: block; margin: 6px 0; }
+
+/* Sequence Tools (/sequence-tools/<mod>/): the Sequences tab only */
+.sequence-site .tabs button:not([data-tab="sequences"]) { display: none; }
+.sequence-nav strong { color: inherit; }

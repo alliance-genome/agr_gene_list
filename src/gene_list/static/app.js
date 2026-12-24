@@ -94,9 +94,12 @@ const tsvP = (p) => (p === 0 ? P_FLOOR : p);
 async function init() {
   [cfg, served] = await Promise.all([json('config'),
     fetch('../api/species').then((r) => (r.ok ? r.json() : null)).catch(() => null)]);
-  document.title = cfg.title;
-  allianceTheme({ base: '../', title: cfg.title, logo: cfg.logo, homepage: cfg.homepage, release: cfg.release,
-    crumbs: [{ text: 'Gene List Explorer', href: '../' }, speciesCrumb()] });
+  document.title = siteTitle();
+  // under /sequence-tools/ the page is the species' Sequence Tools (only SGD has them: no species menu)
+  if (sequenceSite()) document.body.classList.add('sequence-site');
+  allianceTheme({ base: '../', title: siteTitle(), logo: cfg.logo, homepage: cfg.homepage, release: cfg.release,
+    crumbs: sequenceSite() ? [{ text: 'Sequence Tools', href: './' }, { text: cfg.species }]
+      : [{ text: 'Gene List Explorer', href: '../' }, speciesCrumb()] });
   $('#release').textContent = `Data: Alliance release ${cfg.release} (${cfg.species}).`;
   $('#gene-count').textContent = cfg.gene_count.toLocaleString();
   $('#footer').textContent = `Built ${cfg.built} from Alliance release ${cfg.release}. ` +
@@ -2751,8 +2754,25 @@ const toolMissing = (tab, key) => (tab === 'goslim' && !(cfg.go_slims || []).len
   || (tab === 'pathways' && !hasPathways())
   || (key === 'interactions' && !(cfg.network_kinds || []).some((k) => k.key in INTERACTION_KIND_LABELS));
 
+// Under /sequence-tools/ (www.alliancegenome.org/sequence-tools/sgd/) the page offers only the sequence tools,
+// Gene/Sequence Resources when no tool is named; the gene-list tools stay under /gene-list-explorer/
+const SEQUENCE_TOOLS = ['sequences', 'patmatch', 'primers', 'restriction', 'strain-alignment', 'variants'];
+const SEQUENCE_SITE = '/sequence-tools/';
+const sequenceSite = () => location.pathname.includes(SEQUENCE_SITE);
+const siteTitle = () => (sequenceSite() ? `${cfg.name} Sequence Tools` : cfg.title);
+const explorerUrl = (search = '') => location.pathname.replace(SEQUENCE_SITE, '/gene-list-explorer/') + search;
+
 function openTool() {
   const params = new URLSearchParams(location.search);
+  if (sequenceSite()) {
+    // another tool, or one this species lacks, opens in the Gene List Explorer
+    const key = params.get('tool') || 'sequences';
+    if (!SEQUENCE_TOOLS.includes(key) || toolMissing(TOOLS[key][0], key)) {
+      location.replace(explorerUrl(location.search));
+      return true;
+    }
+    params.set('tool', key);
+  }
   const tool = TOOLS[params.get('tool')];
   // SGD's tools name the gene seqname= (Restriction Mapper) or name= (Primer Design)
   // (and SGD's Strain Alignment locus=)
@@ -3709,15 +3729,25 @@ function showToolBanner([tab, name, text, button], key) {
     && (cfg.strains || []).length > 1
     ? el('div', { class: 'row seq-strains tool-strains' }, ...strainPicker()) : '';
   $('#input').prepend(el('div', { class: 'tool-banner', role: 'note' },
-    el('h2', {}, name), el('p', {}, text), strains, region,
-    el('p', { class: 'note' }, 'Want everything else too? ',
-      el('a', { href: './' }, 'Open the full Gene List Explorer'), ' (annotations, enrichment of every kind of term, '
-      + 'networks and expression).')));
+    el('h2', {}, name), el('p', {}, text), strains, region, sequenceSite() ? sequenceNav(key)
+      : el('p', { class: 'note' }, 'Want everything else too? ',
+        el('a', { href: './' }, 'Open the full Gene List Explorer'), ' (annotations, enrichment of every kind of '
+        + 'term, networks and expression).')));
   $('#analyze').textContent = button || `Run ${name}`;
   toolInput(key, tab, button || `Run ${name}`);
-  document.title = `${name} · ${cfg.title}`;
+  document.title = `${name} · ${siteTitle()}`;
   const heading = document.querySelector('.agr-title');
-  if (heading) heading.textContent = `${name} · ${cfg.title}`;
+  if (heading) heading.textContent = `${name} · ${siteTitle()}`;
+}
+
+// Sequence Tools' own menu: the other sequence tools, and the gene-list tools in the Gene List Explorer
+function sequenceNav(key) {
+  const tools = SEQUENCE_TOOLS.filter((k) => !toolMissing(TOOLS[k][0], k));
+  return el('p', { class: 'note sequence-nav' }, 'Sequence tools: ',
+    tools.flatMap((k, i) => [i ? ' · ' : '', k === key ? el('strong', {}, TOOLS[k][1])
+      : el('a', { href: `?tool=${k}` }, TOOLS[k][1])]),
+    '. Gene list analyses (GO Term Finder, GO Slim Mapper, chromosome map, interactions, enrichment) are in the ',
+    el('a', { href: explorerUrl() }, 'Gene List Explorer'), '.');
 }
 
 // The gene box under a tool's banner says what it is for there. PatMatch searches whole datasets, so its gene box
