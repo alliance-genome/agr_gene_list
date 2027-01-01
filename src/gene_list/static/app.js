@@ -3755,6 +3755,8 @@ function sequenceNav(key) {
 
 // The gene box under a tool's banner says what it is for there. PatMatch searches whole datasets, so its gene box
 // (only to search some genes) is folded away; a list analyzed there limits the search to it
+const ONE_GENE_SOURCE_TOOLS = ['patmatch', 'primers', 'restriction', 'strain-alignment'];
+
 function toolInput(key, tab, button) {
   const lead = document.querySelector('#input > .lead');
   const grid = document.querySelector('#input > .input-grid');
@@ -3763,6 +3765,12 @@ function toolInput(key, tab, button) {
     lead.firstChild.textContent = text;
     lead.classList.add('tool-lead');
   };
+  // PatMatch (genes to search) and the one-gene tools take pasted genes only: a list built from a term or a
+  // chromosome region has no use there
+  if (ONE_GENE_SOURCE_TOOLS.includes(key)) {
+    showSource('paste');
+    $('#source-tabs').style.display = 'none';
+  }
   if (key === 'patmatch') {
     const listed = new URLSearchParams(location.search).get('genes');
     say('Paste the genes to search and click Use these genes; then the search keeps to them. ');
