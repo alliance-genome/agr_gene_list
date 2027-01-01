@@ -2120,7 +2120,8 @@ function sequenceResults(r) {
   save.onclick = () => saveFasta(text, `${cfg.key}_${r.kind}${r.reverse ? '_reverse' : ''}.fasta`);
   const copy = el('button', { class: 'link small' }, 'Copy FASTA');
   copy.onclick = () => navigator.clipboard.writeText(text).then(() => { copy.textContent = 'Copied'; });
-  const parts = [el('h3', {}, `${r.sequences.length} sequences`, el('span', { class: 'count' }, ` ${what}`)),
+  const parts = [el('h3', {}, `${r.sequences.length} sequence${r.sequences.length === 1 ? '' : 's'}`,
+    el('span', { class: 'count' }, ` ${what}`)),
     el('div', { class: 'row' }, save, copy)];
   for (const strain of r.strains || [undefined]) {
     const these = r.missing.filter((g) => !strain || g.strain === strain);
@@ -3126,7 +3127,8 @@ function variantGene(r) {
     el('div', { class: 'row' }, el('label', {}, onlyVar, ' Only the stretches with variants'),
       el('button', { class: 'link small', onclick: () => saveBlob(new Blob([fasta], { type: 'text/plain' }),
         `${cfg.key}_${r.systematic}_loci_aligned.fasta`) }, 'Download the alignment (FASTA)')),
-    el('p', { class: 'note' }, 'Above each block: = coding, - intron, blank flank. Bases unlike '
+    el('p', { class: 'note' }, 'Positions count from the A of the start codon (+1); upstream is negative, with '
+      + 'no 0. Above each block: = coding, - intron, blank flank. Bases unlike '
       + `${r.reference}'s are red; . a stretch the strain's sequence does not reach.`), alignBox);
 }
 
