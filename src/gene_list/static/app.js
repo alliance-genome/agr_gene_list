@@ -102,9 +102,11 @@ async function init() {
       : [{ text: 'Gene List Explorer', href: '../' }, speciesCrumb()] });
   $('#release').textContent = `Data: Alliance release ${cfg.release} (${cfg.species}).`;
   $('#gene-count').textContent = cfg.gene_count.toLocaleString();
-  $('#footer').textContent = `Built ${cfg.built} from Alliance release ${cfg.release}. ` +
-    'Gene List Explorer includes SGD\'s Gene List Analysis, GO Term Finder and GO Slim Mapper, ' +
-    'and WormBase and Alliance SimpleMine. ';
+  $('#footer').textContent = `Built ${cfg.built} from Alliance release ${cfg.release}. ` + (sequenceSite()
+    ? `${siteTitle()} brings SGD's sequence tools to the Alliance: Gene/Sequence Resources, PatMatch, Primer `
+      + 'Design, Restriction Mapper, Strain Alignment and Variant Viewer. '
+    : 'Gene List Explorer includes SGD\'s Gene List Analysis, GO Term Finder and GO Slim Mapper, '
+      + 'and WormBase and Alliance SimpleMine. ');
   $('#footer').append(Object.assign(document.createElement('a'),
     {href: '../data-sources', textContent: 'Where the data comes from'}), ' · ',
   Object.assign(document.createElement('a'), {href: '../tools', textContent: 'How the tools work'}), '.');
@@ -2744,7 +2746,8 @@ const TOOLS = {
   sequences: ['sequences', 'Gene/Sequence Resources', 'Get the genomic DNA (with flanking bases if you like), ' +
     'coding DNA or protein of your genes (in S288C or other strains), and their restriction fragments or ' +
     'six-frame translations. Paste or ' +
-    'upload your genes and click Get sequences; or get any stretch of a chromosome below.', 'Get sequences'],
+    'upload your genes and click Get sequences; or, for any stretch of a chromosome, open Get a chromosome region ' +
+    'instead.', 'Get sequences'],
 };
 // a tool a species does not have (no GO slims, no genome sequence here) opens the page as usual
 const toolMissing = (tab, key) => (tab === 'goslim' && !(cfg.go_slims || []).length)
@@ -3776,10 +3779,11 @@ function toolInput(key, tab, button) {
   }
 }
 
-// A one-gene tool's page (Primer Design, Restriction Mapper, Strain Alignment) keeps to it: the Sequences tab's
-// chromosome region and PatMatch have pages of their own; Strain Alignment folds the sequence options away too
+// A sequence tool's page (Gene/Sequence Resources, Primer Design, Restriction Mapper, Strain Alignment) keeps to it:
+// the Sequences tab's chromosome region (in the banner, or a page of its own) and PatMatch (a page of its own) are
+// left out; Strain Alignment folds the sequence options away too
 function toolSequencesTab(key) {
-  if (!['primers', 'restriction', 'strain-alignment', 'variants'].includes(key)) return;
+  if (!['sequences', 'primers', 'restriction', 'strain-alignment', 'variants'].includes(key)) return;
   for (const id of ['seq-region-title', 'seq-region', 'seq-patmatch-title', 'seq-patmatch']) $(`#${id}`).hidden = true;
   pmSyncs.length = 0;
   if (!['strain-alignment', 'variants'].includes(key)) return;
