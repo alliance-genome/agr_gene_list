@@ -3129,7 +3129,9 @@ function variantGene(r) {
         `${cfg.key}_${r.systematic}_loci_aligned.fasta`) }, 'Download the alignment (FASTA)')),
     el('p', { class: 'note' }, 'Positions count from the A of the start codon (+1); upstream is negative, with '
       + 'no 0. Above each block: = coding, - intron, blank flank. Bases unlike '
-      + `${r.reference}'s are red; . a stretch the strain's sequence does not reach.`), alignBox);
+      + `${r.reference}'s are red; . a stretch the strain's sequence does not reach. In the rows, - is a gap: red `
+      + `in a strain's row, bases ${r.reference} has and the strain lacks; in ${r.reference}'s row, bases a strain `
+      + 'has (red in its row) and it lacks.'), alignBox);
 }
 
 // The gene drawn: its locus, coding pieces as boxes, introns as lines, its protein domains under it, and each
