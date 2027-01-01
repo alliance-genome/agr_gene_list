@@ -942,8 +942,35 @@ MOD_BRANDING = {
 MOD_ORDER = ['sgd', 'wb', 'mgi', 'rgd', 'zfin', 'fb', 'xbxl', 'xbxt', 'human']
 
 
+# Paths the app also answers under when no proxy strips them (the dev server), with the species each opens at:
+# /sequence-tools/<mod>/... is /<mod>/..., where the page offers only the sequence tools. Behind the Alliance's
+# nginx the prefix is gone before the request gets here.
+PATH_ALIASES = {'/sequence-tools': 'sgd/'}
+
+
+class PathAliases:
+    """ASGI middleware: serve PATH_ALIASES' paths as the paths under them; the alias itself opens its species."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] == 'http':
+            path = scope['path']
+            for alias, home in PATH_ALIASES.items():
+                if path in (alias, alias + '/'):
+                    await Response(status_code=301, headers={'Location': f'{alias}/{home}'})(scope, receive, send)
+                    return
+                if path.startswith(alias + '/'):
+                    rest = path[len(alias):]
+                    scope = dict(scope, path=rest, raw_path=rest.encode())
+                    break
+        await self.app(scope, receive, send)
+
+
 def create_app(roots):
     app = FastAPI(title='Gene List Explorer', docs_url='/api/docs', openapi_url='/api/openapi.json')
+    app.add_middleware(PathAliases)
     instances = []
     for root in roots:
         inst = Instance(root, config.load(root))

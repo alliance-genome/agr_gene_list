@@ -150,3 +150,17 @@ def test_genes_in_a_region(instance, monkeypatch):
     assert a['id'] not in {g['id'] for g in inside['genes']} and b['id'] in {g['id'] for g in inside['genes']}
     assert client.get('/sgd/api/region-genes', params={'chrom': 'chrZZ'}).status_code == 422
     assert client.get('/sgd/api/region-genes', params={'chrom': chrom, 'start': 500, 'end': 10}).status_code == 422
+
+
+def test_sequence_tools_path_serves_the_same_app(instance):
+    # the dev server has no proxy: /sequence-tools/<mod>/... is answered as /<mod>/...
+    client = TestClient(api.create_app([instance]))
+    assert client.get('/sequence-tools/sgd/').text == client.get('/sgd/').text
+    assert client.get('/sequence-tools/sgd/api/config').json()['key'] == 'sgd'
+    assert client.get('/sequence-tools/static/app.js').status_code == 200
+    for path in ('/sequence-tools', '/sequence-tools/'):
+        r = client.get(path, follow_redirects=False)
+        assert (r.status_code, r.headers['location']) == (301, '/sequence-tools/sgd/')
+    r = client.get('/sequence-tools/sgd', follow_redirects=False)
+    assert (r.status_code, r.headers['location']) == (308, 'sgd/')
+    assert client.get('/sgd/api/config').status_code == 200
