@@ -942,10 +942,11 @@ MOD_BRANDING = {
 MOD_ORDER = ['sgd', 'wb', 'mgi', 'rgd', 'zfin', 'fb', 'xbxl', 'xbxt', 'human']
 
 
-# Paths the app also answers under when no proxy strips them (the dev server), with the species each opens at:
-# /sequence-tools/<mod>/... is /<mod>/..., where the page offers only the sequence tools. Behind the Alliance's
-# nginx the prefix is gone before the request gets here.
-PATH_ALIASES = {'/sequence-tools': 'sgd/'}
+# Paths the app also answers under when no proxy strips them (the dev server), as www has them, with the species
+# each opens at (None: the landing page): /sequence-tools/<mod>/... is /<mod>/..., where the page offers only the
+# sequence tools, and /gene-list-explorer/... is /.... Behind the Alliance's nginx the prefix is gone before the
+# request gets here.
+PATH_ALIASES = {'/sequence-tools': 'sgd/', '/gene-list-explorer': None}
 
 
 class PathAliases:
@@ -958,8 +959,9 @@ class PathAliases:
         if scope['type'] == 'http':
             path = scope['path']
             for alias, home in PATH_ALIASES.items():
-                if path in (alias, alias + '/'):
-                    await Response(status_code=301, headers={'Location': f'{alias}/{home}'})(scope, receive, send)
+                if path == alias or (path == alias + '/' and home):
+                    await Response(status_code=301, headers={'Location': f'{alias}/{home or ""}'})(
+                        scope, receive, send)
                     return
                 if path.startswith(alias + '/'):
                     rest = path[len(alias):]

@@ -164,3 +164,8 @@ def test_sequence_tools_path_serves_the_same_app(instance):
     r = client.get('/sequence-tools/sgd', follow_redirects=False)
     assert (r.status_code, r.headers['location']) == (308, 'sgd/')
     assert client.get('/sgd/api/config').status_code == 200
+    # where the Sequence Tools page sends the other tools: www's /gene-list-explorer/ paths work here too
+    assert client.get('/gene-list-explorer/sgd/').text == client.get('/sgd/').text
+    assert client.get('/gene-list-explorer/').text == client.get('/').text
+    r = client.get('/gene-list-explorer', follow_redirects=False)
+    assert (r.status_code, r.headers['location']) == (301, '/gene-list-explorer/')
