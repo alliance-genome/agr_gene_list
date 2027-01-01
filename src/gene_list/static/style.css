@@ -439,3 +439,7 @@ table.variant-heatmap tbody th { white-space: nowrap; font-weight: normal; }
 .sequence-site .ortholog-picker, .sequence-site details.combine, .sequence-site .input-grid > .side { display: none; }
 .sequence-site .input-grid { grid-template-columns: 1fr; }
 .sequence-nav strong { color: inherit; }
+
+/* the one-gene tools' other genes, above the result */
+.one-gene { margin: 12px 0; }
+.one-gene button.link { font-size: inherit; padding: 0; }

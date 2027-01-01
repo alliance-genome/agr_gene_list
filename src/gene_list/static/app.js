@@ -2072,16 +2072,39 @@ async function runSequences() {
   for (const f of pmSyncs) f();
   box.replaceChildren(sequenceResults(res));
   $('#seq-analysis').replaceChildren();
-  if (variantMode && pendingAnalysis === 'variants') {
+  // a tool's page runs its analysis on every new list (a link's &emboss= only on the first)
+  const analysis = pendingAnalysis || toolAnalysis;
+  if (variantMode && analysis === 'variants') {
     pendingAnalysis = null;
     runVariants(geneIds(), $('#seq-variants'));
   }
-  if (pendingAnalysis && res.sequences.length && (kind !== 'protein' || pendingAnalysis === 'alignment')) {
-    const s = res.sequences[0];
-    runAnalysis({ analysis: pendingAnalysis, gene: s.id, kind, up: res.up, down: res.down, reverse: res.reverse,
+  $('#one-gene')?.remove();
+  if (analysis && analysis !== 'variants' && res.sequences.length && (kind !== 'protein' || analysis === 'alignment')) {
+    const run = (s) => runAnalysis({ analysis, gene: s.id, kind, up: res.up, down: res.down, reverse: res.reverse,
       strain: s.strain }, $('#seq-analysis'));
+    run(res.sequences[0]);
+    if (ONE_GENE_BOX[analysis]) oneGeneChooser(res, res.sequences[0], run, analysis);
   }
   pendingAnalysis = null;
+}
+
+// The one-gene tools (Restriction Mapper, Primer Design, Strain Alignment) show one gene at a time, as SGD's do:
+// with more genes, the others are offered above its result
+const ONE_GENE_BOX = { restriction: '#seq-analysis', primers: '#seq-primers', alignment: '#seq-alignment' };
+
+function oneGeneChooser(res, shown, run, analysis) {
+  const seen = new Set();
+  const choices = res.sequences.filter((s) => !seen.has(s.id) && seen.add(s.id));
+  $('#one-gene')?.remove();
+  if (choices.length < 2) return;
+  const name = (s) => s.symbol || s.systematic || s.id;
+  const line = el('p', { id: 'one-gene', class: 'one-gene' }, 'Showing ', el('strong', {}, name(shown)),
+    ' (one gene at a time). Pick another: ', choices.filter((s) => s.id !== shown.id).flatMap((s, i) => [
+      i ? ' · ' : '', el('button', { class: 'link', onclick: () => {
+        run(s);
+        oneGeneChooser(res, s, run, analysis);
+      } }, name(s))]));
+  $(ONE_GENE_BOX[analysis]).before(line);
 }
 
 function sequenceResults(r) {
@@ -2203,6 +2226,7 @@ const SGD_TYPES = { "3'overhang": ["3' overhang", 'any'], "5'overhang": ["5' ove
   'six-base cutters': ['six', 'any'] };
 let restrictionFilter = { type: 'all', cuts: 'any' };   // the last filter chosen, kept for the next gene
 let pendingAnalysis = null;           // from a link: ?tool=sequences&genes=YFL039C&emboss=restrict (or remap)
+let toolAnalysis = null;              // a tool's own analysis (?tool=restriction...), run for every list
 let primerMode = false;               // ?tool=primers: the primers above the sequences, which are folded
 let restrictionMode = false;          // ?tool=restriction: the restriction map above the sequences, likewise
 let alignMode = false;                // ?tool=strain-alignment: the strain alignment above the sequences, likewise
@@ -2794,9 +2818,9 @@ function openTool() {
     alignMode = params.get('tool') === 'strain-alignment';
     variantMode = params.get('tool') === 'variants';
     if (alignMode && ['dna', 'protein'].includes(params.get('type'))) alignView = params.get('type');
-    pendingAnalysis = primerMode ? 'primers' : restrictionMode ? 'restriction' : alignMode ? 'alignment'
-      : variantMode ? 'variants'
-      : wanted[params.get('emboss') || params.get('analysis')] || null;
+    toolAnalysis = primerMode ? 'primers' : restrictionMode ? 'restriction' : alignMode ? 'alignment'
+      : variantMode ? 'variants' : null;
+    pendingAnalysis = toolAnalysis || wanted[params.get('emboss') || params.get('analysis')] || null;
     const preset = SGD_TYPES[(params.get('type') || '').toLowerCase()];
     if (preset) restrictionFilter = { type: preset[0], cuts: preset[1] };
     // &strains=W303,SK1 (or &strain=W303; SGD's own links say strains=W303|S288C)
@@ -3787,7 +3811,8 @@ function toolInput(key, tab, button) {
     // Sequence Tools' PatMatch searches whole datasets, as SGD's does
     if (sequenceSite()) fold.hidden = true;
   } else if (tab === 'sequences') {
-    say(`Enter one or more genes (names or IDs) and click ${button}. `);
+    say(ONE_GENE_SOURCE_TOOLS.includes(key) ? `Enter a gene (name or ID) and click ${button}. `
+      : `Enter one or more genes (names or IDs) and click ${button}. `);
     toolSequencesTab(key);
   } else if (tab) {
     say(`Paste or upload your genes and click ${button}. `);
