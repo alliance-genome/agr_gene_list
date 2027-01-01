@@ -2719,8 +2719,7 @@ const TOOLS = {
   'Design primers'],
   patmatch: ['sequences', 'Pattern Matching', 'Search every ORF, its protein, the DNA between genes or the whole ' +
     'genome (S288C or another strain) for a short DNA or peptide pattern, as SGD\'s PatMatch does: ambiguity codes, ' +
-    'classes, repeats and up to 3 mismatches. Enter a pattern and click Search. To search only some genes, use ' +
-    'Search only some genes below.', 'Use these genes'],
+    'classes, repeats and up to 3 mismatches. Enter a pattern and click Search.', 'Use these genes'],
   interactions: ['network', 'Interactions', 'See the physical and genetic interactions of your genes, as SGD\'s ' +
     'Interactions pages list a gene\'s: each gene\'s partners with the interaction types, assays and references, ' +
     'and the network they make. Enter one or more genes and click Show interactions.', 'Show interactions'],
@@ -3425,6 +3424,7 @@ function patmatchForm(preset, inTab) {
   const only = el('input', { type: 'checkbox', checked: !!inTab });
   only.onchange = () => { only.dataset.touched = '1'; };
   let listSize = 0;
+  let searched = false;
   const onlyLabel = el('label', {}, only, el('span'));
   const dnaOnly = el('span', { class: 'row-part' }, el('label', {}, 'Strand ', strand));
   const out = el('div', { class: 'pm-results' });
@@ -3437,8 +3437,11 @@ function patmatchForm(preset, inTab) {
     dnaOnly.hidden = kind.value !== 'dna';
     const n = geneIds().length;
     only.disabled = !n || !PM_GENE_SETS.has(dataset.value);
-    if (!inTab && n && n !== listSize && !only.dataset.touched) only.checked = true;
+    const newList = n !== listSize;
+    if (!inTab && n && newList && !only.dataset.touched) only.checked = true;
     listSize = n;
+    // the results shown were for the old list: search again
+    if (newList && searched && only.checked && !only.disabled) setTimeout(() => go.click(), 0);
     onlyLabel.lastChild.textContent = n ? ` Only the ${n.toLocaleString()} genes of my list`
       : ' Only the genes of my list (analyze a list first)';
   };
@@ -3456,7 +3459,8 @@ function patmatchForm(preset, inTab) {
       mismatches: +mismatches.value, max_hits: +maxHits.value };
     for (const t of types) body[t.value] = t.checked;
     if (strain.value) body.strain = strain.value;
-    if (only.checked && !only.disabled) body.genes = geneIds();
+    if (only.checked && !only.disabled && !sequenceSite()) body.genes = geneIds();
+    searched = true;
     syntax.open = false;
     runPatmatch(body, out);
   };
@@ -3495,7 +3499,7 @@ function patmatchForm(preset, inTab) {
     el('div', { class: 'row' }, dnaOnly, el('label', {}, 'Mismatches ', mismatches),
       ...types.map((t) => el('label', {}, t, ` ${t.value[0].toUpperCase()}${t.value.slice(1)}`)),
       el('label', {}, 'Show at most ', maxHits, ' hits')),
-    el('div', { class: 'row' }, onlyLabel), syntax, out);
+    sequenceSite() ? '' : el('div', { class: 'row' }, onlyLabel), syntax, out);
   if (preset.pattern && preset.run) setTimeout(() => go.click(), 0);
   if (preset.view) {
     const v = preset.view;
@@ -3732,7 +3736,8 @@ function showToolBanner([tab, name, text, button], key) {
     && (cfg.strains || []).length > 1
     ? el('div', { class: 'row seq-strains tool-strains' }, ...strainPicker()) : '';
   $('#input').prepend(el('div', { class: 'tool-banner', role: 'note' },
-    el('h2', {}, name), el('p', {}, text), strains, region, sequenceSite() ? sequenceNav(key)
+    el('h2', {}, name), el('p', {}, text, key === 'patmatch' && !sequenceSite()
+      ? ' To search only some genes, use Search only some genes below.' : ''), strains, region, sequenceSite() ? sequenceNav(key)
       : el('p', { class: 'note' }, 'Want everything else too? ',
         el('a', { href: './' }, 'Open the full Gene List Explorer'), ' (annotations, enrichment of every kind of '
         + 'term, networks and expression).')));
@@ -3779,6 +3784,8 @@ function toolInput(key, tab, button) {
       el('summary', {}, 'Search only some genes? Paste them here'));
     grid.before(fold);
     fold.append(lead, grid);
+    // Sequence Tools' PatMatch searches whole datasets, as SGD's does
+    if (sequenceSite()) fold.hidden = true;
   } else if (tab === 'sequences') {
     say(`Enter one or more genes (names or IDs) and click ${button}. `);
     toolSequencesTab(key);
