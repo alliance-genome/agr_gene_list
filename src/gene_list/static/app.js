@@ -1985,11 +1985,6 @@ function buildSequences() {
   }
   sync();
   $('#run-sequences').onclick = runSequences;
-  $('#seq-region').replaceChildren(regionForm());
-  if (cfg.patmatch) {
-    $('#seq-patmatch-title').hidden = false;
-    $('#seq-patmatch').replaceChildren(patmatchForm({}, true));
-  }
 }
 
 // Other strains (SGD's assemblies): checkboxes, the reference first and checked; several at once, as on SGD. The
@@ -2028,7 +2023,7 @@ function buildStrains() {
   box.replaceChildren(...strainPicker());
   $('#seq-strain-note').textContent = ` Other strains: SGD's assemblies (${strains.length - 1}), from SGD's archive; `
     + 'their genes come from each strain\'s own gene models, so a gene can differ from the reference (W303\'s ACT1 '
-    + 'has no intron) or be missing. The chromosome region box is for the reference.';
+    + 'has no intron) or be missing.';
 }
 
 function setStrains(names) {
@@ -3426,7 +3421,7 @@ const PM_SYNTAX = [
   ['All', '<', "The pattern at the N terminus or 5' end", [['<MNTD', 'protein'], ['<ATGX{6,10}RTTRTT', 'dna']]],
   ['All', '>', "The pattern at the C terminus or 3' end", [['sjgo>', 'protein'], ['yattrtga>', 'dna']]]];
 
-function patmatchForm(preset, inTab) {
+function patmatchForm(preset) {
   const pm = cfg.patmatch;
   const strains = (cfg.strains || []).length ? cfg.strains : [null];
   const pattern = el('input', { type: 'text', class: 'pm-pattern', 'aria-label': 'Pattern', value: preset.pattern
@@ -3449,7 +3444,7 @@ function patmatchForm(preset, inTab) {
   const maxHits = el('select', { 'aria-label': 'Maximum hits' }, ...PM_HITS.map((n) => el('option', { value: n },
     n ? n.toLocaleString() : 'no limit')));
   maxHits.value = preset.max_hits !== undefined ? preset.max_hits : 500;
-  const only = el('input', { type: 'checkbox', checked: !!inTab });
+  const only = el('input', { type: 'checkbox' });
   only.onchange = () => { only.dataset.touched = '1'; };
   let listSize = 0;
   let searched = false;
@@ -3466,7 +3461,7 @@ function patmatchForm(preset, inTab) {
     const n = geneIds().length;
     only.disabled = !n || !PM_GENE_SETS.has(dataset.value);
     const newList = n !== listSize;
-    if (!inTab && n && newList && !only.dataset.touched) only.checked = true;
+    if (n && newList && !only.dataset.touched) only.checked = true;
     listSize = n;
     // the results shown were for the old list: search again
     if (newList && searched && only.checked && !only.disabled) setTimeout(() => go.click(), 0);
@@ -3753,7 +3748,7 @@ function showToolBanner([tab, name, text, button], key) {
     $('#tab-network').prepend($('#interaction-list'));
     $('#neighbors').value = '10';
   } else if (key === 'patmatch') {
-    region = patmatchForm(patmatchPreset(new URLSearchParams(location.search)), false);
+    region = patmatchForm(patmatchPreset(new URLSearchParams(location.search)));
   } else if (key === 'restriction') {
     region = other('Paste a DNA sequence instead', pasteForm());
   } else if (tab === 'sequences' && !['strain-alignment', 'variants'].includes(key)) {
@@ -3823,13 +3818,8 @@ function toolInput(key, tab, button) {
   }
 }
 
-// A sequence tool's page (Gene/Sequence Resources, Primer Design, Restriction Mapper, Strain Alignment) keeps to it:
-// the Sequences tab's chromosome region (in the banner, or a page of its own) and PatMatch (a page of its own) are
-// left out; Strain Alignment folds the sequence options away too
+// Strain Alignment and the Variant Viewer fold the Sequences tab's options away
 function toolSequencesTab(key) {
-  if (!['sequences', 'primers', 'restriction', 'strain-alignment', 'variants'].includes(key)) return;
-  for (const id of ['seq-region-title', 'seq-region', 'seq-patmatch-title', 'seq-patmatch']) $(`#${id}`).hidden = true;
-  pmSyncs.length = 0;
   if (!['strain-alignment', 'variants'].includes(key)) return;
   const tab = $('#tab-sequences');
   const parts = [tab.querySelector('[role=radiogroup]'), $('#seq-strains'), $('#seq-up').closest('.row'),
