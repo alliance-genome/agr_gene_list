@@ -52,6 +52,7 @@ a { color: var(--accent); }
 
 h1 { font-size: 1.5rem; margin: 0 0 .3rem; }
 h3 { font-size: 1.05rem; margin: 1.2rem 0 .4rem; }
+.tab > h3.tab-heading:first-child { margin-top: 0; }
 .lead { color: var(--muted); margin-top: 0; }
 .tool-banner { background: var(--accent-soft); border-left: 4px solid var(--accent); border-radius: 6px;
   padding: 10px 14px; margin-bottom: 14px; }
