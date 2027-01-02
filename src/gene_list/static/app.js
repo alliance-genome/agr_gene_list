@@ -1538,6 +1538,8 @@ async function snapshotList(kind, term, name, label) {
     return;
   }
   const list = r.genes.slice(0, cfg.max_list);
+  const fold = $('#snapshot-genes');
+  if (fold) fold.open = true;               // the genes clicked show in the gene box
   $('#genes').value = list.map((g) => g.id || g.symbol).join('\n');
   sourceNote = [`The genes annotated to the ${label} "${name}" (${term}) or a more specific term, from the Genome `
     + `Snapshot${r.genes.length > list.length ? `; the first ${list.length} of ${r.genes.length}` : ''}.`];
@@ -2745,7 +2747,7 @@ const TOOLS = {
     'and the network they make. Enter one or more genes and click Show interactions.', 'Show interactions'],
   'genome-snapshot': ['chromosomes', 'Genome Snapshot', 'The genome at a glance, as SGD\'s Genome Snapshot shows ' +
     'it: the features on each chromosome, and how many genes each GO slim term and each broad phenotype covers. ' +
-    'Click a GO or phenotype bar to analyze its genes; or paste genes below to place them on the chromosomes.',
+    'Click a GO or phenotype bar to analyze its genes; or open Place your own genes on the chromosomes below.',
   'Draw the map'],
   pathways: ['pathways', 'Pathways', 'SGD\'s biochemical pathways (YeastPathways): browse all of them, each with '
     + 'its enzymes, EC numbers, genes and references, or enter your genes and click Find pathways to see the '
@@ -3782,7 +3784,8 @@ function sequenceNav(key) {
 }
 
 // The gene box under a tool's banner says what it is for there. PatMatch searches whole datasets, so its gene box
-// (only to search some genes) is folded away; a list analyzed there limits the search to it
+// (only to search some genes) is folded away; a list analyzed there limits the search to it. The Genome Snapshot
+// is the whole genome: its gene box (to place genes on the chromosomes) is folded away too
 const ONE_GENE_SOURCE_TOOLS = ['patmatch', 'primers', 'restriction', 'strain-alignment'];
 
 function toolInput(key, tab, button) {
@@ -3809,6 +3812,13 @@ function toolInput(key, tab, button) {
     fold.append(lead, grid);
     // Sequence Tools' PatMatch searches whole datasets, as SGD's does
     if (sequenceSite()) fold.hidden = true;
+  } else if (key === 'genome-snapshot') {
+    say(`Paste or upload your genes and click ${button}. `);
+    const fold = el('details', { class: 'tool-genes', id: 'snapshot-genes',
+      open: new URLSearchParams(location.search).has('genes') },
+      el('summary', {}, 'Place your own genes on the chromosomes'));
+    grid.before(fold);
+    fold.append(lead, grid);
   } else if (tab === 'sequences') {
     say(ONE_GENE_SOURCE_TOOLS.includes(key) ? `Enter a gene (name or ID) and click ${button}. `
       : `Enter one or more genes (names or IDs) and click ${button}. `);
